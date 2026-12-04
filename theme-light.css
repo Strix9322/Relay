@@ -984,6 +984,13 @@
 :root[data-light] .composer-floaters[data-merging] > #composer-changes, :root[data-light] .composer-floaters[data-merging] > #scroll-latest { background: transparent; border-color: transparent; }
 :root[data-light] .provider-remove { border: 0; background: transparent; color: var(--muted, color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper))); }
 :root[data-light] .provider-remove:hover { background: color-mix(in srgb, hsl(0 85% 43%) 16%, transparent); color: hsl(0 85% 43%); }
+:root[data-light] .mode-menu { border: 1px solid color-mix(in srgb, var(--tone-ink) 13.8%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 95.4%, var(--tone-paper)); background: color-mix(in srgb, var(--tone-ink) 5.6%, var(--tone-paper)); box-shadow: 0 10px 25px rgb(40 28 12 / 11.7%); }
+:root[data-light] .mode-menu-heading { color: color-mix(in srgb, var(--tone-ink) 62.4%, var(--tone-paper)); }
+:root[data-light] .mode-menu-row { border: 0; background: transparent; color: inherit; }
+:root[data-light] .mode-menu-row:hover, :root[data-light] .mode-menu-row:focus-visible { background: color-mix(in srgb, var(--tone-ink) 10.2%, var(--tone-paper)); outline: 0; }
+:root[data-light] .mode-menu-text small { color: color-mix(in srgb, var(--tone-ink) 62.4%, var(--tone-paper)); }
+:root[data-light] .mode-menu-tick { color: hsl(216 85% 43%); }
+:root[data-light] .mode-menu-row kbd { color: color-mix(in srgb, var(--tone-ink) 62.4%, var(--tone-paper)); }
 /* tabs.css */
 :root[data-light] .titlebar .icon-button#app-menu, :root[data-light] .titlebar .icon-button#tab-overview, :root[data-light] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-light] .titlebar .icon-button#app-menu:hover, :root[data-light] .titlebar .icon-button#tab-overview:hover, :root[data-light] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -2465,6 +2472,13 @@
 :root[data-palette] .composer-floaters[data-merging] > #composer-changes, :root[data-palette] .composer-floaters[data-merging] > #scroll-latest { background: transparent; border-color: transparent; }
 :root[data-palette] .provider-remove { border: 0; background: transparent; color: var(--muted, color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper))); }
 :root[data-palette] .provider-remove:hover { background: color-mix(in srgb, rgb(255 90 90) 16%, transparent); color: rgb(255 107 107); }
+:root[data-palette] .mode-menu { border: 1px solid color-mix(in srgb, var(--tone-ink) 13.8%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 95.4%, var(--tone-paper)); background: color-mix(in srgb, var(--tone-ink) 5.6%, var(--tone-paper)); box-shadow: 0 10px 25px #0008; }
+:root[data-palette] .mode-menu-heading { color: color-mix(in srgb, var(--tone-ink) 62.4%, var(--tone-paper)); }
+:root[data-palette] .mode-menu-row { border: 0; background: transparent; color: inherit; }
+:root[data-palette] .mode-menu-row:hover, :root[data-palette] .mode-menu-row:focus-visible { background: color-mix(in srgb, var(--tone-ink) 10.2%, var(--tone-paper)); outline: 0; }
+:root[data-palette] .mode-menu-text small { color: color-mix(in srgb, var(--tone-ink) 62.4%, var(--tone-paper)); }
+:root[data-palette] .mode-menu-tick { color: rgb(110 168 254); }
+:root[data-palette] .mode-menu-row kbd { color: color-mix(in srgb, var(--tone-ink) 62.4%, var(--tone-paper)); }
 /* tabs.css, dark palettes */
 :root[data-palette] .titlebar .icon-button#app-menu, :root[data-palette] .titlebar .icon-button#tab-overview, :root[data-palette] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-palette] .titlebar .icon-button#app-menu:hover, :root[data-palette] .titlebar .icon-button#tab-overview:hover, :root[data-palette] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
