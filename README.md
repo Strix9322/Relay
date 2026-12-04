@@ -72,6 +72,13 @@ Relay lets AI models act on your computer.
 
 Found a security problem? See [SECURITY.md](SECURITY.md).
 
+## Contributors
+
+| | |
+|---|---|
+| [**Strix9322**](https://github.com/Strix9322) | author and maintainer |
+| [**Claude**](https://www.anthropic.com/claude) (Anthropic) | AI pair programmer: built much of Relay together with the author |
+
 ## Status
 
 Beta. Relay is in active development and only Windows is tested.
