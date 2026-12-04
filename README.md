@@ -67,11 +67,9 @@ Each turn shows how long the agent worked and every step it took: searching the 
 
 ### Split view: chat beside the tools
 
-The chat can sit beside the browser, the code editor or the whiteboard, so you see what the agent sees.
+The chat can sit beside the browser or the whiteboard, so you see what the agent sees.
 
 <p align="center"><img src="docs/images/split-browser.png" alt="Chat beside the built-in browser" width="860"></p>
-
-<p align="center"><img src="docs/images/split-editor.png" alt="Chat with the browser and the code editor beside it" width="860"></p>
 
 <p align="center"><img src="docs/images/split-whiteboard.png" alt="Chat beside the whiteboard" width="860"></p>
 

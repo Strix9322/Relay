@@ -200,7 +200,12 @@ app.whenReady().then(async () => {
     win.webContents.on('did-fail-load', (_event, code, description, url) => console.log('load failed:', code, description, String(url).slice(0, 160)));
     win.setBounds({ x: 40, y: 40, width: 1360, height: 860 });
     win.show();
+    win.setAlwaysOnTop(true);
+    win.focus();
     await delay(7000);
+    // the slate theme (formerly "opencode") for every picture
+    await js(win, `(() => { const select = document.getElementById('app-theme'); select.value = 'slate'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await delay(800);
 
     // Home and the conversations
     await js(win, homeToggle);
@@ -232,9 +237,6 @@ app.whenReady().then(async () => {
     await js(win, `(() => { const form = document.getElementById('browser-address'); const input = form.querySelector('input'); input.value = ${JSON.stringify(splitUrl)}; form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); })()`);
     await delay(3000);
     await shot(win, 'split-browser');
-    await js(win, `document.getElementById('toggle-editor')?.click()`);
-    await delay(3500);
-    await shot(win, 'split-editor');
     await js(win, `document.getElementById('whiteboard-mode')?.click()`);
     await delay(3500);
     await shot(win, 'split-whiteboard');
