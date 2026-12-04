@@ -1061,7 +1061,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     // indicator, instead of leaving it to the model (weaker models pick a connector). Declined: the chat goes on as it is.
     if (mode === 'chat' && settings?.codeSuggest === true && settings?.plain !== true
       && /\b(make|build|create|write|code|program|develop|implement|generate|design|fix|add|napisz|zr[oó]b|stw[oó]rz|zbuduj|wygeneruj|zaprogramuj|napraw|dodaj)\b/i.test(latestPrompt)
-      && /\b(game|app|application|website|web ?page|webpage|page|html|css|javascript|typescript|python|script|program|bot|api|server|component|function|class|extension|plugin|cli|gr[aęeą]|aplikacj\w*|stron\w*|skrypt\w*|program\w*|wtyczk\w*|rozszerzeni\w*)\b/i.test(latestPrompt)
+      && /\b(game|app|application|website|web ?page|webpage|page|html|css|javascript|typescript|python|script|program|bot|api|server|component|function|class|extension|plugin|cli|presentation|slides?|deck|gr[aęeą]|aplikacj\w*|stron\w*|skrypt\w*|program\w*|wtyczk\w*|rozszerzeni\w*|prezentacj\w*|slajd\w*)\b/i.test(latestPrompt)
       && !/^\s*[/$]/.test(latestPrompt)) {
       const accepted = await approve(id, { kind: 'code-mode', title: 'Continue in Code mode', subject: '' }, signal);
       signal.throwIfAborted();
