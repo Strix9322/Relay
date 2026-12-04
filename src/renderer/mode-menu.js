@@ -69,7 +69,11 @@
   }
 
   // The native list does not open; the menu does (mouse, Enter, Space, arrows).
-  select.addEventListener('mousedown', (event) => { event.preventDefault(); if (menu.matches(':popover-open')) menu.hidePopover(); else open(); });
+  // Opened on click, not on mousedown: a menu opened while the button is still pressed is closed again by the
+  // popover's own "click outside" handling when the button is released. A press that closes an open menu must not reopen it.
+  let wasOpen = false;
+  select.addEventListener('mousedown', (event) => { event.preventDefault(); wasOpen = menu.matches(':popover-open'); });
+  select.addEventListener('click', () => { if (!wasOpen) open(); wasOpen = false; });
   select.addEventListener('keydown', (event) => {
     if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); open(); }
   });
