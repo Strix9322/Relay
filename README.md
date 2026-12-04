@@ -1,0 +1,83 @@
+<div align="center">
+
+# Relay
+
+**One window for every AI model, your code, your documents and the web.**
+
+[![Platform](https://img.shields.io/badge/platform-Windows-0078d4?style=flat-square)](#requirements)
+[![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square)](https://www.electronjs.org)
+[![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
+[![Status](https://img.shields.io/badge/status-beta-orange?style=flat-square)](#status)
+
+</div>
+
+Relay is a desktop workspace for AI models. Chat, write code, browse the web, edit Word, Excel and PowerPoint style documents, draw on a whiteboard, design in 3D and PCB layouts, and run a virtual machine, all in one tabbed window and with the model of your choice.
+
+## Highlights
+
+| | |
+|---|---|
+| **Many models, one place** | Codex, Claude Code, Grok, Antigravity, DeepSeek, OpenRouter and other API providers, plus local models through Ollama. Switch model inside a conversation. |
+| **Chat and Code modes** | Chat for conversation; Code for real work in a project folder, with a code editor, terminal and Git. Chat offers to move to Code when a request needs it. |
+| **Built-in browser** | Every chat gets its own isolated browser session that the AI can read, click and type in, while you keep using yours. |
+| **Office editors** | Word, Excel and PowerPoint style editors with Microsoft shortcuts, autosave and an AI assistant beside the document. |
+| **Whiteboard, 3D and PCB** | A shared whiteboard the AI can see and draw on, a 3D design studio and a KiCad-style PCB editor. |
+| **Virtual machine** | Optional VirtualBox machine with live screen, mouse and keyboard, which the AI can also drive. |
+| **Subagents and connectors** | Helper agents work in parallel; MCP connectors extend what the AI can reach. |
+| **You stay in control** | Plan and Ask never change files, Review asks before each action, Auto works without asking. |
+
+## Requirements
+
+- Windows 10 or 11 (the only tested platform)
+- Node.js 22 or newer to run from source
+- Optional: VirtualBox for the virtual machine, Ollama for local models
+
+## Run from source
+
+```powershell
+npm install
+npm start
+```
+
+| Command | What it does |
+|---|---|
+| `npm start` | start Relay |
+| `npm test` | run the unit tests |
+| `npm run theme` | regenerate the light themes after changing colours in the style sheets |
+| `npm run notices` | refresh `THIRD_PARTY_NOTICES.txt` (after `npm install` in `office-build` too) |
+| `npm run dist` | build the Windows installer into `dist/` |
+
+The document editors are bundled in `vendor/office`. Their source lives in `office-build`; rebuild the bundle there after changing it.
+
+## Project layout
+
+```text
+main.cjs, ai.cjs, ...   main process: windows, AI turns, tools, browser, virtual machine
+*.js, *.css             interface: chat, tabs, editors, settings
+office-build/           source of the Word / Excel / PowerPoint editors
+vendor/                 bundled third-party libraries and the built office bundle
+connectors/             MCP connector definitions
+scripts/                generators (light themes, notices)
+test/                   unit tests (node --test)
+```
+
+## Safety
+
+Relay lets AI models act on your computer.
+
+- **Plan** and **Ask** do not change files. **Review** asks before each change or command. **Auto** edits files and runs commands without asking: use it only in folders you can restore.
+- Text from web pages and files can try to mislead a model. Check what it wants to do.
+- API keys are encrypted with the Windows keychain. Messages go to the provider you choose and may cost money.
+- Importing browser cookies is optional and only starts when you ask for it.
+
+Found a security problem? See [SECURITY.md](SECURITY.md).
+
+## Status
+
+Beta. Relay is in active development and only Windows is tested.
+
+## License
+
+[MIT](LICENSE). Libraries: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+Product names and logos belong to their owners and are used only to identify the services. Relay is not affiliated with or endorsed by them. The MIT license does not cover those logos.

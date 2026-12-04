@@ -1,0 +1,32 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { modelHistory, estimateTokens, contextNearlyFull } = require('../context-compaction.js');
+
+const turn = (role, content, extra = {}) => ({ role, content, ...extra });
+
+test('without a summary the history is untouched', () => {
+  const history = [turn('user', 'a'), turn('assistant', 'b')];
+  assert.equal(modelHistory(history), history);
+});
+
+test('the newest summary replaces everything before it and the chat stays alternating', () => {
+  const history = [turn('user', 'a'), turn('assistant', 'b'), turn('assistant', 'S1', { compact: true }),
+    turn('user', 'c'), turn('assistant', 'd'), turn('assistant', 'S2', { compact: true }), turn('user', 'e'), turn('assistant', 'f')];
+  const seen = modelHistory(history);
+  assert.deepEqual(seen.map((message) => message.role), ['user', 'assistant', 'user', 'assistant']);
+  assert.equal(seen[0].content, 'S2');
+  assert.equal(seen[0].promptText, ''); // never mistaken for a typed prompt
+  assert.deepEqual(seen.slice(2).map((message) => message.content), ['e', 'f']);
+});
+
+test('token estimate is roughly one token per 3.6 characters', () => {
+  assert.equal(estimateTokens('x'.repeat(360)), 100);
+});
+
+test('contextNearlyFull compares the last measured prompt with the window', () => {
+  const usage = (contextTokens) => ({ contextTokens, contextWindow: 200000 });
+  assert.equal(contextNearlyFull([turn('assistant', 'x', { usage: usage(150000) })]), false);
+  assert.equal(contextNearlyFull([turn('assistant', 'x', { usage: usage(170000) })]), true);
+  assert.equal(contextNearlyFull([turn('user', 'x')]), false);
+  assert.equal(contextNearlyFull([turn('assistant', 'x', { usage: { contextTokens: 999999 } })]), false); // window unknown
+});

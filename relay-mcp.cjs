@@ -1,0 +1,166 @@
+// A minimal MCP stdio server that gives Codex and Claude Code access to Relay's built-in
+// Chromium panel. Each call is forwarded to the running Relay app over a loopback bridge,
+// where the normal Relay approval rules apply. Started with ELECTRON_RUN_AS_NODE=1.
+const url = process.env.RELAY_BRIDGE_URL;
+const token = process.env.RELAY_BRIDGE_TOKEN;
+const { tools: externalTools } = require('./mcp-client.cjs');
+const mcpTurnId = process.env.RELAY_MCP_TURN;
+const boardTurnId = process.env.RELAY_WHITEBOARD_TURN;
+const searchTurnId = process.env.RELAY_SEARCH_TURN;
+const turnId = process.env.RELAY_TURN;
+const limited = process.env.RELAY_MCP_LIMITED === '1';
+const { whiteboardTool, whiteboardDrawTool } = require('./whiteboard-bridge.cjs');
+const { visualParameters } = require('./visual-spec.cjs');
+const { vmToolDefinitions } = require('./vm-tools.cjs');
+const { uiToolDefinitions } = require('./ui-tools.cjs');
+const { officeToolDefinitions } = require('./office-tools.cjs');
+const { design3dToolDefinitions } = require('./design3d-tools.cjs');
+const { computerTool } = require('./computer-tools.cjs');
+const { delegationTool, workerBuild, workerFiles, workerWeb } = require('./subagents.cjs');
+const workerMode = Boolean(process.env.RELAY_WORKER_TOOLS);
+const workerTools = workerMode ? JSON.parse(process.env.RELAY_WORKER_TOOLS).filter(name => [...workerFiles, ...workerWeb, ...workerBuild].includes(name)) : [];
+const available = (name) => workerMode ? name === 'permission' || workerTools.includes(name)
+  : name === delegationTool.function.name ? process.env.RELAY_DELEGATES === '1'
+  : externalTools.some(tool => tool.name === name) ? Boolean(mcpTurnId) : ['search_web', 'fetch_url'].includes(name) ? Boolean(searchTurnId)
+  : name === 'show_video' ? process.env.RELAY_VIDEO === '1'
+  : name === 'update_tasks' ? process.env.RELAY_TASKS === '1'
+  : name === 'suggest_code_mode' ? process.env.RELAY_CODE_SUGGEST === '1'
+  : name === computerTool[0] ? process.env.RELAY_COMPUTER === '1'
+  : name === whiteboardTool.name || name === whiteboardDrawTool.name ? Boolean(boardTurnId) : name.startsWith('vm_') ? process.env.RELAY_VM === '1' : name === 'relay_panel' ? process.env.RELAY_UI === '1' : /^(?:sheet|doc|slide|office)_/.test(name) ? process.env.RELAY_OFFICE === '1' : name.startsWith('design3d_') ? process.env.RELAY_DESIGN3D === '1' : !limited;
+
+const integer = { type: 'integer' };
+let imageConfig = null;
+try { imageConfig = process.env.RELAY_IMAGE_TOOL ? JSON.parse(process.env.RELAY_IMAGE_TOOL) : null; } catch { imageConfig = null; }
+const string = { type: 'string' };
+const definition = ({ name, description, parameters }) => [name, description, parameters.properties, parameters.required];
+const tools = [
+  ...(workerMode ? require('./agent-tools.cjs').toolsFor('auto', { commandMode: 'auto' }).filter(tool => [...workerFiles, ...workerBuild].includes(tool.function.name)).map(tool => definition(tool.function)) : []),
+  definition(delegationTool.function),
+  ...(process.env.RELAY_CODE_SUGGEST === '1' ? [definition(require('./agent-tools.cjs').codeSuggestTool)] : []),
+  ...(process.env.RELAY_TASKS === '1' ? require('./agent-tools.cjs').toolsFor('auto').filter(tool => tool.function.name === 'update_tasks').map(tool => definition(tool.function)) : []),
+  ['show_image', 'Display an existing PNG, JPEG or WebP file from the selected workspace directly in the reply. Use a relative path.', { path: string }, ['path']],
+  ['show_video', 'Attach an existing MP4 (H.264) or WebM video up to 60 MB from the selected workspace so the user can play it in the reply. Use a relative path.', { path: string }, ['path']],
+  ['search_web', 'Search the public web for source links and excerpts. Cite relevant results in the reply. Supply a public query without private data or secrets.', { query: string }, ['query']],
+  ['show_web_images', "Show real pictures from the web in the chat as a row of captioned tiles of the same size. Pass one entry per picture with a caption (a short label of 1-4 words, in the user's language) and either url (a direct link to a JPEG, PNG or WebP file that you found with your own web search or fetch; Relay downloads it) or query (a precise English search, for example \"cumulus cloud blue sky\", when you have no link). Use it when the user wants to see how something looks or to compare things visually. Pictures marked missing in the result were not found: retry them with another url or query. Do not mention the source or the captions in your reply; add at most one short sentence.", { title: string, images: { type: 'array', items: { type: 'object', properties: { query: string, url: string, caption: string }, required: ['caption'] } } }, ['images']],
+  ['fetch_url', 'Read a public web page or text file as plain text (no JavaScript, no login). Use it after search_web on the one or two best sources. Pass find with a few keywords (for example "price per million tokens") to get only the matching passages of a long page. Pages are cached, so never fetch the same address twice; continue long pages with offset.', { url: string, find: string, offset: integer }, ['url']],
+  ['browser_search', 'Search the web in the Relay browser panel (visible to the user). Returns page text and numbered result links.', { query: string }, ['query']],
+  ['browser_open', 'Open an http(s) URL in the Relay browser panel, which the user sees next to the chat. Use this instead of launching any external browser.', { url: string }, ['url']],
+  ['browser_read', 'Read the active Relay browser tab: text, link IDs, button IDs and form field IDs. Use offset to continue long pages.', { offset: integer }, []],
+  ['browser_follow', 'Open a link by its ID from the latest browser_read result.', { id: integer }, ['id']],
+  ['browser_click', 'Click a button by its ID from the latest browser_read result. The user may need to approve.', { id: integer }, ['id']],
+  ['browser_type', 'Type into a form field by its ID from the latest browser_read result; set submit to press Enter. Never type passwords or private data.', { id: integer, text: string, submit: { type: 'boolean' } }, ['id', 'text']],
+  ['browser_back', 'Go back in the active Relay browser tab.', {}, []],
+  ['browser_screenshot', 'Screenshot of the Relay browser panel as an image, plus visible clickable elements with x,y coordinates. Use when an element has no ID or a click by ID fails.', {}, []],
+  ['browser_click_at', 'Move the mouse to x,y (CSS pixels from browser_screenshot) and click like a person. Works on any element.', { x: integer, y: integer, double: { type: 'boolean' }, button: { type: 'string', enum: ['left', 'right', 'middle'] }, modifiers: { type: 'array', items: string } }, ['x', 'y']],
+  ['browser_hover', 'Move the mouse to x,y (CSS pixels) and leave it there to open hover menus and tooltips.', { x: integer, y: integer }, ['x', 'y']],
+  ['browser_drag', 'Press at from_x,from_y, move to to_x,to_y and release, like a person dragging. Works for HTML5 drag and drop, sortable lists, sliders, resize handles and canvases. Take a screenshot first for coordinates and verify afterwards.', { from_x: integer, from_y: integer, to_x: integer, to_y: integer, steps: integer, button: { type: 'string', enum: ['left', 'right', 'middle'] } }, ['from_x', 'from_y', 'to_x', 'to_y']],
+  ['browser_forward', 'Go forward in the active Relay browser tab.', {}, []],
+  ['browser_reload', 'Reload the current page in the Relay browser panel.', {}, []],
+  ['browser_tabs', 'Manage Relay browser tabs: action list (pages of this browser by 1-based index, plus every tab open in Relay: other browsers, whiteboards, chats and what is in them), new (optional url), switch (index; or tab set to a Relay tab name such as "Browser 2" or "Whiteboard 1" to bring that tab on screen even when it is not shown, so the browser and whiteboard tools work on it) or close (index, default active page).', { action: { type: 'string', enum: ['list', 'new', 'switch', 'close'] }, index: integer, url: string, tab: string }, ['action']],
+  ['browser_wait', 'Wait until text appears on the page (up to timeout seconds, max 20) or simply wait some seconds for loading and animations.', { text: string, seconds: { type: 'number' } }, []],
+  ['browser_find_text', 'Find where text appears on the current page; scrolls the first match into view and returns centre coordinates to click, hover or drag.', { text: string }, ['text']],
+  ['browser_inspect', "Read the developer-tools data of the page open in the Relay browser panel (read-only). what: page (properties: URL, title, language, meta tags, headings, forms, scripts, timing, cookie names and flags), element (details of the first match of a CSS selector: attributes, text, position, computed styles; index picks another match), html (the HTML of a selector, default the whole page), console (messages and errors; selector filters by level or text), network (requests with status; selector filters by URL text, type, status or \"failed\"), storage (localStorage and sessionStorage keys and values; credentials and cookie values are never shown). Prefer this to browser_run_script for reading.", { what: { type: 'string', enum: ['page', 'element', 'html', 'console', 'network', 'storage'] }, selector: string, index: integer, limit: integer }, ['what']],
+  ['browser_run_script', 'Run JavaScript in the current page and return its JSON result (the body may use await and return a value). For state the other tools cannot reach. Never read credentials or private data.', { script: string }, ['script']],
+  ['browser_type_text', 'Type text with the keyboard into the focused element in the Relay browser panel.', { text: string }, ['text']],
+  ['browser_press_key', 'Press a key (Enter, Tab, Escape, Backspace, arrows, PageDown…) with optional modifiers.', { key: string, modifiers: { type: 'array', items: string } }, ['key']],
+  ...(process.env.RELAY_AUTO_MEMORY === '1' ? [['remember_fact', 'Save one short fact to the user\'s long-term memory: when they ask you to remember something, or state a lasting preference or fact about themselves or their project. One self-contained sentence, never secrets.', { text: string }, ['text']],
+    ['forget_fact', 'Remove something from the user\'s long-term memory when they ask you to forget it or say it is no longer true.', { text: string }, ['text']]] : []),
+  ...(process.env.RELAY_COMMAND_TOOL === '1' ? [['run_command', 'Run a PowerShell or shell command, test, build, or script. Follow the current Relay mode and use only for the user’s task.', { command: string, timeout_seconds: integer }, ['command']]] : []),
+  ...(process.env.RELAY_COMMAND_TOOL === '1' ? [
+    ['start_process', 'Start a long-running command in the background (dev server, watcher) and return its id and first output. Use run_command for commands that finish on their own. Printed local URLs can be opened with browser_open.', { command: string, name: string }, ['command']],
+    ['process_output', 'Read output of a background process; pass since (the total from the previous result) for only new output and wait_seconds (max 30) to wait for it.', { id: string, since: integer, wait_seconds: integer }, ['id']],
+    ['stop_process', 'Stop a background process.', { id: string }, ['id']],
+    ['list_processes', 'List background processes with status and detected URLs.', {}, []],
+  ] : []),
+  ['show_visual', 'Show the user something visual, drawn by Relay inside the chat. kind chart (bar, line, area, pie, doughnut, scatter); slides (a presentation they can click through and present full screen); quiz (interactive scored questions: ONLY when the user explicitly asks for a quiz or a test; examples and exercises are plain text); html (any other visual: periodic table, map, illustration, infographic, mockup, custom layout; HTML, CSS and inline SVG shown in the chat without a frame); layers (a stack: operating system layers, OSI model, architecture tiers); flow (flowchart, process, architecture or dependency diagram from nodes and edges); tree (hierarchy, mind map, taxonomy, folder structure); timeline; table (comparison or specs). Use it whenever the user asks for a graphic, diagram, schema, chart, presentation, quiz or comparison, or when something is clearer as a picture. Pass the data only: Relay does the design and layout. Afterwards add at most a sentence or two; do not repeat the content in text.', visualParameters.properties, visualParameters.required],
+  ...(process.env.RELAY_VM === '1' ? vmToolDefinitions('auto') : []),
+  ...(process.env.RELAY_UI === '1' ? uiToolDefinitions : []),
+  ...(process.env.RELAY_OFFICE === '1' ? officeToolDefinitions : []),
+  ...(process.env.RELAY_DESIGN3D === '1' ? design3dToolDefinitions : []),
+  computerTool,
+  ...(boardTurnId ? [[whiteboardTool.name, whiteboardTool.description, whiteboardTool.parameters.properties, whiteboardTool.parameters.required],
+    [whiteboardDrawTool.name, whiteboardDrawTool.description, whiteboardDrawTool.parameters.properties, whiteboardDrawTool.parameters.required]] : []),
+  ['permission', 'Internal: Relay decides whether Claude Code may use a tool. Not for direct use.', { tool_name: string, input: { type: 'object' }, tool_use_id: string }, ['tool_name']],
+  ['browser_scroll', 'Scroll the page by amount pixels (negative scrolls up), optionally at x,y.', { amount: integer, x: integer, y: integer }, ['amount']],
+  ...(imageConfig ? [['generate_image', 'Create an image (shown in Relay\'s chat). Write a detailed visual prompt. Optional aspect (square, landscape, portrait), transparent_background, save_as (relative .png path in the workspace) and generator.',
+    { prompt: string, aspect: { type: 'string', enum: ['square', 'landscape', 'portrait'] }, transparent_background: { type: 'boolean' }, save_as: string,
+      reference: { type: 'string', enum: ['whiteboard', 'whiteboard_full', 'attachment', 'last_generated'], description: 'Edit an existing picture instead of creating from nothing: the user\'s whiteboard drawing (visible part or all), the attached image, or the previous generated image. The prompt then describes the result; what it does not mention is kept.' },
+      generator: { type: 'string', enum: imageConfig.generators.map((item) => item.id),
+        description: 'Optional. ' + imageConfig.generators.map((item) => `${item.id} = ${item.name}${item.id === imageConfig.defaultGenerator ? ' (default)' : ''}`).join('; ') + '. Omit for the default; pick another only when the user names it.' } }, ['prompt']]] : []),
+].filter(([name]) => available(name))
+  .map(([name, description, properties, required]) => ({ name, description, inputSchema: { type: 'object', properties, required } }));
+
+function reply(id, result) {
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
+}
+function fail(id, message) {
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message } }) + '\n');
+}
+
+// Plain http instead of fetch: a call can wait for the user's approval for many minutes, and fetch gives up after five.
+function callRelay(name, args) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const body = JSON.stringify({ name, arguments: args ?? {}, boardTurnId, searchTurnId, mcpTurnId, turnId });
+    const request = require('node:http').request({
+      hostname: target.hostname, port: target.port, path: target.pathname + target.search, method: 'POST', timeout: 0,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Authorization: 'Bearer ' + token },
+    }, (response) => {
+      let text = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { text += chunk; });
+      response.on('end', () => { try { resolve(JSON.parse(text)); } catch { resolve({ error: 'Relay returned an invalid response.' }); } });
+      response.on('error', reject);
+    });
+    request.on('error', reject);
+    request.end(body);
+  });
+}
+
+async function handle(message) {
+  const { id, method, params } = message;
+  if (method === 'initialize') {
+    return reply(id, {
+      protocolVersion: params?.protocolVersion ?? '2025-06-18',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'relay', version: '1.0.0' },
+      instructions: 'Web research and workspace tools for the Relay desktop app, where the user is chatting with you.',
+    });
+  }
+  if (method === 'tools/list') return reply(id, { tools: [...tools, ...externalTools.filter(tool => available(tool.name)).map(({name, description, parameters}) => ({name, description, inputSchema: parameters}))] });
+  if (method === 'tools/call') {
+    if (!available(params?.name)) return fail(id, 'Tool unavailable.');
+    try {
+      const result = await callRelay(params?.name, params?.arguments);
+      if (params?.name === 'permission') {
+        const decision = result?.behavior ? result : { behavior: 'deny', message: result?.error ?? 'Relay could not decide.' };
+        return reply(id, { content: [{ type: 'text', text: JSON.stringify(decision) }] });
+      }
+      const { image, image_mime: mimeType, ...rest } = result ?? {};
+      const text = JSON.stringify(rest).slice(0, 24000);
+      const content = [{ type: 'text', text }];
+      if (image) content.unshift({ type: 'image', data: image, mimeType: mimeType ?? 'image/jpeg' });
+      return reply(id, { content, isError: Boolean(result?.error) });
+    } catch (error) {
+      return reply(id, { content: [{ type: 'text', text: 'Relay is not reachable: ' + error.message }], isError: true });
+    }
+  }
+  if (method === 'ping') return reply(id, {});
+  if (id !== undefined) fail(id, 'Unsupported method: ' + method);
+}
+
+let buffer = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  let index;
+  while ((index = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, index).trim();
+    buffer = buffer.slice(index + 1);
+    if (!line) continue;
+    let message;
+    try { message = JSON.parse(line); } catch { continue; }
+    void handle(message);
+  }
+});
+process.stdin.on('end', () => process.exit(0));

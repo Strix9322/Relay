@@ -1,0 +1,134 @@
+// Dictation for the microphone button: speech to text with Whisper (OpenAI, MIT licence) through whisper.cpp, which
+// runs on the computer itself, offline. The program and the model are downloaded once, on first use, into the app's
+// data folder; nothing is sent anywhere afterwards.
+const { app } = require('electron');
+const { pathToFileURL } = require('node:url');
+const { spawn, execFile } = require('node:child_process');
+const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+
+const BIN_URL = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip';
+const BIN_SIZE = 9168428;
+// "small" is the smallest model that handles Polish well; the quantised file is 190 MB.
+const MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin';
+const MODEL_SIZE = 190085487;
+const MAX_WAV = 40 * 1024 * 1024;
+
+function attachStt(contents, pagePath) {
+  const pageUrl = pathToFileURL(pagePath).href;
+  const root = () => path.join(app.getPath('userData'), 'whisper');
+  const cli = () => path.join(root(), 'bin', 'Release', 'whisper-cli.exe');
+  const model = () => path.join(root(), 'model.bin');
+  const supported = process.platform === 'win32' && process.arch === 'x64';
+  let installing = null;
+  let running = null;
+
+  const allow = ({ senderFrame }) => {
+    if (senderFrame?.parent !== null || senderFrame.url !== pageUrl) throw new Error('Invalid speech request.');
+  };
+  const installed = () => {
+    try { return fsSync.statSync(cli()).isFile() && fsSync.statSync(model()).size === MODEL_SIZE; } catch { return false; }
+  };
+  const status = () => ({ supported, installed: installed(), installing: Boolean(installing) });
+  const progress = (value) => { if (!contents.isDestroyed()) contents.send('stt:progress', value); };
+
+  async function download(url, file, expected, stage, from, span) {
+    const response = await fetch(url, { redirect: 'follow' });
+    if (!response.ok || !response.body) throw new Error('Download failed (' + response.status + ').');
+    let received = 0;
+    let last = 0;
+    const counter = new (require('node:stream').Transform)({
+      transform(chunk, _encoding, done) {
+        received += chunk.length;
+        const now = Date.now();
+        if (now - last > 250) { last = now; progress({ stage, percent: Math.min(99, Math.round(from + span * received / expected)) }); }
+        done(null, chunk);
+      },
+    });
+    await pipeline(Readable.fromWeb(response.body), counter, fsSync.createWriteStream(file));
+    const size = (await fs.stat(file)).size;
+    if (size !== expected) { await fs.rm(file, { force: true }); throw new Error('The download is incomplete or changed (' + size + ' bytes instead of ' + expected + ').'); }
+  }
+
+  function unzip(zip, destination) {
+    return new Promise((resolve, reject) => {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:RELAY_ZIP -DestinationPath $env:RELAY_DEST -Force'],
+        { windowsHide: true, timeout: 120000, env: { ...process.env, RELAY_ZIP: zip, RELAY_DEST: destination } }, (error, _stdout, stderr) => error ? reject(new Error('Could not unpack the program: ' + (stderr || error.message).slice(0, 200))) : resolve());
+    });
+  }
+
+  async function install() {
+    if (!supported) throw new Error('Dictation is available on Windows (64-bit) only.');
+    if (installed()) return status();
+    installing ??= (async () => {
+      const temp = path.join(os.tmpdir(), 'relay-whisper-' + crypto.randomUUID());
+      await fs.mkdir(temp, { recursive: true });
+      try {
+        progress({ stage: 'Downloading the speech program…', percent: 0 });
+        const zip = path.join(temp, 'bin.zip');
+        await download(BIN_URL, zip, BIN_SIZE, 'Downloading the speech program…', 0, 4);
+        await unzip(zip, path.join(temp, 'bin'));
+        if (!fsSync.existsSync(path.join(temp, 'bin', 'Release', 'whisper-cli.exe'))) throw new Error('The speech program is missing from the download.');
+        const modelFile = path.join(temp, 'model.bin');
+        await download(MODEL_URL, modelFile, MODEL_SIZE, 'Downloading the speech model (190 MB)…', 4, 95);
+        await fs.rm(root(), { recursive: true, force: true });
+        await fs.mkdir(root(), { recursive: true });
+        await fs.rename(path.join(temp, 'bin'), path.join(root(), 'bin'));
+        await fs.rename(modelFile, model());
+        progress({ stage: 'Ready', percent: 100 });
+      } finally {
+        fs.rm(temp, { recursive: true, force: true }).catch(() => {});
+      }
+    })().finally(() => { installing = null; });
+    await installing;
+    return status();
+  }
+
+  // Whisper writes marks such as [BLANK_AUDIO] or (music) for silence and noise; they are not words.
+  const clean = (text) => text.replace(/\[(?:BLANK_AUDIO|MUZYKA|MUSIC|SILENCE)[^\]]*\]|\((?:music|muzyka|silence|cisza)[^)]*\)|\[[^\]]{0,30}\]/gi, ' ').replace(/\s+/g, ' ').trim();
+
+  async function transcribe(bytes, language) {
+    if (!installed()) throw new Error('The speech recognition is not installed yet.');
+    const data = Buffer.from(bytes);
+    if (data.length < 1000 || data.length > MAX_WAV || data.toString('latin1', 0, 4) !== 'RIFF' || data.toString('latin1', 8, 12) !== 'WAVE') throw new Error('The recording is not valid.');
+    const lang = typeof language === 'string' && /^(auto|[a-z]{2})$/.test(language) ? language : 'auto';
+    const base = path.join(os.tmpdir(), 'relay-dictation-' + crypto.randomUUID());
+    await fs.writeFile(base + '.wav', data, { mode: 0o600 });
+    try {
+      await new Promise((resolve, reject) => {
+        const child = spawn(cli(), ['-m', model(), '-f', base + '.wav', '-l', lang, '-t', String(Math.max(2, Math.min(8, os.cpus().length - 1))), '-nt', '-np', '-otxt', '-of', base],
+          { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+        running = child;
+        let stderr = '';
+        child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-400); });
+        const timer = setTimeout(() => child.kill(), 180000);
+        child.on('error', (error) => { clearTimeout(timer); reject(error); });
+        child.on('close', (code, signal) => {
+          clearTimeout(timer);
+          if (signal) reject(new Error('Speech recognition was stopped.'));
+          else if (code !== 0) reject(new Error('Speech recognition failed: ' + stderr.trim().split('\n').pop()));
+          else resolve();
+        });
+      });
+      const text = clean(await fs.readFile(base + '.txt', 'utf8').catch(() => ''));
+      return { text };
+    } finally {
+      running = null;
+      fs.rm(base + '.wav', { force: true }).catch(() => {});
+      fs.rm(base + '.txt', { force: true }).catch(() => {});
+    }
+  }
+
+  contents.ipc.handle('stt:status', (event) => { allow(event); return status(); });
+  contents.ipc.handle('stt:install', async (event) => { allow(event); return install(); });
+  contents.ipc.handle('stt:transcribe', async (event, bytes, language) => { allow(event); return transcribe(bytes, language); });
+  contents.ipc.handle('stt:cancel', (event) => { allow(event); running?.kill(); return true; });
+  return { clean, status };
+}
+
+module.exports = { attachStt };

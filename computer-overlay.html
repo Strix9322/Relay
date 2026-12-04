@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Relay Computer Use</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { --blue: #55afff; --blue-light: #94d1ff; }
+  body { margin: 0; opacity: 0; font: 13px system-ui, sans-serif; color: #eff7ff; }
+  #frame {
+    position: fixed; inset: 0; border: 3px solid var(--blue); border-radius: 11px;
+    box-shadow: inset 0 0 14px #309cff54, inset 0 0 48px 10px #2387ff36;
+  }
+  #status {
+    position: fixed; left: 50%; top: 0; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 12px; max-width: calc(100% - 24px);
+    padding: 8px 16px 9px; border-radius: 0 0 12px 12px; background: #101e30;
+    border: 1px solid var(--blue); box-shadow: 0 4px 18px #04152ba0;
+  }
+  #status::before { content: ''; width: 7px; height: 7px; flex: none; background: var(--blue-light); border-radius: 50%; }
+  #label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+  kbd { white-space: nowrap; color: #c2d8ef; font: 11px system-ui, sans-serif; }
+  #pulse { position: fixed; width: 34px; height: 34px; margin: -17px; border: 2px solid var(--blue-light); border-radius: 50%; opacity: 0; }
+</style>
+<div id="frame" aria-hidden="true"></div>
+<div id="status" role="status"><span id="label">Relay is using your computer</span><kbd>Ctrl+Alt+Shift+F8 to stop</kbd></div>
+<div id="pulse" aria-hidden="true"></div>
+</html>

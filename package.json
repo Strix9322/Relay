@@ -1,0 +1,79 @@
+{
+  "name": "relay-workspace",
+  "version": "0.1.0",
+  "description": "A desktop workspace for AI models",
+  "private": true,
+  "productName": "Relay",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.cjs\"",
+    "notices": "node scripts/notices.cjs",
+    "theme": "node scripts/light-theme.cjs",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "@astral-sh/ruff-wasm-nodejs": "0.17.6",
+    "@highlightjs/cdn-assets": "11.12.0",
+    "@phosphor-icons/web": "2.1.2",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "cheerio": "1.1.2",
+    "diff": "8.0.4",
+    "dompurify": "3.4.18",
+    "katex": "0.19.1",
+    "marked": "18.2.1",
+    "monaco-editor": "0.52.2",
+    "node-pty": "1.1.0"
+  },
+  "devDependencies": {
+    "electron": "45.3.4",
+    "electron-builder": "26.18.0"
+  },
+  "license": "MIT",
+  "author": "Relay contributors",
+  "build": {
+    "appId": "app.relay.workspace",
+    "productName": "Relay",
+    "asar": false,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "*.cjs",
+      "*.js",
+      "*.css",
+      "*.html",
+      "*.ps1",
+      "*.cs",
+      "*.svg",
+      "*.png",
+      "logos/**",
+      "connectors/**",
+      "vendor/**",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.txt",
+      "!node_modules/monaco-editor/{dev,esm,min-maps}/**",
+      "!node_modules/node-pty/prebuilds/darwin-*/**",
+      "!**/*.map"
+    ],
+    "win": {
+      "icon": "logos/relay.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Relay-Setup-${version}.${ext}"
+    }
+  }
+}

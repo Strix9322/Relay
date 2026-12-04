@@ -1,0 +1,305 @@
+// The turn's activity list in the chat: one live line, a step list on demand, tidy rows and shortened paths.
+// Split out of chat.js; the pure helpers are covered by tests.
+// The turn's tool activity collapses into one live line ("current step · N steps");
+// the full step list opens on click.
+function showActivity(turn) {
+  if (turn.activityList) return turn.activityList;
+  const activity = document.createElement('div');
+  activity.className = 'turn-activity';
+  const details = document.createElement('details');
+  details.className = 'activity-steps';
+  const summary = document.createElement('summary');
+  const state = document.createElement('i');
+  state.className = 'ph ph-brain activity-state';
+  state.setAttribute('aria-hidden', 'true');
+  const current = document.createElement('span');
+  current.className = 'activity-current';
+  current.textContent = 'Working…';
+  const count = document.createElement('span');
+  count.className = 'activity-count';
+  const caret = document.createElement('i');
+  caret.className = 'ph ph-caret-down activity-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  summary.append(state, current, count, caret);
+  const list = document.createElement('div');
+  list.className = 'activity-list';
+  details.append(summary, list);
+  activity.append(details);
+  // Under the reply's text, and under the task list when the agent has one there.
+  const card = document.getElementById('task-list');
+  (card && !card.hidden && card.parentNode === turn.response.row ? card : turn.response.body).after(activity);
+  Object.assign(turn, { activity, activityList: list, activityState: state, activityCurrent: current, activityCount: count, activitySteps: 0 });
+  return list;
+}
+
+// One tidy row per step: icon, verb, and the target (a path shows its folder muted and the file name bold).
+const stepIcons = [
+  [/^(?:Created|Wrote?|Write)\b/i, 'ph-file-plus'], [/^(?:Edit(?:ed|ing)?|Updated|Patch(?:ed)?)\b/i, 'ph-pencil-simple-line'],
+  [/^(?:Deleted|Removed)\b/i, 'ph-trash'], [/^(?:Read|Reading|Viewed|Opened)\b/i, 'ph-file-text'],
+  [/^(?:Displayed|Showed)\b/i, 'ph-image'], [/^(?:Fetch(?:ing|ed)?|Could not read)\b/i, 'ph-globe-simple'],
+  [/^(?:Search(?:ed|ing)?|Found|Grep|Glob|List(?:ed)?)\b/i, 'ph-magnifying-glass'], [/^Run(?:ning)?\b/i, 'ph-terminal-window'],
+];
+// Labels read "Using <Tool> · <what happened>": the tool is shown as a small tag, the rest as the step itself, and the
+// icon follows what happened (or the tool, when that says nothing).
+const toolIcons = { Relay: 'ph-app-window', VM: 'ph-desktop', Browser: 'ph-browser', Web: 'ph-globe-simple', Shell: 'ph-terminal-window', Workspace: 'ph-folder-simple', 'Code Editor': 'ph-code-block', Whiteboard: 'ph-pencil-simple',
+  Canvas: 'ph-chart-bar', Memory: 'ph-brain', MCP: 'ph-plugs-connected', Image: 'ph-image', Vision: 'ph-eye', Viewer: 'ph-image', Subagent: 'ph-tree-structure', Planner: 'ph-list-checks', Chats: 'ph-chats', Spreadsheet: 'ph-table', Document: 'ph-file-text', Presentation: 'ph-presentation-chart', '3D Design': 'ph-cube' };
+// The same icons for the steps of a subagent (in the agents dock).
+if (typeof window !== 'undefined') window.stepIconFor = (label) => stepIcons.find(([pattern]) => pattern.test(String(label)))?.[1] ?? (/^Writing findings|^Report ready/i.test(String(label)) ? 'ph-note-pencil' : 'ph-dot-outline');
+const toolLabel = /^Using ([^·]+?) · ([\s\S]+)$/;
+function stepRow(label, url) {
+  const row = document.createElement('div');
+  row.className = 'step-row';
+  row.dataset.label = label;
+  const tool = toolLabel.exec(label);
+  if (tool) {
+    const [, name, what] = tool;
+    const icon = document.createElement('i');
+    // A connector (ElevenLabs, Gmail...) has the icon of its service.
+    const connector = typeof window !== 'undefined' && window.connectorNames?.has(name) && typeof connectorIcon === 'function' ? connectorIcon(name).replace(/^ph /, '') : '';
+    icon.className = 'ph step-icon ' + (toolIcons[name] ?? (connector || (stepIcons.find(([pattern]) => pattern.test(what))?.[1] ?? 'ph-dot-outline')));
+    icon.setAttribute('aria-hidden', 'true');
+    const tag = document.createElement('span');
+    tag.className = 'step-tool';
+    tag.textContent = name;
+    const target = document.createElement('span');
+    target.className = 'step-target';
+    target.textContent = what;
+    target.title = what;
+    row.append(icon, tag, target);
+    return row;
+  }
+  const icon = document.createElement('i');
+  icon.className = 'ph step-icon ' + (stepIcons.find(([pattern]) => pattern.test(label))?.[1] ?? 'ph-dot-outline');
+  icon.setAttribute('aria-hidden', 'true');
+  const [, verb, target] = /^(\S+)\s+([\s\S]+)$/.exec(label) ?? [];
+  const verbText = document.createElement('span');
+  verbText.className = 'step-verb';
+  const targetText = document.createElement('span');
+  targetText.className = 'step-target';
+  const known = stepIcons.some(([pattern]) => pattern.test(label));
+  if (!verb || !known) {
+    targetText.textContent = label;
+    row.append(icon, targetText);
+    return row;
+  }
+  verbText.textContent = verb;
+  const path = /^(.*[\\/])([^\\/]+)$/.exec(target);
+  if (path && !/\s/.test(target) && !url) {
+    const file = document.createElement('b');
+    file.textContent = path[2];
+    targetText.append(file);
+  } else {
+    targetText.textContent = target;
+  }
+  targetText.title = target;
+  row.append(icon, verbText, targetText);
+  return row;
+}
+
+// Green +N and red −N at the right of an edit step; repeated edits of one file add up.
+function addStepDelta(row, delta) {
+  if (!delta || !Number.isFinite(delta.add) || !Number.isFinite(delta.del)) return;
+  const add = Number(row.dataset.add || 0) + delta.add;
+  const del = Number(row.dataset.del || 0) + delta.del;
+  row.dataset.add = String(add);
+  row.dataset.del = String(del);
+  let box = row.querySelector('.step-delta');
+  if (!box) {
+    box = document.createElement('span');
+    box.className = 'step-delta';
+    const plus = document.createElement('span');
+    plus.className = 'diff-added';
+    const minus = document.createElement('span');
+    minus.className = 'diff-removed';
+    box.append(plus, minus);
+    row.querySelector('.step-count')?.before(box) ?? row.append(box);
+  }
+  box.firstChild.textContent = add ? '+' + add : '';
+  box.lastChild.textContent = del ? '−' + del : '';
+}
+
+// The collapsed line names the file, not the whole path ("Read hammer_render.png"); URLs stay intact.
+const pathToken = /(?:[A-Za-z]:)?(?:[^\s\\/"'`]*[\\/])+([^\s\\/"'`]+\.[A-Za-z0-9]+)(?![A-Za-z0-9])/g;
+function shortenPaths(text) {
+  return String(text).replace(pathToken, (whole, name) => whole.includes('://') ? whole : name);
+}
+
+// The icon at the start of the live line follows what the agent does: a brain while it thinks, the terminal for a command,
+// the logo of the service for a connector, a file or a globe for the rest.
+function activityIconFor(text) {
+  const line = String(text ?? '');
+  if (!line || /^Thinking/i.test(line) || line === 'Working…' || line === 'Done') return { glyph: 'ph-brain' };
+  const tool = toolLabel.exec(line);
+  if (tool) {
+    const [, name, what] = tool;
+    const isConnector = typeof window !== 'undefined' && window.connectorNames?.has(name);
+    const logo = isConnector && typeof connectorLogo === 'function' ? connectorLogo(name) : null;
+    if (logo) return { logo };
+    if (isConnector && typeof connectorIcon === 'function') return { glyph: connectorIcon(name).replace(/^ph /, '') };
+    return { glyph: toolIcons[name] ?? stepIcons.find(([pattern]) => pattern.test(what))?.[1] ?? 'ph-brain' };
+  }
+  return { glyph: stepIcons.find(([pattern]) => pattern.test(line))?.[1] ?? 'ph-brain' };
+}
+function applyActivityIcon(turn, text) {
+  const state = turn.activityState;
+  if (!state) return;
+  const { glyph, logo } = activityIconFor(text);
+  let image = state.parentNode.querySelector(':scope > .activity-state-logo');
+  if (logo) {
+    if (!image) { image = document.createElement('img'); image.className = 'activity-state-logo'; image.alt = ''; state.before(image); }
+    image.src = logo.src;
+    image.classList.toggle('mono', Boolean(logo.mono));
+    state.hidden = true;
+  } else {
+    image?.remove();
+    state.hidden = false;
+    state.className = 'ph ' + glyph + ' activity-state';
+  }
+}
+
+function setActivityLine(turn, text, step = true) {
+  if (!turn.activityCurrent) return;
+  applyActivityIcon(turn, text);
+  if (text) turn.activityCurrent.textContent = shortenPaths(text);
+  if (step) turn.activitySteps++;
+  turn.activityCount.textContent = turn.activitySteps ? `${turn.activitySteps} ${turn.activitySteps === 1 ? 'step' : 'steps'}` : '';
+}
+
+function formatWorkDuration(ms) {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? minutes + 'm ' + (seconds % 60) + 's' : seconds + 's';
+}
+
+function commandOutputRow({ text, output, exit }) {
+  const details = document.createElement('details');
+  details.className = 'command-output';
+  const summary = document.createElement('summary');
+  const icon = document.createElement('i');
+  icon.className = 'ph ph-terminal-window command-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  const code = document.createElement('code');
+  code.textContent = text;
+  summary.append(icon, code);
+  if (exit != null) {
+    const badge = document.createElement('span');
+    badge.className = 'exit-code';
+    badge.dataset.ok = String(exit === 0);
+    badge.textContent = 'exit ' + exit;
+    summary.append(badge);
+  }
+  const result = document.createElement('pre');
+  result.textContent = output || '(no output)';
+  details.append(summary, result);
+  return details;
+}
+
+function imageStepRow(label, image) {
+  const details = document.createElement('details');
+  details.className = 'step-image-details';
+  details.dataset.label = label;
+  const summary = document.createElement('summary');
+  summary.className = 'step-row step-image-summary';
+  const base = stepRow(label);
+  summary.append(...base.childNodes);
+  const caret = document.createElement('i');
+  caret.className = 'ph ph-caret-down step-image-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  summary.append(caret);
+  const strip = document.createElement('div');
+  strip.className = 'activity-screenshot';
+  const picture = document.createElement('img');
+  picture.alt = image?.name || 'Generated image';
+  if (image?.mime && image?.data) picture.src = `data:${image.mime};base64,${image.data}`;
+  else if (image?.src) picture.src = image.src;
+  if (typeof makeImageInspectable === 'function') makeImageInspectable(picture, image?.name || 'generated-image');
+  strip.append(picture);
+  details.append(summary, strip);
+  return details;
+}
+
+// The prompt an image was made from: folded, among the steps of the turn.
+function promptRow(text) {
+  const row = document.createElement('details');
+  row.className = 'image-prompt';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Image prompt';
+  const body = document.createElement('p');
+  body.textContent = text;
+  row.append(summary, body);
+  return row;
+}
+
+function restoreWorkSummary(response, message) {
+  const { trajectory, usage } = message;
+  const ms = Number.isFinite(trajectory?.start) && Number.isFinite(trajectory?.end)
+    ? trajectory.end - trajectory.start
+    : Number.isFinite(usage?.seconds) ? usage.seconds * 1000 : null;
+  const savedSteps = Array.isArray(trajectory?.steps) ? trajectory.steps.filter(step => step?.label || step?.command) : [];
+  const main = Array.isArray(trajectory?.main) ? trajectory.main : [];
+  const steps = savedSteps.length ? savedSteps : main.filter(entry => entry?.kind === 'tool' && entry.title).map(entry => ({ label: entry.title }));
+  if (ms === null && !steps.length) return;
+  const workStatus = document.createElement('div');
+  workStatus.className = 'work-status';
+  const time = document.createElement('span');
+  time.textContent = ms === null ? 'Activity' : 'Worked for ' + formatWorkDuration(ms);
+  workStatus.append(time);
+  response.body.before(workStatus);
+  if (!steps.length) return;
+  const turn = { response, workStatus };
+  const list = showActivity(turn);
+  const savedImages = Array.isArray(message.images) ? message.images : [];
+  for (const step of steps) {
+    if (step.prompt) queueMicrotask(() => list.append(promptRow(step.prompt)));
+    if (step.command) {
+      list.append(commandOutputRow({ text: step.command, output: step.output, exit: step.exit }));
+    } else if (Number.isInteger(step.imageIndex) && savedImages[step.imageIndex]?.data) {
+      list.append(imageStepRow(step.label, savedImages[step.imageIndex]));
+    } else {
+      list.append(stepRow(step.label, step.url));
+    }
+  }
+  turn.activitySteps = steps.length;
+  foldActivity(turn);
+}
+
+function finishActivity(turn) {
+  if (!turn.activity) return;
+  turn.runningCommandCard?.remove();
+  turn.runningCommandCard = null;
+  for (const card of turn.connectorCards?.values() || []) {
+    if (card.dataset.status === 'Running') card.lastChild.textContent = card.dataset.status = 'Interrupted';
+  }
+  turn.activity.dataset.done = '';
+  if (!turn.searchSummary) applyActivityIcon(turn, 'Done');
+  const steps = turn.activitySteps;
+  if (steps) turn.activityCurrent.textContent = turn.searchSummary ?? turn.thinkingTitle ?? 'Done';
+  if (turn.searchSummary) turn.activityState.className = 'ph ph-globe-simple activity-state';
+}
+
+// A finished reply loses the activity block under it: "Worked for 12s" above the message becomes the button
+// that unfolds the steps. A reply without steps just keeps the plain line.
+function foldActivity(turn) {
+  if (!turn.activity) return;
+  const status = turn.workStatus;
+  const list = turn.activityList;
+  // The model's reasoning alone is worth keeping behind the "Worked for" button, but it is not a step.
+  const reasoning = list?.querySelector('.thinking-block[data-has-text="true"]');
+  if (!status || !list || (!turn.activitySteps && !reasoning)) { turn.activity.remove(); return; }
+  const details = document.createElement('details');
+  details.className = 'work-summary';
+  const summary = document.createElement('summary');
+  const count = document.createElement('span');
+  count.className = 'work-summary-count';
+  count.textContent = turn.activitySteps ? `${turn.activitySteps} ${turn.activitySteps === 1 ? 'step' : 'steps'}` : '';
+  const caret = document.createElement('i');
+  caret.className = 'ph ph-caret-down work-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  summary.append(...status.childNodes, count, caret);
+  details.append(summary, list);
+  status.replaceChildren(details);
+  turn.activity.remove();
+  turn.activity = null;
+}
+
+if (typeof module !== 'undefined') module.exports = { shortenPaths, stepRow };

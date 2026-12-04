@@ -1,0 +1,218 @@
+const { app, BrowserWindow, Menu, Tray, shell } = require('electron');
+const path = require('node:path');
+const { attachTerminal } = require('./terminal.cjs');
+const { attachAI } = require('./ai.cjs');
+const { attachWorkspace } = require('./workspace.cjs');
+const { attachSearch } = require('./web-search.cjs');
+const { attachBrowser } = require('./browser.cjs');
+const { attachViewer } = require('./file-viewer.cjs');
+const { attachOffice } = require('./office-files.cjs');
+const { attachChanges } = require('./checkpoints.cjs');
+const { attachGit } = require('./git.cjs');
+const { attachProcesses } = require('./processes.cjs');
+const { attachEditorRunner } = require('./editor-runner.cjs');
+const { attachWhiteboard } = require('./whiteboard-bridge.cjs');
+const { attachVm } = require('./vm.cjs');
+const { attachHistory } = require('./history-store.cjs');
+const { attachStt } = require('./stt.cjs');
+const { attachUi } = require('./ui-control.cjs');
+const { attachComputer } = require('./computer-use.cjs');
+require('./widget-pages.cjs').registerScheme();
+
+const pagePath = path.join(__dirname, 'index.html');
+
+let cachedName;
+let tray;
+let primaryWindow;
+let quitting = false;
+let vmShutdown = null;
+let vmSaved = false;
+
+function showWindow() {
+  const window = primaryWindow;
+  if (!window || window.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+async function createTray() {
+  try {
+    const icon = await app.getFileIcon(process.execPath);
+    tray = new Tray(icon);
+    tray.setToolTip('Relay');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open Relay', click: showWindow },
+      { label: 'Quit Relay', click: () => app.quit() },
+    ]));
+    tray.on('double-click', showWindow);
+  } catch (error) {
+    tray?.destroy();
+    tray = undefined;
+    console.error('Could not create the Relay tray icon:', error.message);
+  }
+}
+async function userDisplayName() {
+  if (cachedName !== undefined) return cachedName;
+  const os = require('node:os');
+  let name = '';
+  if (process.platform === 'win32') {
+    name = await new Promise((resolve) => require('node:child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "try { Add-Type -AssemblyName System.DirectoryServices.AccountManagement; [System.DirectoryServices.AccountManagement.UserPrincipal]::Current.DisplayName } catch { '' }"],
+    { windowsHide: true, timeout: 6000 }, (error, stdout) => resolve(String(stdout ?? '').trim())));
+  }
+  name ||= os.userInfo().username;
+  cachedName = name.split(/\s+/)[0] ?? '';
+  return cachedName;
+}
+
+function createWindow({ workspaceRoot, editorFile } = {}) {
+  const window = new BrowserWindow({
+    icon: path.join(__dirname, 'logos', 'relay.ico'),
+    width: 1060,
+    height: 680,
+    minWidth: 360,
+    minHeight: 300,
+    backgroundColor: '#000000',
+    autoHideMenuBar: true,
+    show: false,
+    ...(process.platform !== 'darwin' && {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#000000', symbolColor: '#ffffff', height: 42 },
+    }),
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+      preload: path.join(__dirname, 'preload.cjs'),
+    },
+  });
+  if (!editorFile) primaryWindow = window;
+  window.on('close', (event) => {
+    if (quitting || !tray || editorFile) return;
+    event.preventDefault();
+    window.hide();
+  });
+
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(process.platform === 'darwin' ? input.meta : input.control) || input.alt) return;
+    const delta = ['+', '=', 'Add'].includes(input.key) ? 1 : ['-', 'Subtract'].includes(input.key) ? -1 : 0;
+    if (!delta && input.key !== '0') return;
+    event.preventDefault();
+    const current = window.webContents.getZoomLevel();
+    const level = delta ? Math.min(5, Math.max(-3, current + delta * 0.5)) : 0;
+    window.webContents.setZoomLevel(level);
+    window.webContents.send('app:zoom', Math.round(100 * Math.pow(1.2, level)));
+  });
+  if (process.platform !== 'darwin') window.removeMenu();
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  attachHistory(window.webContents, pagePath, { app });
+  const getWorkspace = attachWorkspace(window.webContents, pagePath, workspaceRoot);
+  window.webContents.ipc.handle('editor:open-window', async (event, file) => {
+    if (event.senderFrame?.parent !== null || event.senderFrame.url !== require('node:url').pathToFileURL(pagePath).href) throw new Error('Invalid editor request.');
+    const workspace = getWorkspace();
+    if (!workspace) throw new Error('Choose a workspace folder first.');
+    const { stat } = await workspace.target(file);
+    if (!stat.isFile()) throw new Error('Choose a file.');
+    await createWindow({ workspaceRoot: workspace.root, editorFile: file });
+  });
+  attachTerminal(window.webContents, pagePath, getWorkspace);
+  const search = attachSearch(window.webContents, pagePath);
+  const browser = attachBrowser(window, pagePath);
+  const changes = attachChanges(window.webContents, pagePath, getWorkspace);
+  attachGit(window.webContents, pagePath, getWorkspace);
+  attachViewer(window.webContents, pagePath, getWorkspace);
+  const office = attachOffice(window.webContents, pagePath, { app, getWorkspace });
+  attachProcesses(window.webContents, pagePath, getWorkspace);
+  attachEditorRunner(window.webContents, pagePath, getWorkspace);
+  const whiteboard = attachWhiteboard(window.webContents, pagePath);
+  attachStt(window.webContents, pagePath);
+  const ui = attachUi(window.webContents, pagePath);
+  const vm = attachVm(window.webContents, pagePath);
+  if (!editorFile) vmShutdown = vm.shutdown;
+  attachAI(window.webContents, pagePath, { getWorkspace, search, browser, changes, whiteboard, vm, ui, computer: attachComputer(window) });
+  const overlay = { relay: { color: '#000000', symbolColor: '#ffffff' }, graphite: { color: '#1c1c1f', symbolColor: '#e8e8ea' }, violet: { color: '#000000', symbolColor: '#e3c7ff' }, mono: { color: '#000000', symbolColor: '#ffffff' }, slate: { color: '#0b0b0b', symbolColor: '#e6e6e6' }, whiteout: { color: '#ffffff', symbolColor: '#101114' }, dune: { color: '#f4e8d0', symbolColor: '#352513' }, mocha: { color: '#1e1e2e', symbolColor: '#cdd6f4' }, latte: { color: '#eff1f5', symbolColor: '#4c4f69' }, tokyo: { color: '#1a1b26', symbolColor: '#c0caf5' }, rosepine: { color: '#191724', symbolColor: '#e0def4' }, nord: { color: '#2e3440', symbolColor: '#eceff4' }, gruvbox: { color: '#282828', symbolColor: '#ebdbb2' }, everforest: { color: '#2d353b', symbolColor: '#d3c6aa' }, dracula: { color: '#282a36', symbolColor: '#f8f8f2' } };
+  window.webContents.ipc.on('app:theme', (event, theme) => {
+    if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href || !overlay[theme]) return;
+    window.setBackgroundColor(overlay[theme].color);
+    if (process.platform !== 'darwin') window.setTitleBarOverlay?.({ ...overlay[theme], height: 42 });
+  });
+  // /exit: quit completely instead of hiding to the tray.
+  window.webContents.ipc.on('app:quit', (event) => {
+    if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href) return;
+    quitting = true;
+    app.quit();
+  });
+  // /restart: start Relay again (same arguments) and quit this copy.
+  window.webContents.ipc.on('app:restart', (event) => {
+    if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href) return;
+    quitting = true;
+    app.relaunch();
+    app.quit();
+  });
+  window.webContents.ipc.handle('app:open-external', async (event, link) => {
+    if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href || typeof link !== 'string' || link.length > 4000) return false;
+    try {
+      const url = new URL(link);
+      if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) return false;
+      await shell.openExternal(url.href);
+      return true;
+    } catch { return false; }
+  });
+  window.webContents.ipc.handle('app:user-name', async (event) => {
+    if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href) return '';
+    return userDisplayName();
+  });
+  // Relay opens maximized (the size above is what the window returns to when it is restored).
+  if (!editorFile) window.once('ready-to-show', () => { window.maximize(); window.show(); });
+  const loaded = window.loadFile(pagePath);
+  if (!editorFile) {
+    void loaded.catch(error => console.error('Relay could not load:', error));
+    return;
+  }
+  return loaded.then(async () => {
+    await window.webContents.executeJavaScript(`relayTabs.open('editor'); relayEditor.openFromWindow(${JSON.stringify(editorFile)})`);
+    window.show();
+  }).catch((error) => {
+    if (!window.isDestroyed()) window.destroy();
+    throw error;
+  });
+}
+
+// A stray error in one feature must not pop up Electron's "JavaScript error in the main process" box or kill every chat.
+process.on('uncaughtException', (error) => { console.error('Uncaught exception:', error); });
+process.on('unhandledRejection', (reason) => { console.error('Unhandled rejection:', reason); });
+
+const isDemoInstance = Boolean(process.env.RELAY_LIMIT_DEMO || process.env.RELAY_SETUP_DEMO === '1');
+if (!isDemoInstance && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  if (!isDemoInstance) {
+    app.on('second-instance', () => {
+      if (app.isReady()) showWindow();
+    });
+  }
+
+  app.whenReady().then(() => {
+    showWindow();
+    if (!isDemoInstance) void createTray();
+    app.on('activate', showWindow);
+  });
+}
+
+// Leaving Relay saves the state of the virtual machine (a few seconds); only then does the app really quit.
+app.on('before-quit', (event) => {
+  quitting = true;
+  if (vmSaved || !vmShutdown) return;
+  event.preventDefault();
+  vmSaved = true;
+  Promise.race([vmShutdown(), new Promise((resolve) => setTimeout(resolve, 130000))]).finally(() => app.quit());
+});
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

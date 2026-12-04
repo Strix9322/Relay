@@ -1,0 +1,975 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; img-src 'self' data: blob:; media-src blob:; frame-src blob: relay-widget:; worker-src 'self' blob:; connect-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
+    <title>Relay</title>
+    <link rel="stylesheet" href="node_modules/@phosphor-icons/web/src/regular/style.css">
+    <link rel="stylesheet" href="node_modules/@phosphor-icons/web/src/fill/style.css">
+    <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
+    <link rel="stylesheet" href="node_modules/katex/dist/katex.min.css">
+    <link rel="stylesheet" href="node_modules/@highlightjs/cdn-assets/styles/github-dark.min.css">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="tabs.css">
+    <link rel="stylesheet" href="theme-slate.css">
+    <link rel="stylesheet" href="setup.css">
+    <link rel="stylesheet" href="word.css">
+    <link rel="stylesheet" href="excel.css">
+    <link rel="stylesheet" href="design3d.css">
+    <link rel="stylesheet" href="pcb.css">
+    <link rel="stylesheet" href="connectors.css">
+    <link rel="stylesheet" href="theme-light.css">
+    <script src="node_modules/@xterm/xterm/lib/xterm.js" defer></script>
+    <script src="node_modules/@xterm/addon-fit/lib/addon-fit.js" defer></script>
+    <script src="toast.js" defer></script>
+    <script src="panel-motion.js" defer></script>
+    <script src="renderer.js" defer></script>
+    <script src="models.js" defer></script>
+    <script src="resources.js" defer></script>
+    <script src="editor-completion.js" defer></script>
+    <script src="editor.js" defer></script>
+    <script src="settings.js" defer></script>
+    <script src="node_modules/katex/dist/katex.min.js" defer></script>
+    <script src="node_modules/katex/dist/contrib/auto-render.min.js" defer></script>
+    <script src="node_modules/marked/lib/marked.umd.js" defer></script>
+    <script src="node_modules/dompurify/dist/purify.min.js" defer></script>
+    <script src="node_modules/@highlightjs/cdn-assets/highlight.min.js" defer></script>
+    <script src="node_modules/@highlightjs/cdn-assets/languages/lua.min.js" defer></script>
+    <script src="node_modules/@highlightjs/cdn-assets/languages/powershell.min.js" defer></script>
+    <script src="message-format.js" defer></script>
+    <script src="image-workspace.js" defer></script>
+    <script src="context-compaction.js" defer></script>
+    <script src="activity-view.js" defer></script>
+    <script src="chat.js" defer></script>
+    <script src="composer-tools.js" defer></script>
+    <script src="terminal-view.js" defer></script>
+    <script src="splitters.js" defer></script>
+    <script src="usage-cost.js" defer></script>
+    <script src="chat-actions.js" defer></script>
+    <script src="scroll-drop.js" defer></script>
+    <script src="visuals.js" defer></script>
+    <script src="connector-widget.js" defer></script>
+    <script src="context-menu.js" defer></script>
+    <script src="results-panel.js" defer></script>
+    <script src="usage.js" defer></script>
+    <script src="usage-dashboard.js" defer></script>
+    <script src="browser-panel.js" defer></script>
+    <script src="chat-changes.js" defer></script>
+    <script src="code-suggest.js" defer></script>
+    <script src="devtools.js" defer></script>
+    <script src="whiteboard.js" defer></script>
+    <script src="vm-panel.js" defer></script>
+    <script src="file-viewer.js" defer></script>
+    <script src="trajectory.js" defer></script>
+    <script src="workspace-picker.js" defer></script>
+    <script src="tasks.js" defer></script>
+    <script src="agents-dock.js" defer></script>
+    <script src="dictation.js" defer></script>
+    <script src="ui-control.js" defer></script>
+    <script src="image-mode.js" defer></script>
+    <script src="office-panel.js" defer></script>
+    <script src="office-api.js" defer></script>
+    <script src="json-repair.js" defer></script>
+    <script src="office-ai.js" defer></script>
+    <script src="design3d-motion.js" defer></script>
+    <script src="design3d-craft.js" defer></script>
+    <script src="design3d-studio.js" defer></script>
+    <script src="pcb-library.js" defer></script>
+    <script src="pcb-engine.js" defer></script>
+    <script src="pcb-3d.js" defer></script>
+    <script src="pcb-studio.js" defer></script>
+    <script src="tab-model.js" defer></script>
+    <script src="connectors-ui.js" defer></script>
+    <script src="tabs.js" defer></script>
+    <script src="setup.js" defer></script>
+  </head>
+  <body>
+    <header class="titlebar">
+      <div class="titlebar-content">
+        <button type="button" id="app-menu" class="icon-button" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" title="Menu"><i class="ph ph-list" aria-hidden="true"></i></button>
+        <button type="button" id="tab-overview" class="icon-button" aria-label="All tabs" aria-haspopup="menu" aria-expanded="false" title="All tabs"><i class="ph ph-squares-four" aria-hidden="true"></i></button>
+        <div id="tab-strip" class="tab-strip" role="tablist" aria-label="Open tabs"></div>
+        <button type="button" id="tab-add" class="icon-button" aria-label="New tab" aria-haspopup="menu" aria-expanded="false" title="New tab (Ctrl+T)"><i class="ph ph-plus" aria-hidden="true"></i></button>
+        <span class="titlebar-spacer"></span>
+        <!-- The old title-bar controls are still what the rest of the app clicks and reads; the tabs drive them. -->
+        <div id="tab-handles" hidden>
+          <button type="button" id="toggle-sidebar" class="icon-button" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="false" title="Toggle sidebar"><i class="ph ph-sidebar-simple" aria-hidden="true"></i></button>
+          <button type="button" id="chat-mode" class="icon-button" aria-label="Chat" title="Chat" aria-pressed="true"><i class="ph ph-chats" aria-hidden="true"></i></button>
+          <button type="button" id="code-mode" class="icon-button" aria-label="Code" title="Code" aria-pressed="false"><i class="ph ph-code" aria-hidden="true"></i></button>
+          <input id="chat-title" class="chat-title" aria-label="Chat title" title="Edit chat title" value="New chat" maxlength="120" autocomplete="off" spellcheck="false">
+          <button type="button" id="toggle-browser" class="icon-button" aria-label="Browser" aria-controls="browser-panel" aria-expanded="false" title="Browser"><i class="ph ph-globe" aria-hidden="true"></i></button>
+          <button type="button" id="toggle-editor" aria-controls="files-dialog" hidden>Code Editor</button>
+          <button type="button" id="toggle-office" aria-controls="office-panel" aria-expanded="false" hidden>Office</button>
+          <button type="button" id="toggle-design3d" aria-controls="design3d-panel" aria-expanded="false" hidden>3D Design</button>
+          <button type="button" id="toggle-pcb" aria-controls="pcb-panel" aria-expanded="false" hidden>PCB Design</button>
+          <button type="button" id="toggle-vm" class="icon-button" aria-label="Virtual machine" aria-controls="vm-panel" aria-expanded="false" aria-pressed="false" title="Virtual machine (Linux)"><i class="ph ph-desktop-tower" aria-hidden="true"></i></button>
+          <button type="button" id="whiteboard-mode" class="icon-button" aria-label="Whiteboard" title="Whiteboard" aria-pressed="false"><i class="ph ph-chalkboard-simple" aria-hidden="true"></i></button>
+        </div>
+        <span id="zoom-indicator" role="status" aria-label="Zoom level" hidden></span>
+        <button type="button" id="bar-browser" class="icon-button" aria-label="Browser" aria-expanded="false" title="Browser"><i class="ph ph-globe" aria-hidden="true"></i></button>
+        <button type="button" id="bar-whiteboard" class="icon-button" aria-label="Whiteboard" aria-expanded="false" title="Whiteboard"><i class="ph ph-chalkboard-simple" aria-hidden="true"></i></button>
+        <button type="button" id="toggle-terminal" class="icon-button" aria-label="Toggle terminal" aria-controls="terminal-panel" aria-expanded="false" title="Toggle terminal" hidden><i class="ph ph-terminal-window" aria-hidden="true"></i></button>
+        <button type="button" id="toggle-results" class="icon-button" aria-label="Results and sources" aria-controls="results-panel" aria-expanded="false" title="Results and sources" hidden><i class="ph ph-list-bullets" aria-hidden="true"></i></button>
+        <button type="button" id="open-dev-tools" class="icon-button" aria-label="Project tools: changes, git, processes" title="Project tools: changes, git, processes" data-dialog="dev-dialog" hidden><i class="ph ph-git-diff" aria-hidden="true"></i></button>
+        <button type="button" id="open-editor" class="icon-button" aria-label="Code Editor" title="Code Editor" hidden><i class="ph ph-folder-open" aria-hidden="true"></i></button>
+      </div>
+    </header>
+    <div class="workspace">
+      <aside id="sidebar" class="sidebar" aria-label="Chats" hidden>
+        <nav class="sidebar-nav" aria-label="Workspace navigation">
+          <label class="sidebar-search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><input id="chat-filter" type="search" aria-label="Search chats" placeholder="Search chats"></label>
+          <button type="button" id="new-chat" class="sidebar-link" title="New chat (Ctrl+N)"><i class="ph ph-plus" aria-hidden="true"></i>New chat</button>
+          <button type="button" id="open-skills" class="sidebar-link" aria-haspopup="dialog" aria-controls="skills-dialog"><i class="ph ph-books" aria-hidden="true"></i>Skills</button>
+        </nav>
+        <div class="sidebar-head">
+          <h2 id="sidebar-heading" class="sidebar-heading">Chats</h2>
+          <div class="sidebar-head-actions">
+            <button type="button" id="chat-search-focus" class="icon-button" title="Search chats" aria-label="Search chats"><i class="ph ph-magnifying-glass" aria-hidden="true"></i></button>
+            <button type="button" id="chat-view-options" class="icon-button" title="Sort and group" aria-label="Sort and group" aria-haspopup="menu" aria-expanded="false"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i></button>
+            <button type="button" id="add-workspace" class="icon-button" title="Add a workspace folder" aria-label="Add a workspace folder"><i class="ph ph-folder-plus" aria-hidden="true"></i></button>
+          </div>
+        </div>
+        <div id="chat-list" class="chat-list" aria-label="Conversations"></div>
+        <div class="sidebar-actions">
+          <button type="button" id="sidebar-settings" class="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings-dialog" title="Settings"><i class="ph ph-gear" aria-hidden="true"></i></button>
+          <button type="button" id="sidebar-usage" class="icon-button" aria-label="Token usage" aria-haspopup="dialog" aria-controls="usage-dialog" title="Token usage"><i class="ph ph-chart-bar" aria-hidden="true"></i></button>
+        </div>
+        <div id="sidebar-splitter" class="splitter sidebar-splitter" role="separator" aria-label="Resize sidebar" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
+      </aside>
+      <main>
+        <button type="button" id="incognito-toggle" class="icon-button incognito-toggle" aria-label="Incognito chat" aria-pressed="false" title="Start an incognito chat (Ctrl+Shift+N)"><i class="ph ph-ghost" aria-hidden="true"></i></button>
+        <input id="chat-scroll-position" type="range" min="0" max="1000" value="1000" aria-label="Conversation scroll position" aria-controls="chat-log" hidden>
+        <nav id="chat-tabs" class="chat-tabs" role="tablist" aria-label="Conversation views">
+          <button type="button" role="tab" data-tab="chat" aria-selected="true">Chat</button>
+          <button type="button" role="tab" data-tab="trajectory" aria-selected="false">Trajectory</button>
+        </nav>
+        <section id="chat-log" class="chat-log" aria-label="Chat messages" tabindex="0" hidden></section>
+        <section id="trajectory-view" class="trajectory-view" aria-label="Trajectory" hidden></section>
+        <aside id="agents-dock" class="agents-dock" aria-label="Subagents" hidden></aside>
+        <h1 id="greeting" class="greeting" hidden></h1>
+        <section id="task-list" class="task-list" aria-label="Tasks" hidden></section>
+        <section class="composer" data-mode="chat" aria-label="Composer">
+          <div id="limit-banner" class="limit-banner" role="alert" hidden></div>
+          <div id="composer-floaters" class="composer-floaters">
+            <button type="button" id="composer-changes" aria-haspopup="dialog" aria-controls="dev-dialog" hidden>
+              <span id="composer-changes-files"></span>
+              <span id="composer-changes-add" class="diff-added"></span>
+              <span id="composer-changes-del" class="diff-removed"></span>
+            </button>
+            <button type="button" id="scroll-latest" aria-label="Scroll to the latest message" title="Scroll to the latest message" hidden>
+              <span class="scroll-latest-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <i class="ph ph-arrow-down" aria-hidden="true"></i>
+            </button>
+          </div>
+          <div id="composer-tools" class="composer-tools" role="group" aria-label="Composer suggestions" hidden></div>
+          <div id="image-mode" class="image-mode" hidden></div>
+          <div id="reply-context" hidden>
+            <i class="ph ph-arrow-bend-up-left" aria-hidden="true"></i><strong>Replying to</strong><span id="reply-preview"></span>
+            <button type="button" id="clear-reply" class="icon-button" aria-label="Cancel reply" title="Cancel reply"><i class="ph ph-x" aria-hidden="true"></i></button>
+          </div>
+          <div class="attachments-tray">
+            <button type="button" class="tray-arrow" data-direction="-1" aria-label="Scroll attachments left" tabindex="-1" hidden><i class="ph ph-caret-left" aria-hidden="true"></i></button>
+            <ul id="attachments" class="attachments" aria-label="Attached files" hidden></ul>
+            <button type="button" class="tray-arrow" data-direction="1" aria-label="Scroll attachments right" tabindex="-1" hidden><i class="ph ph-caret-right" aria-hidden="true"></i></button>
+          </div>
+          <textarea id="prompt" aria-label="Prompt" placeholder="Ask anything…" rows="1"></textarea>
+          <p id="chat-status" class="composer-status" role="status" hidden></p>
+          <div class="toolbar">
+            <input id="file-picker" type="file" multiple hidden>
+            <button type="button" id="workspace-picker" class="model-picker workspace-picker" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu" title="Workspace folder"><i class="ph ph-folder-open" aria-hidden="true"></i><span id="workspace-picker-name">No folder</span><i class="ph ph-caret-down" aria-hidden="true"></i></button>
+            <div id="workspace-menu" class="workspace-menu" role="menu" aria-label="Workspace folders" hidden></div>
+            <button type="button" id="attach" class="icon-button" aria-label="Attach files" title="Attach files" hidden><i class="ph ph-plus" aria-hidden="true"></i></button>
+            <button type="button" id="model-picker" class="model-picker" aria-label="Choose model" aria-haspopup="dialog" aria-controls="model-menu" aria-expanded="false" title="Choose model (Ctrl+M)"><span id="active-model">Model</span><i class="ph ph-caret-down" aria-hidden="true"></i></button>
+            <div id="composer-thinking" class="composer-thinking" hidden>
+              <button type="button" id="thinking-trigger" class="model-picker" aria-label="Thinking level" aria-haspopup="dialog" aria-controls="thinking-menu" aria-expanded="false">
+                <i class="ph ph-brain" aria-hidden="true"></i><span id="thinking-current"></span><i class="ph ph-caret-down" aria-hidden="true"></i>
+              </button>
+              <div id="thinking-menu" class="thinking-menu" role="dialog" aria-label="Thinking level" popover="auto"></div>
+            </div>
+            <select id="agent-mode" class="agent-mode" aria-label="Agent mode" title="Agent mode">
+              <option value="plan" title="Read the project and propose an implementation plan">Plan</option>
+              <option value="ask" title="Answer questions about the project with read-only access">Ask</option>
+              <option value="review" title="Request approval for every file or folder change">Review</option>
+              <option value="auto" title="Run commands and edit workspace files without approval">Auto</option>
+            </select>
+            <div class="actions">
+              <button type="button" id="limit-ring" class="icon-button limit-ring" aria-haspopup="dialog" aria-controls="limit-popover" aria-expanded="false" hidden><span class="ring" aria-hidden="true"></span></button>
+              <div id="limit-popover" class="limit-popover" role="dialog" aria-label="Usage limits" popover="auto"></div>
+              <button type="button" id="microphone" class="icon-button" aria-label="Microphone" title="Dictate (click, speak, click again)"><i class="ph ph-microphone" aria-hidden="true"></i></button>
+              <button type="button" id="send-message" class="icon-button send" aria-label="Send" title="Choose a model first" disabled><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3.5M3.5 8 8 3.5 12.5 8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              <button type="button" id="stop-message" class="icon-button send" aria-label="Stop generating" title="Stop generating (Esc)" hidden><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
+            </div>
+          </div>
+        </section>
+        <aside id="results-panel" class="results-panel" aria-label="Results and sources" hidden>
+          <button type="button" id="close-results" class="icon-button results-close" aria-label="Hide results" title="Hide"><i class="ph ph-x" aria-hidden="true"></i></button>
+          <section><h3>Results</h3><div id="results-list" class="artifact-list"></div></section>
+          <section><h3>Sources</h3><div id="sources-list" class="artifact-list"></div></section>
+        </aside>
+        <div id="turn-stats" class="turn-stats" role="status" aria-label="Conversation statistics" hidden></div>
+      </main>
+      <section id="whiteboard-panel" class="whiteboard-panel" aria-label="Whiteboard" hidden>
+        <div id="board-splitter" class="splitter board-splitter" role="separator" aria-label="Resize whiteboard" aria-orientation="vertical" tabindex="0"></div>
+        <header class="board-bar">
+          <button type="button" id="board-chat-toggle" class="icon-button" title="Hide chat (full-width board)" aria-label="Hide chat" aria-pressed="false"><i class="ph ph-sidebar-simple" aria-hidden="true"></i></button>
+          <div class="board-group" role="radiogroup" aria-label="Tool" id="board-tools">
+            <button type="button" class="board-tool" data-tool="select" title="Select, move and resize (V). Shift adds to the selection, drag on empty space to select an area" aria-label="Select" aria-checked="false" role="radio"><i class="ph ph-cursor" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="hand" title="Pan (Space + drag)" aria-label="Pan" aria-checked="false" role="radio"><i class="ph ph-hand" aria-hidden="true"></i></button>
+            <span class="board-sep"></span>
+            <button type="button" class="board-tool" data-tool="pen" title="Pen (P)" aria-label="Pen" aria-checked="true" role="radio"><i class="ph ph-pencil-simple" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="highlighter" title="Highlighter (H)" aria-label="Highlighter" aria-checked="false" role="radio"><i class="ph ph-highlighter" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="eraser" title="Eraser (E)" aria-label="Eraser" aria-checked="false" role="radio"><i class="ph ph-eraser" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="bucket" title="Fill (B): fills a shape, recolours a stroke, colours the paper on empty space. Alt removes a fill" aria-label="Fill" aria-checked="false" role="radio"><i class="ph ph-paint-bucket" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="picker" title="Pick a colour from the board (I)" aria-label="Colour picker" aria-checked="false" role="radio"><i class="ph ph-eyedropper" aria-hidden="true"></i></button>
+            <span class="board-sep"></span>
+            <button type="button" class="board-tool" data-tool="line" title="Line (L). Shift snaps the angle" aria-label="Line" aria-checked="false" role="radio"><i class="ph ph-line-segment" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="arrow" title="Arrow (A)" aria-label="Arrow" aria-checked="false" role="radio"><i class="ph ph-arrow-up-right" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="rect" title="Rectangle (R). Shift makes a square" aria-label="Rectangle" aria-checked="false" role="radio"><i class="ph ph-rectangle" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="ellipse" title="Ellipse (O). Shift makes a circle" aria-label="Ellipse" aria-checked="false" role="radio"><i class="ph ph-circle" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="diamond" title="Diamond (D)" aria-label="Diamond" aria-checked="false" role="radio"><i class="ph ph-diamond" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="triangle" title="Triangle (G)" aria-label="Triangle" aria-checked="false" role="radio"><i class="ph ph-triangle" aria-hidden="true"></i></button>
+            <button type="button" class="board-tool" data-tool="text" title="Text (T)" aria-label="Text" aria-checked="false" role="radio"><i class="ph ph-text-t" aria-hidden="true"></i></button>
+            <button type="button" id="board-add-image" class="icon-button" title="Add a picture (or paste or drop one onto the board)" aria-label="Add picture"><i class="ph ph-image" aria-hidden="true"></i></button>
+            <input type="file" id="board-image-file" accept="image/*" multiple hidden>
+          </div>
+          <div class="board-group" id="board-colors" role="radiogroup" aria-label="Colour">
+            <input type="color" id="board-color-custom" class="board-swatch board-swatch-custom" title="Any colour" aria-label="Custom colour" value="#1b1b1f">
+          </div>
+          <label class="board-width" title="Line width"><span class="sr-only">Line width</span><input id="board-width" type="range" min="1" max="14" value="3"></label>
+          <div class="board-group">
+            <button type="button" id="board-fill" class="icon-button" title="Fill new shapes with the colour" aria-label="Fill shapes" aria-pressed="false"><i class="ph ph-selection-background" aria-hidden="true"></i></button>
+            <button type="button" id="board-dash" class="icon-button" title="Dashed lines" aria-label="Dashed lines" aria-pressed="false"><i class="ph ph-dots-three" aria-hidden="true"></i></button>
+          </div>
+          <div class="board-group" id="board-selection" hidden>
+            <button type="button" id="board-duplicate" class="icon-button" title="Duplicate (Ctrl+D)" aria-label="Duplicate"><i class="ph ph-copy" aria-hidden="true"></i></button>
+            <button type="button" id="board-front" class="icon-button" title="Bring to front" aria-label="Bring to front"><i class="ph ph-arrow-line-up" aria-hidden="true"></i></button>
+            <button type="button" id="board-back" class="icon-button" title="Send to back" aria-label="Send to back"><i class="ph ph-arrow-line-down" aria-hidden="true"></i></button>
+            <button type="button" id="board-delete" class="icon-button" title="Delete selection (Del)" aria-label="Delete selection"><i class="ph ph-trash-simple" aria-hidden="true"></i></button>
+          </div>
+          <span class="board-spacer"></span>
+          <div class="board-group">
+            <button type="button" id="board-undo" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i></button>
+            <button type="button" id="board-redo" class="icon-button" title="Redo (Ctrl+Y)" aria-label="Redo" disabled><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
+            <button type="button" id="board-zoom-out" class="icon-button" title="Zoom out" aria-label="Zoom out"><i class="ph ph-magnifying-glass-minus" aria-hidden="true"></i></button>
+            <button type="button" id="board-zoom" class="board-zoom" title="Fit content (reset zoom)" aria-label="Zoom level, press to fit">100%</button>
+            <button type="button" id="board-zoom-in" class="icon-button" title="Zoom in" aria-label="Zoom in"><i class="ph ph-magnifying-glass-plus" aria-hidden="true"></i></button>
+            <button type="button" id="board-background" class="icon-button" title="Background: dots, grid, lines, blank" aria-label="Change background"><i class="ph ph-grid-four" aria-hidden="true"></i></button>
+            <button type="button" id="board-export" class="icon-button" title="Save as PNG" aria-label="Save as PNG"><i class="ph ph-download-simple" aria-hidden="true"></i></button>
+            <button type="button" id="board-clear" class="icon-button" title="Clear board" aria-label="Clear board"><i class="ph ph-trash" aria-hidden="true"></i></button>
+            <button type="button" id="board-close" class="icon-button" title="Close whiteboard" aria-label="Close whiteboard"><i class="ph ph-x" aria-hidden="true"></i></button>
+          </div>
+        </header>
+        <div id="board-stage" class="board-stage">
+          <canvas id="board-canvas" tabindex="0" aria-label="Whiteboard drawing area"></canvas>
+          <textarea id="board-text" class="board-text" aria-label="Text on the board" rows="1" hidden></textarea>
+          <p id="board-empty" class="board-empty">Write or draw here, then ask the AI about it.</p>
+        </div>
+      </section>
+      <section id="vm-panel" class="vm-panel" aria-label="Virtual machine" hidden>
+        <div id="vm-splitter" class="splitter vm-splitter" role="separator" aria-label="Resize virtual machine panel" aria-controls="vm-panel" aria-orientation="vertical" tabindex="0"></div>
+        <header class="vm-bar">
+          <div class="vm-tabs" role="tablist" aria-label="Virtual machine views">
+            <button type="button" role="tab" data-tab="console" title="Console" aria-selected="false"><i class="ph ph-terminal-window" aria-hidden="true"></i>Console</button>
+            <button type="button" role="tab" data-tab="screen" title="Screen" aria-selected="true"><i class="ph ph-desktop" aria-hidden="true"></i>Screen</button>
+            <button type="button" role="tab" data-tab="files" title="Files" aria-selected="false"><i class="ph ph-folder-simple" aria-hidden="true"></i>Files</button>
+          </div>
+          <span class="vm-spacer"></span>
+          <span id="vm-state" class="vm-state" data-state="off" role="status">no machine</span>
+          <select id="vm-select" aria-label="Virtual machine"></select>
+          <button type="button" id="vm-power" class="icon-button vm-power" disabled title="Start the machine" aria-label="Start the machine"><i class="ph-fill ph-play" aria-hidden="true"></i></button>
+          <button type="button" id="vm-expand" class="icon-button" title="Make the panel as large as the window" aria-label="Expand the virtual machine panel" aria-pressed="false"><i class="ph ph-arrows-out-simple" aria-hidden="true"></i></button>
+          <button type="button" id="vm-settings-toggle" class="icon-button" title="Settings: user name, password, permissions" aria-label="Virtual machine settings"><i class="ph ph-gear" aria-hidden="true"></i></button>
+          <button type="button" id="vm-close" class="icon-button" title="Close" aria-label="Close virtual machine panel"><i class="ph ph-x" aria-hidden="true"></i></button>
+        </header>
+        <form id="vm-settings" class="vm-settings" hidden>
+          <div class="vm-row"><label for="vm-user">User</label><input id="vm-user" autocomplete="off" spellcheck="false" placeholder="name in the machine"></div>
+          <div class="vm-row"><label for="vm-password">Password</label><input id="vm-password" type="password" autocomplete="new-password" placeholder="password"></div>
+          <div class="vm-row"><label for="vm-start-mode">Start</label>
+            <select id="vm-start-mode"><option value="headless">in the background</option><option value="gui">own window</option></select>
+          </div>
+          <label class="vm-check"><input id="vm-save-on-exit" type="checkbox"><span>Save state when Relay quits</span></label>
+          <label class="vm-check" title="Auto mode only; other modes always ask"><input id="vm-allow-download" type="checkbox"><span>Auto: copy files out without asking</span></label>
+          <div class="vm-form-actions"><span class="vm-hint" title="Needs VirtualBox Guest Additions. Commands and files go through VirtualBox, no network needed. The password is stored encrypted on this computer.">Guest Additions required</span><button type="submit" class="action-button small">Save</button></div>
+        </form>
+        <div id="vm-notice" class="vm-notice" role="status" hidden></div>
+        <div id="vm-console" class="vm-pane vm-console">
+          <div id="vm-log" class="vm-log" role="log" aria-live="polite"></div>
+          <form id="vm-command-form" class="vm-command-form"><span class="vm-prompt" aria-hidden="true">$</span><input id="vm-command" aria-label="Command to run in the virtual machine" autocomplete="off" spellcheck="false" disabled></form>
+        </div>
+        <div id="vm-screen" class="vm-pane vm-screen" hidden>
+          <div id="vm-stage" class="vm-stage" tabindex="0" role="application" aria-label="Virtual machine screen. Click it to use the keyboard and mouse inside the machine.">
+            <canvas id="vm-canvas"></canvas>
+            <div id="vm-stage-message" class="vm-stage-message" hidden></div>
+            <div class="vm-stage-tools">
+              <button type="button" id="vm-cad" class="action-button small" title="Send Ctrl+Alt+Del to the machine">Ctrl+Alt+Del</button>
+            </div>
+          </div>
+        </div>
+        <div id="vm-files" class="vm-pane vm-files" hidden>
+          <form id="vm-path-form" class="vm-path-form">
+            <button type="button" id="vm-up" class="icon-button" title="Parent folder" aria-label="Parent folder"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+            <input id="vm-path" aria-label="Folder in the virtual machine" autocomplete="off" spellcheck="false" value="~">
+            <button type="button" id="vm-reload" class="icon-button" title="Refresh" aria-label="Refresh"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
+            <button type="button" id="vm-upload" class="action-button small" title="Send files or folders from this computer into this folder">Upload</button>
+          </form>
+          <ul id="vm-file-list" class="vm-file-list"></ul>
+        </div>
+      </section>
+
+      <section id="viewer-panel" class="viewer-panel" aria-label="File viewer" hidden>
+        <div id="viewer-splitter" class="splitter viewer-splitter" role="separator" aria-label="Resize file viewer" aria-orientation="vertical" tabindex="0"></div>
+        <header class="viewer-bar">
+          <span id="viewer-tile" class="file-tile" data-kind="file"><i class="ph-fill ph-file" aria-hidden="true"></i></span>
+          <div class="viewer-title"><strong id="viewer-name"></strong><small id="viewer-meta"></small></div>
+          <span class="vm-spacer"></span>
+          <button type="button" id="viewer-board" class="icon-button" title="Add to the whiteboard" aria-label="Add to the whiteboard" hidden><i class="ph ph-chalkboard-simple" aria-hidden="true"></i></button>
+          <button type="button" id="viewer-source" class="icon-button" aria-pressed="false" title="Show the source" aria-label="Show the source" hidden><i class="ph ph-code" aria-hidden="true"></i></button>
+          <button type="button" id="viewer-open" class="icon-button" title="Open with the default app" aria-label="Open with the default app"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></button>
+          <button type="button" id="viewer-reveal" class="icon-button" title="Show in folder" aria-label="Show in folder"><i class="ph ph-folder-open" aria-hidden="true"></i></button>
+          <button type="button" id="viewer-close" class="icon-button" title="Close" aria-label="Close file viewer"><i class="ph ph-x" aria-hidden="true"></i></button>
+        </header>
+        <div id="viewer-body" class="viewer-body"></div>
+      </section>
+      <section id="office-panel" class="office-panel" aria-label="Office document" hidden>
+        <header class="office-bar">
+          <span id="office-app-icon" class="office-app-icon" data-kind=""><i class="ph ph-file" aria-hidden="true"></i></span>
+          <input id="office-title" class="office-title" aria-label="Document title" maxlength="120" spellcheck="false" autocomplete="off">
+          <span id="office-status" class="office-status" role="status"></span>
+          <button type="button" id="office-save" class="office-button" title="Save (Ctrl+S)" disabled><i class="ph ph-floppy-disk" aria-hidden="true"></i>Save</button>
+          <button type="button" id="office-share" class="office-share" title="Save a copy as…" disabled>Share</button>
+          <button type="button" id="office-save-as" class="office-button" title="Save a copy as…" disabled><i class="ph ph-copy" aria-hidden="true"></i>Save as…</button>
+          <button type="button" id="office-close" class="icon-button" aria-label="Close panel" title="Hide"><i class="ph ph-x" aria-hidden="true"></i></button>
+        </header>
+        <div id="office-host" class="office-host"></div>
+      </section>
+      <section id="design3d-panel" class="design3d-panel" aria-label="3D Design Studio" hidden></section>
+      <section id="pcb-panel" class="design3d-panel pcb-panel" aria-label="PCB Design" hidden></section>
+      <section id="browser-panel" class="browser-panel" aria-label="Chromium browser" hidden>
+        <div id="browser-splitter" class="splitter browser-splitter" role="separator" aria-label="Resize browser" aria-controls="browser-panel" aria-orientation="vertical" tabindex="0"></div>
+        <header class="browser-tabs-bar">
+          <div id="browser-tabs" class="browser-tabs" aria-label="Browser tabs"></div>
+          <button type="button" id="browser-new-tab" class="icon-button" aria-label="New browser tab" title="New tab"><i class="ph ph-plus" aria-hidden="true"></i></button>
+          <button type="button" id="browser-expand" class="icon-button" aria-label="Expand browser" title="Expand browser" aria-pressed="false"><i class="ph ph-arrows-out-simple" aria-hidden="true"></i></button>
+          <button type="button" id="browser-close" class="icon-button" aria-label="Close browser panel" title="Close browser panel"><i class="ph ph-x" aria-hidden="true"></i></button>
+        </header>
+        <form id="browser-address" class="browser-address">
+          <button type="button" id="browser-back" class="icon-button" aria-label="Browser back" title="Back" disabled><i class="ph ph-arrow-left" aria-hidden="true"></i></button>
+          <button type="button" id="browser-forward" class="icon-button" aria-label="Browser forward" title="Forward" disabled><i class="ph ph-arrow-right" aria-hidden="true"></i></button>
+          <button type="button" id="browser-reload" class="icon-button" aria-label="Reload page" title="Reload" disabled><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
+          <button type="button" id="browser-devtools" class="icon-button" aria-label="Inspect page" aria-pressed="false" title="Inspect: elements, console, network (F12)" disabled><i class="ph ph-code" aria-hidden="true"></i></button>
+          <input id="browser-url" class="resource-input" aria-label="Search or enter a URL" placeholder="Search or enter a URL" autocomplete="off" spellcheck="false" required>
+          <button type="button" id="browser-cookies" class="icon-button" aria-label="Import cookies" title="Import sign-ins (cookies) from another browser" popovertarget="cookie-popover"><i class="ph ph-cookie" aria-hidden="true"></i></button>
+          <button type="button" id="browser-downloads" class="icon-button" aria-label="Downloads" aria-haspopup="dialog" aria-expanded="false" title="Downloads"><i class="ph ph-download-simple" aria-hidden="true"></i><span id="browser-downloads-dot" class="dl-dot" hidden></span></button>
+          <button type="button" id="browser-settings" class="icon-button" aria-label="Browser menu" aria-haspopup="menu" aria-expanded="false" title="Menu"><i class="ph ph-list" aria-hidden="true"></i></button>
+          <button type="submit" hidden>Go</button>
+        </form>
+        <div id="browser-settings-popover" class="browser-pop browser-preferences" popover="auto" role="dialog" aria-label="Browser settings">
+          <strong>Browser settings</strong>
+          <label for="browser-search-engine">Address bar search engine</label>
+          <select id="browser-search-engine" class="resource-input">
+            <option value="google">Google</option>
+            <option value="bing">Bing</option>
+            <option value="duckduckgo">DuckDuckGo</option>
+          </select>
+          <label class="browser-history-option"><input id="browser-remember-history" type="checkbox"> Save browsing history</label>
+        </div>
+        <div id="downloads-popover" class="browser-pop downloads-pop" popover="auto" role="dialog" aria-label="Downloads">
+          <header><strong>Downloads</strong><button type="button" id="downloads-folder" class="link-button">Open folder</button><button type="button" id="downloads-clear" class="link-button">Clear</button></header>
+          <div id="downloads-list" class="downloads-list"></div>
+        </div>
+        <div id="browser-find" class="browser-find" hidden>
+          <input id="browser-find-input" class="resource-input" placeholder="Find in page" aria-label="Find in page" autocomplete="off" spellcheck="false">
+          <span id="browser-find-count" class="find-count" role="status"></span>
+          <button type="button" id="browser-find-prev" class="icon-button" aria-label="Previous match" title="Previous (Shift+Enter)"><i class="ph ph-caret-up" aria-hidden="true"></i></button>
+          <button type="button" id="browser-find-next" class="icon-button" aria-label="Next match" title="Next (Enter)"><i class="ph ph-caret-down" aria-hidden="true"></i></button>
+          <button type="button" id="browser-find-close" class="icon-button" aria-label="Close find" title="Close (Esc)"><i class="ph ph-x" aria-hidden="true"></i></button>
+        </div>
+        <div id="cookie-popover" class="cookie-popover" popover>
+          <strong>Import cookies</strong>
+          <p>Copies your sign-ins from a browser on this computer into Relay's browser, so pages open already logged in. Nothing leaves this device. The AI never sees cookie values, but it can use these sessions when you let it use the browser.</p>
+          <label for="cookie-source">Import from</label>
+          <select id="cookie-source" class="resource-input"></select>
+          <label for="cookie-domains">Only these sites <small>(optional, comma separated)</small></label>
+          <input id="cookie-domains" class="resource-input" placeholder="github.com, google.com" autocomplete="off" spellcheck="false">
+          <div class="resource-actions">
+            <button type="button" id="cookie-import" class="action-button primary">Import</button>
+            <button type="button" id="cookie-clear" class="action-button">Clear all cookies</button>
+          </div>
+          <p id="cookie-status" class="cookie-status" role="status"></p>
+        </div>
+        <div class="browser-status-row">
+          <p id="browser-status" class="modal-note" role="status" hidden></p>
+          <button type="button" id="browser-status-close" class="icon-button" aria-label="Dismiss message" title="Dismiss" hidden><i class="ph ph-x" aria-hidden="true"></i></button>
+        </div>
+        <div id="browser-surface">
+          <div id="browser-page-surface">
+            <img id="browser-freeze" alt="" hidden>
+            <div id="browser-empty" class="browser-empty">
+              <i class="ph ph-globe" aria-hidden="true"></i>
+              <strong>Browse the web</strong>
+              <span>Search or enter a URL.</span>
+            </div>
+          </div>
+          <section id="browser-devtools-dock" aria-label="Developer tools" hidden>
+            <header class="browser-devtools-bar">
+              <div id="browser-devtools-grip" title="Drag outside Relay to detach"><i class="ph ph-dots-six-vertical" aria-hidden="true"></i>DevTools</div>
+              <button type="button" class="icon-button" id="browser-devtools-detach" title="Detach DevTools" aria-label="Detach DevTools"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></button>
+              <button type="button" class="icon-button" id="browser-devtools-close" title="Close DevTools" aria-label="Close DevTools"><i class="ph ph-x" aria-hidden="true"></i></button>
+            </header>
+            <div id="browser-devtools-surface"></div>
+          </section>
+        </div>
+      </section>
+      <section id="terminal-panel" class="terminal-panel" aria-labelledby="terminal-title" hidden>
+        <div id="terminal-splitter" class="splitter terminal-splitter" role="separator" aria-label="Resize terminal" aria-controls="terminal-panel" aria-orientation="vertical" tabindex="0"></div>
+        <header class="terminal-header">
+          <h2 id="terminal-title">Terminal</h2>
+          <select id="terminal-sessions" aria-label="Terminal sessions" hidden></select>
+          <button type="button" id="close-terminal-session" class="icon-button" title="Close terminal session" aria-label="Close terminal session" hidden><i class="ph ph-x" aria-hidden="true"></i></button>
+          <button type="button" id="restart-terminal" class="icon-button" title="Restart terminal" aria-label="Restart terminal" hidden><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
+        </header>
+        <div id="terminal-screen" class="terminal-screen"></div>
+      </section>
+      <div id="split-panel-divider" class="splitter relay-pair-divider" role="separator" aria-label="Resize split view" aria-orientation="vertical" tabindex="0" hidden></div>
+      <button type="button" id="split-panel-toggle" class="icon-button" aria-label="Hide side panel" hidden><i class="ph ph-caret-right" aria-hidden="true"></i></button>
+    <section id="files-dialog" class="editor-panel" aria-label="Code editor" hidden>
+      <div id="workspace-browser" class="ide-layout">
+        <nav id="editor-explorer" class="ide-side" aria-label="Project files">
+          <header class="editor-explorer-bar">
+            <span>Explorer</span>
+            <button type="button" id="choose-workspace" class="icon-button" aria-label="Open folder" title="Open folder"><i class="ph ph-folder-open" aria-hidden="true"></i></button>
+            <button type="button" id="editor-explorer-menu" class="icon-button" aria-label="Explorer actions" aria-haspopup="menu" title="Explorer actions"><i class="ph ph-dots-three" aria-hidden="true"></i></button>
+          </header>
+          <p id="editor-no-folder" class="modal-note">No folder open</p>
+          <div id="editor-project-content" hidden>
+            <template id="editor-entry-template">
+              <li id="editor-entry-row" role="none" hidden>
+                <form id="create-entry" class="editor-entry-form">
+                  <i class="ph ph-file-text" aria-hidden="true"></i>
+                  <input id="new-entry-path" aria-label="File name" autocomplete="off" spellcheck="false" maxlength="1024" required>
+                </form>
+              </li>
+            </template>
+            <form id="project-search" class="editor-project-form" hidden>
+              <label id="project-search-label" for="project-search-query">Find in folder</label>
+              <input id="project-search-query" class="resource-input" placeholder="Search (regex)" maxlength="300" required>
+              <button type="submit" class="icon-button" aria-label="Search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i></button>
+              <button type="button" class="icon-button" data-editor-dismiss aria-label="Close search" title="Close search"><i class="ph ph-x" aria-hidden="true"></i></button>
+              <input id="project-search-glob" class="resource-input" aria-label="Limit search to files" placeholder="Files, e.g. *.js" maxlength="100">
+            </form>
+            <ul id="project-results" class="project-results" aria-label="Search results" hidden></ul>
+            <ul class="files-list file-tree" role="tree" aria-label="Files and folders">
+              <li role="none">
+                <button id="workspace-root" type="button" role="treeitem" data-path="" data-directory="true" aria-expanded="true">
+                  <i class="ph ph-caret-down tree-caret" aria-hidden="true"></i><span id="editor-root-name"></span>
+                </button>
+                <ul id="files-list" class="tree-children" role="group"></ul>
+              </li>
+            </ul>
+          </div>
+        </nav>
+        <div class="ide-main">
+          <header class="editor-toolbar">
+            <button type="button" id="editor-toggle-explorer" class="icon-button" aria-label="Hide explorer" aria-controls="editor-explorer" aria-expanded="true" title="Hide explorer"><i class="ph ph-caret-left" aria-hidden="true"></i></button>
+            <button type="button" id="editor-file-actions" class="icon-button" aria-label="File actions" aria-haspopup="menu" title="File actions"><i class="ph ph-list" aria-hidden="true"></i></button>
+            <div id="editor-tabs" class="editor-tabs" role="tablist" aria-label="Open files" hidden></div>
+            <div class="editor-actions">
+              <button type="button" id="editor-run" class="icon-button" aria-label="Run active file" title="Run active file" hidden><i class="ph-fill ph-play" aria-hidden="true"></i></button>
+              <button type="button" id="editor-stop" class="icon-button" aria-label="Stop active run" title="Stop active run" hidden></button>
+              <button type="button" id="editor-toggle-bottom" class="icon-button" aria-label="Toggle terminal and results" aria-controls="editor-lower" aria-expanded="false" title="Toggle terminal and results"><i class="ph ph-terminal-window" aria-hidden="true"></i></button>
+              <button type="button" id="editor-more-actions" class="icon-button" aria-label="More editor actions" aria-haspopup="menu" title="More editor actions"><i class="ph ph-dots-three" aria-hidden="true"></i></button>
+            </div>
+          </header>
+          <section id="file-editor" class="file-editor" aria-label="File editor" hidden>
+            <div id="editor-code-area" class="editor-code-area">
+              <div id="editor-monaco" class="code-editor"></div>
+              <section id="editor-split-pane" aria-label="Split editor" hidden>
+                <header><span id="editor-split-title"></span><button type="button" id="editor-close-split" class="icon-button" aria-label="Close split editor" title="Close split editor"><i class="ph ph-x" aria-hidden="true"></i></button></header>
+                <div id="editor-split" class="code-editor"></div>
+              </section>
+            </div>
+          </section>
+          <p id="editor-empty" class="modal-note">Open a file from the explorer.</p>
+          <section id="editor-lower" class="editor-lower" aria-label="Terminal and results" hidden>
+            <div id="editor-lower-divider" role="separator" aria-controls="editor-lower" aria-label="Resize terminal and results" aria-orientation="horizontal" tabindex="0"></div>
+            <header class="editor-lower-bar">
+              <div role="tablist" aria-label="Editor results">
+                <button id="editor-terminal-tab" type="button" role="tab" aria-controls="editor-terminal-host" aria-selected="true">Terminal</button>
+                <button id="editor-problems-tab" type="button" role="tab" aria-controls="editor-problems" aria-selected="false">Problems</button>
+                <button id="editor-output-tab" type="button" role="tab" aria-controls="editor-output" aria-selected="false">Output</button>
+                <button id="editor-timeline-tab" type="button" role="tab" aria-controls="editor-timeline" aria-selected="false" hidden>Timeline</button>
+                <button id="editor-preview-tab" type="button" role="tab" aria-controls="editor-preview-area" aria-selected="false" hidden>Preview</button>
+              </div>
+              <input id="editor-command" class="resource-input" aria-label="Custom run command" title="Optional project command used by Run" placeholder="Run command" hidden>
+              <button id="editor-hide-bottom" type="button" class="icon-button" aria-label="Hide terminal and results" title="Hide terminal and results"><i class="ph ph-caret-down" aria-hidden="true"></i></button>
+            </header>
+            <div id="editor-terminal-host" role="tabpanel" aria-labelledby="editor-terminal-tab"></div>
+            <div id="editor-problems" class="editor-results" role="tabpanel" aria-labelledby="editor-problems-tab" hidden></div>
+            <pre id="editor-output" class="editor-results" role="tabpanel" tabindex="0" aria-labelledby="editor-output-tab" hidden></pre>
+            <div id="editor-timeline" class="editor-results" role="tabpanel" aria-labelledby="editor-timeline-tab" hidden></div>
+            <div id="editor-preview-area" class="editor-results" role="tabpanel" aria-labelledby="editor-preview-tab" hidden></div>
+          </section>
+          <p id="file-status" class="modal-note workspace-path" role="status" hidden></p>
+        </div>
+      </div>
+    </section>
+    </div>
+
+    <dialog id="editor-completion-dialog" class="modal editor-completion-dialog" aria-label="Completion model" closedby="any">
+      <div class="editor-completion-content">
+        <label class="model-search">
+          <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+          <input id="editor-completion-search" type="search" placeholder="Search models…" aria-label="Search completion models" autocomplete="off" spellcheck="false">
+        </label>
+        <div id="editor-completion-models" class="editor-completion-models" aria-label="Available completion models"></div>
+        <p id="editor-completion-status" class="model-status" role="status"></p>
+      </div>
+    </dialog>
+    <dialog id="editor-ask-dialog" class="modal" aria-label="Ask about code" closedby="any">
+      <form id="editor-ask-form" class="resource-actions">
+        <input id="editor-ask-text" class="resource-input" aria-label="Ask about the selected code" placeholder="Ask about this code" required>
+        <button type="submit" class="action-button primary">Ask</button>
+        <button type="button" class="action-button" data-close-dialog>Cancel</button>
+      </form>
+    </dialog>
+    <dialog id="dev-dialog" class="modal dev-dialog" aria-labelledby="dev-heading" closedby="any">
+      <div class="modal-heading">
+        <h2 id="dev-heading">Project tools</h2>
+        <div class="dev-tabs" role="tablist" aria-label="Project tools">
+          <button type="button" role="tab" id="dev-tab-changes" data-pane="dev-changes" aria-selected="true">Changes <span id="dev-changes-count" class="count-badge" hidden></span></button>
+          <button type="button" role="tab" id="dev-tab-git" data-pane="dev-git" aria-selected="false">Git</button>
+          <button type="button" role="tab" id="dev-tab-processes" data-pane="dev-processes" aria-selected="false">Processes <span id="dev-processes-count" class="count-badge" hidden></span></button>
+        </div>
+        <button type="button" class="icon-button" aria-label="Close project tools" data-close-dialog><i class="ph ph-x" aria-hidden="true"></i></button>
+      </div>
+      <p id="dev-status" class="modal-note" role="status" hidden></p>
+
+      <section id="dev-changes" class="dev-pane" role="tabpanel" aria-labelledby="dev-tab-changes">
+        <div class="resource-actions">
+          <select id="checkpoint-select" class="resource-input" aria-label="Checkpoint"></select>
+          <button type="button" id="checkpoint-create" class="action-button" title="Save the current state so you can compare and undo later">New checkpoint</button>
+          <button type="button" id="checkpoint-refresh" class="icon-button" aria-label="Refresh changes" title="Refresh"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
+          <span class="dev-spacer"></span>
+          <button type="button" id="changes-keep-all" class="action-button" disabled>Keep all</button>
+          <button type="button" id="changes-undo-all" class="action-button" disabled>Undo all</button>
+        </div>
+        <p id="changes-summary" class="modal-note"></p>
+        <div class="dev-split">
+          <ul id="changes-list" class="dev-list" aria-label="Changed files"></ul>
+          <pre id="changes-diff" class="dev-diff" tabindex="0" aria-label="Diff"></pre>
+        </div>
+      </section>
+
+      <section id="dev-git" class="dev-pane" role="tabpanel" aria-labelledby="dev-tab-git" hidden>
+        <div id="git-norepo" class="dev-empty" hidden>
+          <p>This folder is not a git repository.</p>
+          <button type="button" id="git-init" class="action-button primary">Initialize repository</button>
+        </div>
+        <div id="git-repo">
+          <div class="resource-actions">
+            <select id="git-branch" class="resource-input" aria-label="Branch"></select>
+            <span id="git-sync" class="modal-note"></span>
+            <button type="button" id="git-fetch" class="action-button">Fetch</button>
+            <button type="button" id="git-pull" class="action-button">Pull</button>
+            <button type="button" id="git-push" class="action-button">Push</button>
+            <button type="button" id="git-refresh" class="icon-button" aria-label="Refresh git" title="Refresh"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
+          </div>
+          <form id="git-new-branch" class="resource-actions">
+            <input id="git-new-branch-name" class="resource-input" aria-label="New branch name" placeholder="New branch, e.g. feature/login" maxlength="100" required>
+            <button type="submit" class="action-button">Create branch</button>
+          </form>
+          <div class="dev-split">
+            <ul id="git-files" class="dev-list" aria-label="Changed files"></ul>
+            <pre id="git-diff" class="dev-diff" tabindex="0" aria-label="Diff"></pre>
+          </div>
+          <form id="git-commit" class="git-commit">
+            <textarea id="git-message" class="resource-input" aria-label="Commit message" placeholder="Commit message" rows="2" maxlength="5000"></textarea>
+            <div class="resource-actions">
+              <button type="submit" id="git-commit-staged" class="action-button primary" value="staged">Commit staged</button>
+              <button type="submit" id="git-commit-all" class="action-button" value="all">Stage all and commit</button>
+            </div>
+          </form>
+          <h3 class="dev-heading">Worktrees <small>separate working copies, one per task</small></h3>
+          <form id="git-new-worktree" class="resource-actions">
+            <input id="git-new-worktree-name" class="resource-input" aria-label="New worktree branch" placeholder="Task branch, e.g. fix-login" maxlength="100" required>
+            <button type="submit" class="action-button">Create worktree</button>
+          </form>
+          <ul id="git-worktrees" class="dev-list compact" aria-label="Worktrees"></ul>
+          <h3 class="dev-heading">History</h3>
+          <ul id="git-log" class="dev-list compact" aria-label="Recent commits"></ul>
+        </div>
+      </section>
+
+      <section id="dev-processes" class="dev-pane" role="tabpanel" aria-labelledby="dev-tab-processes" hidden>
+        <form id="process-start" class="resource-actions">
+          <input id="process-command" class="resource-input" aria-label="Command to run in the background" placeholder="npm run dev" maxlength="2000" required>
+          <button type="submit" class="action-button primary">Start</button>
+        </form>
+        <div class="dev-split">
+          <ul id="process-list" class="dev-list" aria-label="Background processes"></ul>
+          <div class="process-view">
+            <div id="process-actions" class="resource-actions" hidden></div>
+            <pre id="process-output" class="dev-diff" tabindex="0" aria-label="Process output"></pre>
+          </div>
+        </div>
+      </section>
+    </dialog>
+
+    <dialog id="skills-dialog" class="modal resource-dialog" aria-labelledby="skills-heading" closedby="any">
+      <div class="modal-heading">
+        <h2 id="skills-heading">Skills</h2>
+        <form method="dialog"><button class="icon-button" aria-label="Close Skills"><i class="ph ph-x" aria-hidden="true"></i></button></form>
+      </div>
+      <form id="skill-instructions-form">
+        <h3>Custom instructions</h3>
+        <label class="skill-scope">Provider <select id="skill-provider" class="resource-input"></select></label>
+        <textarea id="skill-instructions" class="resource-input" rows="5" maxlength="16000" aria-label="Custom instructions"></textarea>
+        <div class="skill-actions">
+          <input id="skill-file" type="file" accept=".md,.markdown,.txt" hidden>
+          <button type="button" id="attach-skill-file" class="action-button"><i class="ph ph-paperclip" aria-hidden="true"></i> Attach file</button>
+          <span id="skill-save-status" role="status"></span>
+          <button type="submit" class="action-button">Save</button>
+        </div>
+      </form>
+      <section aria-labelledby="installed-skills-heading">
+        <h3 id="installed-skills-heading">Installed skills</h3>
+        <input id="installed-skill-filter" class="resource-input" type="search" placeholder="Search installed skills" aria-label="Search installed skills">
+        <p id="installed-skill-status" role="status" class="modal-note"></p>
+        <ul id="installed-skills"></ul>
+      </section>
+    </dialog>
+
+    <dialog id="search-dialog" class="modal resource-dialog" aria-labelledby="search-heading" closedby="any">
+      <div class="modal-heading">
+        <h2 id="search-heading">Web search</h2>
+        <button type="button" class="icon-button" aria-label="Close search" data-close-dialog><i class="ph ph-x" aria-hidden="true"></i></button>
+      </div>
+      <form id="search-form" class="resource-actions">
+        <input id="search-query" class="resource-input" aria-label="Search query" placeholder="Search the web…" maxlength="300" required autofocus>
+        <button type="submit" id="run-search" class="action-button">Search</button>
+      </form>
+      <p id="search-status" class="modal-note" role="status" hidden></p>
+      <ul id="search-results" class="search-results" aria-label="Search results" hidden></ul>
+    </dialog>
+
+
+    <div id="model-menu" class="model-menu" popover="auto" role="dialog" aria-label="Choose a model">
+      <nav id="model-rail" class="model-rail" aria-label="Model sources"></nav>
+      <div class="model-main">
+        <label class="model-search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><input id="model-search" type="search" placeholder="Search models…" autocomplete="off" spellcheck="false" aria-label="Search models" aria-controls="model-list"></label>
+        <p id="model-status" class="model-status" role="status"></p>
+        <ul id="model-list" class="model-list" role="listbox" aria-label="Models"></ul>
+      </div>
+      <aside class="model-reasoning" aria-labelledby="reasoning-heading">
+        <header><span id="reasoning-heading">Reasoning</span><span id="reasoning-model"></span></header>
+        <div id="reasoning-list" class="reasoning-list" role="radiogroup" aria-labelledby="reasoning-heading"></div>
+        <p id="reasoning-note" class="reasoning-note"></p>
+      </aside>
+      <footer class="model-footer">
+        <button type="button" id="refresh-models" class="chip-button" title="Refresh models"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i>Refresh</button>
+        <button type="button" id="open-download" class="chip-button" title="Download a local Ollama model"><i class="ph ph-download-simple" aria-hidden="true"></i>Download</button>
+        <span class="footer-spacer"></span>
+        <button type="button" id="manage-providers" class="chip-button" title="Add API keys"><i class="ph ph-plugs-connected" aria-hidden="true"></i>Providers</button>
+      </footer>
+    </div>
+
+    <dialog id="settings-dialog" class="modal settings-dialog" aria-labelledby="settings-heading" closedby="any">
+      <nav class="settings-nav" aria-label="Settings sections">
+        <h2 id="settings-heading">Settings</h2>
+        <label class="settings-search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><input id="settings-search" type="search" placeholder="Search" aria-label="Search settings" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>
+        <button type="button" data-section="general" aria-current="page"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i>General</button>
+        <button type="button" data-section="appearance"><i class="ph ph-palette" aria-hidden="true"></i>Appearance</button>
+        <button type="button" data-section="chat"><i class="ph ph-chat-circle" aria-hidden="true"></i>Chat</button>
+        <button type="button" data-section="shortcuts"><i class="ph ph-keyboard" aria-hidden="true"></i>Keybindings</button>
+        <button type="button" data-section="voice"><i class="ph ph-microphone" aria-hidden="true"></i>Voice</button>
+        <h4 class="settings-nav-group">Agents</h4>
+        <button type="button" data-section="providers"><i class="ph ph-plugs-connected" aria-hidden="true"></i>Providers</button>
+        <button type="button" data-section="ollama"><i class="ph ph-cpu" aria-hidden="true"></i>Local models</button>
+        <button type="button" data-section="memory"><i class="ph ph-brain" aria-hidden="true"></i>Memory</button>
+        <button type="button" data-section="browser"><i class="ph ph-globe-simple" aria-hidden="true"></i>Browser &amp; web</button>
+        <button type="button" data-section="images"><i class="ph ph-image" aria-hidden="true"></i>Images</button>
+        <h4 class="settings-nav-group">Code</h4>
+        <button type="button" data-section="projects"><i class="ph ph-folder-simple" aria-hidden="true"></i>Projects</button>
+        <button type="button" data-section="agent"><i class="ph ph-robot" aria-hidden="true"></i>Agent</button>
+        <button type="button" data-section="terminal"><i class="ph ph-terminal-window" aria-hidden="true"></i>Terminal</button>
+        <h4 class="settings-nav-group">Connections</h4>
+        <button type="button" data-section="vm"><i class="ph ph-desktop" aria-hidden="true"></i>Virtual machine</button>
+        <button type="button" data-section="data"><i class="ph ph-shield-check" aria-hidden="true"></i>Data &amp; privacy</button>
+      </nav>
+      <div class="settings-content">
+        <header class="settings-top">
+          <p class="settings-crumbs"><span>Settings</span><i class="ph ph-caret-right" aria-hidden="true"></i><strong id="settings-crumb">General</strong></p>
+          <button type="button" class="icon-button settings-close" aria-label="Close settings" data-close-dialog autofocus><i class="ph ph-x" aria-hidden="true"></i></button>
+        </header>
+        <p id="settings-search-empty" class="section-intro" hidden>No settings match your search.</p>
+
+        <section class="settings-section" data-section="general">
+          <h3>General</h3>
+          <div class="settings-card">
+            <label class="setting-row"><span>Your name<small>Used in the greeting on an empty chat.</small></span><input id="display-name" class="resource-input setting-input" maxlength="40" autocomplete="off" spellcheck="false" placeholder="From your Windows account"></label>
+            <div class="setting-row"><span>Setup<small>Programs, accounts, folder and theme, step by step.</small></span><button type="button" id="run-setup" class="action-button">Run setup again</button></div>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="appearance" hidden>
+          <h3>Appearance</h3>
+          <div class="settings-card">
+            <label class="setting-row"><span>Theme<small>Colors for the whole app.</small></span>
+              <select id="app-theme"><option value="relay">Relay · black and lime</option><option value="graphite">Graphite · gray and blue</option><option value="violet">Violet · black and neon purple</option><option value="mono">Mono · pure black and white</option><option value="slate">Slate · dark gray, rounded frame</option><option value="whiteout">Whiteout · white and blue</option><option value="dune">Dune · sand and terracotta</option><option value="mocha">Catppuccin Mocha · soft navy and mauve</option><option value="latte">Catppuccin Latte · cool white and purple</option><option value="tokyo">Tokyo Night · deep blue</option><option value="rosepine">Rosé Pine · plum and rose</option><option value="nord">Nord · arctic gray-blue</option><option value="gruvbox">Gruvbox · warm brown and yellow</option><option value="everforest">Everforest · muted green</option><option value="dracula">Dracula · dark violet and pink</option></select>
+            </label>
+            <div class="setting-row"><span>Panel layout<small>Restore the default sidebar, terminal and browser widths.</small></span><button type="button" id="reset-layout" class="action-button">Reset</button></div>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="chat" hidden>
+          <h3>Chat</h3>
+          <div class="settings-card">
+            <label class="setting-row"><span>Reasoning for the selected model<small id="thinking-note"></small></span><select id="thinking-level" disabled></select></label>
+            <label class="setting-row"><span>Use saved memory in replies<small>Claude, Codex and Antigravity use their own app’s memory. Relay’s notes below go to API and local models.</small></span><input id="use-memory" type="checkbox" class="switch" checked></label>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="shortcuts" hidden>
+          <h3>Keybindings</h3>
+          <dl class="shortcut-list">
+            <div><dt>Choose model</dt><dd><kbd>Ctrl</kbd> <kbd>M</kbd></dd></div>
+            <div><dt>Favorite model 1–9</dt><dd><kbd>Ctrl</kbd> <kbd>1</kbd>…<kbd>9</kbd></dd></div>
+            <div><dt>New chat</dt><dd><kbd>Ctrl</kbd> <kbd>N</kbd></dd></div>
+            <div><dt>Incognito chat</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd></dd></div>
+            <div><dt>Toggle sidebar</dt><dd><kbd>Ctrl</kbd> <kbd>B</kbd></dd></div>
+            <div><dt>Chat / Code</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></dd></div>
+            <div><dt>Reopen closed tab</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd></dd></div>
+            <div><dt>Stop generating</dt><dd><kbd>Esc</kbd></dd></div>
+            <div><dt>Edit last message</dt><dd><kbd>↑</kbd> in an empty prompt</dd></div>
+            <div><dt>Settings</dt><dd><kbd>Ctrl</kbd> <kbd>,</kbd></dd></div>
+            <div><dt>Search settings</dt><dd><kbd>/</kbd> in Settings</dd></div>
+            <div><dt>3D Design: hide part / show only / show all</dt><dd><kbd>H</kbd> · <kbd>Shift</kbd> <kbd>H</kbd> · <kbd>Alt</kbd> <kbd>H</kbd></dd></div>
+          </dl>
+        </section>
+
+        <section class="settings-section" data-section="voice" hidden>
+          <h3>Voice</h3>
+          <p class="section-intro">Dictation turns speech into text with Whisper, on this computer. Nothing is sent anywhere.</p>
+          <h4 class="subsection-title">Microphone</h4>
+          <div class="settings-card">
+            <label class="setting-row"><span>Input device<small id="mic-note">The microphone dictation records from.</small></span><select id="mic-device"><option value="">System default</option></select></label>
+            <div class="setting-row"><span>Test the microphone<small id="mic-test-note">Speak and watch the level.</small></span><span class="inline-controls"><meter id="mic-level" min="0" max="1" low="0.02" high="0.7" optimum="0.3" value="0" aria-label="Microphone level"></meter><button type="button" id="mic-test" class="action-button" aria-pressed="false">Test</button></span></div>
+            <label class="setting-row"><span>Noise suppression<small>Removes fans, keyboard and room noise.</small></span><input id="mic-noise" type="checkbox" class="switch" checked></label>
+            <label class="setting-row"><span>Echo cancellation<small>Keeps sound from the speakers out of the recording.</small></span><input id="mic-echo" type="checkbox" class="switch" checked></label>
+            <label class="setting-row"><span>Automatic volume<small>Raises a quiet voice and tames a loud one.</small></span><input id="mic-gain" type="checkbox" class="switch" checked></label>
+          </div>
+          <h4 class="subsection-title">Dictation</h4>
+          <div class="settings-card">
+            <label class="setting-row"><span>Dictation language<small>Automatic recognizes the language each time; a fixed one is more accurate.</small></span>
+              <select id="dictation-language"><option value="auto">Automatic</option><option value="pl">Polish</option><option value="en">English</option><option value="de">German</option><option value="fr">French</option><option value="es">Spanish</option><option value="it">Italian</option><option value="uk">Ukrainian</option><option value="ru">Russian</option><option value="cs">Czech</option><option value="nl">Dutch</option><option value="pt">Portuguese</option></select>
+            </label>
+            <div class="setting-row"><span>Speech recognition<small id="stt-status">Checking…</small></span><button type="button" id="stt-install" class="action-button" hidden>Download (about 200 MB)</button></div>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="providers" hidden>
+          <div class="section-head"><h3>Providers</h3><button type="button" id="add-provider-toggle" class="icon-button" title="Add provider" aria-label="Add provider"><i class="ph ph-plus" aria-hidden="true"></i></button><span class="footer-spacer"></span><span id="providers-checked" class="checked-note"></span><button type="button" id="providers-refresh" class="chip-button"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i>Check again</button></div>
+          <p class="section-intro">Codex and Claude Code connect through their own CLI sign-in, so a ChatGPT or Claude subscription works without an API key. Other providers use an API key stored encrypted on this device.</p>
+          <div id="provider-list" class="provider-list" role="list" aria-label="Providers"></div>
+          <div id="provider-detail" class="provider-detail"></div>
+        </section>
+
+        <section class="settings-section" data-section="ollama" hidden>
+          <h3>Local models</h3>
+          <p class="section-intro">Models that run on this computer, through the free Ollama program. Nothing is sent to the internet when a local model is selected.</p>
+          <div class="settings-card">
+            <form id="ollama-host-form" class="setting-row">
+              <span>Ollama server address<small id="ollama-status">Checking…</small></span>
+              <span class="inline-controls">
+                <input id="ollama-host" class="resource-input" aria-label="Ollama server address" placeholder="127.0.0.1:11434" autocomplete="off" spellcheck="false" maxlength="300">
+                <button type="submit" class="action-button">Save</button>
+                <button type="button" id="ollama-host-reset" class="icon-button" title="Use the default address" aria-label="Use the default address"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i></button>
+              </span>
+            </form>
+            <label class="setting-row"><span>Context window<small>Larger windows remember more but use more memory.</small></span><select id="context-window"><option value="0">Model default</option><option value="4096">4K</option><option value="8192">8K</option><option value="16384">16K</option><option value="32768">32K</option><option value="65536">64K</option><option value="131072">128K</option></select></label>
+            <label class="setting-row"><span>Keep model loaded<small>How long a model stays in memory after a reply.</small></span><select id="ollama-keep-alive"><option value="">Default (5 min)</option><option value="0">Unload right away</option><option value="30m">30 minutes</option><option value="2h">2 hours</option><option value="-1">Until Ollama stops</option></select></label>
+            <label class="setting-row"><span>Answer length<small>The most a local model may write in one reply.</small></span><select id="generation-limit"><option value="0">Adaptive</option><option value="1024">1K tokens</option><option value="3072">3K tokens</option><option value="8192">8K tokens</option><option value="16384">16K tokens</option></select></label>
+          </div>
+
+          <div class="subsection-heading">
+            <h4>Installed models</h4>
+            <button type="button" id="ollama-refresh" class="icon-button" title="Refresh" aria-label="Refresh installed models"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
+          </div>
+          <ul id="ollama-models" class="ollama-models" aria-label="Installed local models"></ul>
+
+          <h4 class="subsection-title">Download a model</h4>
+          <form id="model-download" class="model-download">
+            <div class="download-controls">
+              <input type="text" id="download-name" class="resource-input" placeholder="e.g. qwen3:4b, gemma3:4b, llama3.2:3b" autocomplete="off" spellcheck="false" maxlength="200" required aria-label="Model name to download">
+              <button type="submit" id="download-model" class="action-button primary">Download</button>
+              <button type="button" id="cancel-download" class="action-button" hidden>Cancel</button>
+            </div>
+            <progress id="download-progress" aria-label="Model download progress" max="1" hidden></progress>
+            <p id="download-status" class="modal-note" role="status" hidden></p>
+            <p class="modal-note">Browse names at ollama.com/library. Smaller models (1–4B) run on most laptops.</p>
+          </form>
+        </section>
+
+        <section class="settings-section memory-section" data-section="memory" hidden>
+          <div id="app-memory"></div>
+          <div id="memory-home">
+            <h3>Memory</h3>
+            <div class="settings-card">
+              <label class="setting-row"><span>Automatic memory<small>The AI saves lasting preferences and facts on its own, and forgets them when you ask (“remember that…”, “forget that…”). Stored on this device.</small></span><input id="auto-memory" type="checkbox" class="switch" checked></label>
+              <label class="setting-row"><span>Memory recall limit<small>How many saved facts go with each request.</small></span><select id="memory-limit"><option>4</option><option>8</option><option selected>16</option><option>32</option><option>64</option></select></label>
+            </div>
+            <div class="memory-tabs" role="tablist" aria-label="Memory">
+              <button type="button" role="tab" data-memory-tab="chat" aria-selected="true">Chats</button>
+              <button type="button" role="tab" data-memory-tab="code" aria-selected="false">Code</button>
+              <span class="footer-spacer"></span>
+              <button type="button" id="memory-organize" class="chip-button" title="Sort the facts into topics again with the model chosen in the chat"><i class="ph ph-sparkle" aria-hidden="true"></i>Organize</button>
+            </div>
+            <div id="memory-table" class="memory-table"></div>
+            <details class="memory-transfer">
+              <summary>Import from ChatGPT or Claude, or export</summary>
+              <p class="modal-note">In ChatGPT or Claude, send the prompt below, then paste the answer here. One fact per line; lists, bullets and dates are cleaned up.</p>
+              <div class="resource-actions"><button id="memory-copy-prompt" class="action-button" type="button">Copy the export prompt</button></div>
+              <textarea id="memory-import-text" class="resource-input settings-text" rows="4" placeholder="Paste the list of memories here"></textarea>
+              <div class="resource-actions">
+                <button id="memory-import" class="action-button primary" type="button">Import</button>
+                <button id="memory-export" class="action-button" type="button">Copy all my memory</button>
+              </div>
+            </details>
+          </div>
+          <div id="memory-detail" hidden>
+            <div class="memory-detail-head">
+              <button type="button" id="memory-back" class="chip-button"><i class="ph ph-arrow-left" aria-hidden="true"></i>Memory</button>
+              <span class="memory-crumb">/</span><h3 id="memory-detail-title"></h3>
+            </div>
+            <p id="memory-detail-about" class="section-intro"></p>
+            <ul id="memory-list" class="memory-list" aria-label="Saved memories"></ul>
+            <label class="field-label" for="memory-text">Add a fact here</label>
+            <textarea id="memory-text" class="resource-input settings-text" rows="2" maxlength="600"></textarea>
+            <div class="resource-actions">
+              <select id="memory-scope" class="resource-input" aria-label="Memory scope"><option value="global">Everywhere</option><option value="chat">Chat</option><option value="code">Code</option><option value="project">Current project</option></select>
+              <button id="save-memory" class="action-button primary" type="button">Save</button>
+            </div>
+          </div>
+          <p id="memory-status" class="modal-note memory-status" role="status"></p>
+          <form id="memory-ask" class="memory-ask">
+            <div class="memory-ask-box">
+              <input id="memory-ask-input" class="resource-input" placeholder="Tell Relay what to change" autocomplete="off" aria-label="Tell Relay what to change in its memory" maxlength="2000">
+              <button type="submit" id="memory-ask-send" class="memory-ask-send" aria-label="Send"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+            </div>
+          </form>
+        </section>
+
+        <section class="settings-section" data-section="browser" hidden>
+          <h3>Browser &amp; web</h3>
+          <div class="settings-card">
+            <label class="setting-row"><span>Address bar search engine<small>What the Relay browser opens when you type words instead of an address.</small></span><select id="settings-browser-engine"><option value="google">Google</option><option value="bing">Bing</option><option value="duckduckgo">DuckDuckGo</option></select></label>
+            <label class="setting-row"><span>Save browsing history<small>Pages you open in the Relay browser.</small></span><input id="settings-browser-history" type="checkbox" class="switch"></label>
+          </div>
+          <h4 class="subsection-title">Web search keys</h4>
+          <p class="section-intro">Without a key, Relay uses a basic keyless search. A free key gives models better results. Keys are stored encrypted on this device.</p>
+          <div id="search-keys" class="settings-card"></div>
+        </section>
+
+        <section class="settings-section" data-section="images" hidden>
+          <h3>Images</h3>
+          <div class="settings-card">
+            <label class="setting-row"><span>Default image generator<small id="image-generator-note">Used when a model creates an image. Ask for another by name, e.g. “use Nano Banana”.</small></span><select id="image-generator"><option value="auto">Automatic</option></select></label>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="projects" hidden>
+          <h3>Projects</h3>
+          <div class="settings-card">
+            <label class="setting-row"><span>Load project instruction files<small>Include AGENTS.md or CLAUDE.md from the workspace in requests. Native agents may also load their own.</small></span><input id="project-rules" type="checkbox" class="switch" checked></label>
+          </div>
+          <label class="field-label" for="code-instructions">Custom instructions<small>Given to the agent in every project, next to the project's own files.</small></label>
+          <textarea class="resource-input settings-text" id="code-instructions" rows="4" maxlength="3000" placeholder="Project conventions and response preferences"></textarea>
+        </section>
+
+        <section class="settings-section" data-section="agent" hidden>
+          <h3>Agent</h3>
+          <div class="settings-card">
+            <label class="setting-row"><span>Default Code mode<small>The mode a new Code conversation starts in.</small></span><select id="default-code-mode"><option value="plan">Plan</option><option value="ask">Ask</option><option value="review">Review</option><option value="auto">Auto</option></select></label>
+            <label class="setting-row"><span>Web and browser access<small>Whether the agent may search the web and use the browser.</small></span><select id="code-web"><option value="mode">Automatic</option><option value="ask">Always ask</option><option value="off">Off</option></select></label>
+            <label class="setting-row"><span>Load tools on demand<small>Start each request with the basic tools and load the web, browser, charts, whiteboard or machine tools only when the task needs them. Saves tokens; turn off if a model does not call them.</small></span><input id="lazy-tools" type="checkbox" class="switch" checked></label>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="terminal" hidden>
+          <h3>Terminal</h3>
+          <div class="settings-card">
+            <label class="setting-row"><span>Text size</span>
+              <select id="terminal-font-size"><option value="12">12 px</option><option value="13" selected>13 px</option><option value="14">14 px</option><option value="16">16 px</option><option value="18">18 px</option></select>
+            </label>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="vm" hidden>
+          <h3>Virtual machine</h3>
+          <p class="section-intro">A VirtualBox machine the agent can use. Commands and files go through VirtualBox Guest Additions, no network needed.</p>
+          <form id="settings-vm" class="settings-card">
+            <label class="setting-row"><span>User<small>The account name inside the machine.</small></span><input id="settings-vm-user" class="resource-input setting-input" autocomplete="off" spellcheck="false" placeholder="name in the machine"></label>
+            <label class="setting-row"><span>Password<small>Stored encrypted on this computer. Leave empty to keep the saved one.</small></span><input id="settings-vm-password" class="resource-input setting-input" type="password" autocomplete="new-password" placeholder="unchanged"></label>
+            <label class="setting-row"><span>Start<small>How the machine opens.</small></span><select id="settings-vm-start"><option value="headless">In the background</option><option value="gui">In its own window</option></select></label>
+            <label class="setting-row"><span>Save state when Relay quits</span><input id="settings-vm-save" type="checkbox" class="switch"></label>
+            <label class="setting-row"><span>Copy files out without asking<small>Auto mode only; other modes always ask.</small></span><input id="settings-vm-download" type="checkbox" class="switch"></label>
+            <div class="setting-row"><span><small id="settings-vm-status"></small></span><button type="submit" class="action-button primary">Save</button></div>
+          </form>
+        </section>
+
+        <section class="settings-section" data-section="data" hidden>
+          <h3>Data &amp; privacy</h3>
+          <div class="settings-card">
+            <label class="setting-row"><span>Save conversations on this device<small>Message text only. Drafts and attachments stay in the session.</small></span><input id="save-history" type="checkbox" class="switch" checked></label>
+            <div class="setting-row"><span>Conversation export<small>Save the current chat as Markdown.</small></span><button type="button" id="export-chat" class="action-button">Export</button></div>
+          </div>
+        </section>
+      </div>
+    </dialog>
+
+    <dialog id="usage-dialog" class="modal usage-dialog" aria-labelledby="usage-heading" closedby="any">
+      <header class="usage-dashboard-header">
+        <h2 id="usage-heading">Usage</h2>
+        <div class="usage-dashboard-controls">
+          <select id="usage-mode" aria-label="Workspace mode"><option value="all">All workspaces</option><option value="chat">Chat</option><option value="code">Code</option></select>
+          <select id="usage-provider" aria-label="Provider"><option value="all">All providers</option></select>
+          <select id="usage-range" aria-label="Date range"><option value="1">Past 24 hours</option><option selected value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
+          <div class="usage-tabs" role="group" aria-label="Usage view">
+            <button type="button" data-usage-tab="tokens" aria-pressed="true">Tokens</button>
+            <button type="button" data-usage-tab="cost" aria-pressed="false">Cost</button>
+            <button type="button" data-usage-tab="limits" aria-pressed="false">Limits</button>
+          </div>
+          <button type="button" id="usage-refresh" class="icon-button" aria-label="Refresh usage" title="Refresh usage"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
+          <button type="button" class="icon-button" aria-label="Close usage" data-close-dialog autofocus><i class="ph ph-x" aria-hidden="true"></i></button>
+        </div>
+      </header>
+      <div class="usage-dashboard-scroll">
+        <div id="usage-providers" class="usage-providers" hidden></div>
+        <div id="usage-history"></div>
+        <details id="usage-pricing" hidden>
+          <summary>Set API rates</summary>
+          <form id="usage-rate-form">
+            <select id="usage-rate-model" aria-label="Model to price"></select>
+            <label>Input <input name="input" type="number" min="0" max="10000" step="any" required></label>
+            <label>Cache read <input name="cached" type="number" min="0" max="10000" step="any" required></label>
+            <label>Cache write <input name="cacheWrite" type="number" min="0" max="10000" step="any" required></label>
+            <label>Output <input name="output" type="number" min="0" max="10000" step="any" required></label>
+            <button class="action-button primary">Save rates</button>
+          </form>
+          <small>Enter USD per million tokens to override OpenRouter rates.</small>
+        </details>
+      </div>
+      <div hidden><span id="input-tokens"></span><span id="output-tokens"></span><span id="total-tokens"></span><span id="usage-note"></span></div>
+    </dialog>
+    <dialog id="image-workspace" class="image-workspace" aria-labelledby="image-workspace-title" closedby="any">
+      <figure>
+        <img id="image-preview" alt="">
+        <figcaption>
+          <span id="image-workspace-title"></span>
+          <a id="image-download" class="icon-button" autofocus aria-label="Download image" title="Download"><i class="ph ph-download-simple" aria-hidden="true"></i></a>
+        </figcaption>
+      </figure>
+    </dialog>
+  </body>
+</html>

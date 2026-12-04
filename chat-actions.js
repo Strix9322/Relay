@@ -1,0 +1,431 @@
+// Message actions, export, keyboard shortcuts and attachment paste/drop.
+const currentHistory = () => (composer.dataset.mode === 'chat' ? chatMessages : messages);
+
+async function copyText(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const icon = button.querySelector('i');
+    const previous = icon.className;
+    icon.className = 'ph ph-check';
+    setTimeout(() => { icon.className = previous; }, 1200);
+  } catch {
+    setChatStatus('Could not copy to the clipboard.');
+  }
+}
+
+// Removes the latest user message and everything after it, and returns its text.
+function rewindLastTurn() {
+  if (activeTurn) return null;
+  const history = currentHistory();
+  const index = history.findLastIndex((message) => message.role === 'user');
+  if (index < 0) return null;
+  stopChatVideo();
+  const text = history[index].promptText ?? history[index].content;
+  history.splice(index);
+  const mode = composer.dataset.mode;
+  const rows = [...chatLog.children].filter((row) => row.dataset.mode === mode);
+  const userRow = rows.findLast((row) => row.classList.contains('user'));
+  if (userRow) {
+    const divider = userRow.previousElementSibling;
+    if (divider?.classList.contains('handoff')) divider.remove();
+    for (const row of rows.slice(rows.indexOf(userRow))) row.remove();
+  }
+  chatLog.hidden = !history.length;
+  saveConversations();
+  return text;
+}
+
+function editLastMessage() {
+  const text = rewindLastTurn();
+  if (text === null) return;
+  promptField.value = text;
+  promptField.dispatchEvent(new Event('input'));
+  promptField.focus();
+  promptField.setSelectionRange(text.length, text.length);
+}
+
+function regenerate() {
+  const text = rewindLastTurn();
+  if (text === null) return;
+  promptField.value = text;
+  updateComposer();
+  void submitPrompt();
+}
+
+const usageFormat = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+let referencePrices = null;
+let referencePriceRequest;
+
+function refreshDisplayedCosts() {
+  for (const row of chatLog.querySelectorAll(':scope > .chat-message.assistant')) {
+    const usage = assistantMessagesByRow.get(row)?.usage;
+    if (usage) showMessageUsage(row, usage);
+  }
+  if (usageDialog.open && usageTab !== 'limits') drawUsageDashboard();
+  document.dispatchEvent(new CustomEvent('relay:costs-updated'));
+}
+
+function loadReferencePrices(force = false) {
+  if (!connectedProviders.includes('openrouter')) {
+    if (referencePrices) {
+      referencePrices = null;
+      refreshDisplayedCosts();
+    }
+    return;
+  }
+  if (referencePriceRequest || (referencePrices && !force)) return;
+  referencePriceRequest = providersApi.priceList(force).then((list) => {
+    if (!list || !connectedProviders.includes('openrouter')) return;
+    referencePrices = indexReferencePrices(list);
+    refreshDisplayedCosts();
+  }).catch(() => {}).finally(() => { referencePriceRequest = null; });
+}
+
+function messageCost(usage) {
+  const { provider, model } = usage;
+  if (!provider || !model || provider === 'local') return null;
+  const [input, cached, cacheWrite, output] = usageTokenCounts(usage);
+  return usageCosts({ provider, model, input, cached, cacheWrite, output }, usageRates, referencePrices)?.reduce((total, cost) => total + cost, 0) ?? null;
+}
+
+// "Today, 19:43", "Yesterday, 19:43", "21 Nov, 19:43" (with the year when it is not this year).
+function friendlyTime(timestamp) {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return '';
+  const now = new Date();
+  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const day = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const gap = Math.round((day(now) - day(date)) / 86400000);
+  if (gap === 0) return 'Today, ' + time;
+  if (gap === 1) return 'Yesterday, ' + time;
+  const label = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+  return label + ', ' + time;
+}
+window.friendlyTime = friendlyTime;
+
+// The price of a reply's pictures stands beside its action buttons.
+function showImageCost(row, total) {
+  decorate(row);
+  const bar = row.querySelector(':scope > .message-actions');
+  if (!bar) return;
+  const price = bar.querySelector('.image-cost') ?? bar.appendChild(Object.assign(document.createElement('span'), { className: 'message-usage image-cost' }));
+  price.textContent = 'Image ' + (total === 0 ? '$0' : total < 0.0001 ? '<$0.0001' : '$' + total.toFixed(total < 0.01 ? 4 : 3));
+}
+
+function showMessageUsage(row, usage) {
+  decorate(row);
+  const bar = row.querySelector(':scope > .message-actions');
+  if (!bar || !usage) return;
+  let meta = bar.querySelector('.message-usage:not(.image-cost)');
+  if (!meta) {
+    meta = document.createElement('span');
+    meta.className = 'message-usage';
+    bar.append(meta);
+  }
+  const helpers = usage.sub ?? [];
+  const total = (usage.input ?? 0) + (usage.output ?? 0) + helpers.reduce((sum, entry) => sum + (entry.input ?? 0) + (entry.output ?? 0), 0);
+  // Priced model by model: the main agent at its own rates, each helper at the rates of the model it ran on.
+  const mainCost = messageCost(usage);
+  const helperCosts = helpers.map((entry) => messageCost(entry));
+  const cost = mainCost === null && helperCosts.every((value) => value === null) ? null : (mainCost ?? 0) + helperCosts.reduce((sum, value) => sum + (value ?? 0), 0);
+  const costText = cost === null ? '' : cost === 0 ? 'Free' : money(cost);
+  meta.textContent = `${usageFormat.format(total)} tokens${costText ? ' · ' + costText : ''}`;
+  if (usage.at) {
+    let when = bar.querySelector('.message-date');
+    if (!when) { when = document.createElement('span'); when.className = 'message-date'; bar.append(when); }
+    when.textContent = friendlyTime(usage.at);
+    when.title = new Date(usage.at).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'medium' });
+  }
+  const breakdown = helpers.length ? '\n' + [['Main agent', usage, mainCost], ...helpers.map((entry, index) => ['Subagent', entry, helperCosts[index]])]
+    .map(([label, entry, price]) => `${label} (${(typeof modelDisplay === 'function' ? modelDisplay(entry.model, entry.provider).label : entry.model)}): ${usageFormat.format((entry.input ?? 0) + (entry.output ?? 0))} tokens${price === null ? '' : ' \u00b7 ' + money(price)}`).join('\n') : '';
+  meta.title = `${new Intl.NumberFormat('en').format(usage.input ?? 0)} input · ${new Intl.NumberFormat('en').format(usage.output ?? 0)} output${usage.seconds ? ` · ${usage.seconds}s` : ''}${costText ? `
+Estimated cost ${costText}${cost && cost < 0.0001 ? ' (under $0.0001)' : ''}, from your Usage rates or OpenRouter's published list prices for this model` : ''}` + breakdown;
+}
+
+function actionButton(icon, label, handler) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'message-action';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.innerHTML = `<i class="ph ${icon}" aria-hidden="true"></i>`;
+  button.addEventListener('click', () => handler(button));
+  return button;
+}
+
+function decorate(row) {
+  if (row.querySelector(':scope > .message-actions')) return;
+  const body = row.querySelector('.message-body');
+  if (!body) return;
+  const bar = document.createElement('div');
+  bar.className = 'message-actions';
+  bar.append(actionButton('ph-copy', 'Copy', (button) => copyText(rawMessages.get(body) ?? body.innerText, button)));
+  if (row.classList.contains('user')) bar.append(actionButton('ph-pencil-simple', 'Edit and resend', () => {
+    const rows = [...chatLog.children].filter((item) => item.dataset.mode === row.dataset.mode && item.classList.contains('user'));
+    if (rows.at(-1) === row) editLastMessage();
+    else setChatStatus('Only the latest message can be edited.');
+  }));
+  else bar.append(actionButton('ph-arrows-clockwise', 'Regenerate', () => {
+    const rows = [...chatLog.children].filter((item) => item.dataset.mode === row.dataset.mode && item.classList.contains('assistant'));
+    if (rows.at(-1) === row) regenerate();
+    else setChatStatus('Only the latest reply can be regenerated.');
+  }));
+  if (row.classList.contains('assistant')) bar.append(actionButton('ph-arrow-bend-up-left', 'Reply', () => {
+    const text = (rawMessages.get(body) ?? body.innerText).trim();
+    if (!text) return;
+    const preview = (body.innerText.trim() || text).replace(/\s+/g, ' ').slice(0, 160);
+    setReplyTarget({ preview, text: text.slice(0, 1600) });
+    closeComposerTools();
+    promptField.focus();
+  }));
+  if (row.classList.contains('assistant')) bar.append(actionButton('ph-git-branch', 'Branch into a new conversation', () => branchFromRow(row)));
+  row.append(bar);
+}
+
+new MutationObserver((records) => {
+  for (const record of records) for (const node of record.addedNodes) {
+    if (node instanceof HTMLElement && node.classList.contains('chat-message')) decorate(node);
+  }
+}).observe(chatLog, { childList: true });
+for (const row of chatLog.querySelectorAll('.chat-message')) decorate(row);
+
+async function openWorkspaceLink(path) {
+  try {
+    const file = await window.relayViewer.followLink(path);
+    if (!file) return; // The folder was opened in Explorer.
+    await window.openWorkspaceFile(file);
+  } catch (error) {
+    window.showToast?.(aiError(error), { key: 'workspace-link', kind: 'info', duration: 5000 });
+  }
+}
+
+// A link in a message opens in the viewer, browser panel, or system according to its type.
+function openMessageLink(event) {
+  const link = event.target.closest?.('a[href]');
+  if (!link || !chatLog.contains(link)) return false;
+  event.preventDefault();
+  if (link.dataset.workspacePath) {
+    if (event.button === 0) void openWorkspaceLink(link.dataset.workspacePath);
+    return true;
+  }
+  const href = link.getAttribute('href');
+  if (/^https?:/i.test(href) && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0 && typeof showBrowser === 'function') {
+    showBrowser(true);
+    void window.relayBrowser.open(href).catch(() => window.relayApp.openExternal(href));
+  } else void window.relayApp.openExternal(href);
+  return true;
+}
+chatLog.addEventListener('click', (event) => { if (event.button === 0) openMessageLink(event); });
+chatLog.addEventListener('auxclick', (event) => { if (event.button === 1) openMessageLink(event); });
+
+chatLog.addEventListener('click', (event) => {
+  const button = event.target.closest('.code-copy');
+  if (!button) return;
+  const code = button.closest('.chat-code')?.querySelector('code');
+  if (code) void copyText(code.textContent, button);
+});
+
+// Export the visible conversation as Markdown.
+document.getElementById('export-chat').addEventListener('click', () => {
+  const sections = [['Chat', chatMessages], ['Code', messages]].filter(([, history]) => history.length).map(([name, history]) =>
+    `## ${name}\n\n` + history.map((message) => `### ${message.role === 'user' ? 'You' : message.label || 'Assistant'}\n\n${message.promptText ?? message.content}`).join('\n\n'));
+  if (!sections.length) {
+    setChatStatus('There is nothing to export yet.');
+    return;
+  }
+  const blob = new Blob([`# ${currentConversation.title}\n\n${sections.join('\n\n')}\n`], { type: 'text/markdown' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = (currentConversation.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'chat') + '.md';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+});
+
+// Paste or drop files into the composer in Code mode.
+function acceptFiles(files) {
+  if (attachButton.hidden || !files.length) return false;
+  for (const file of files) addAttachment(file);
+  return true;
+}
+promptField.addEventListener('paste', (event) => {
+  const fromFiles = [...(event.clipboardData?.files ?? [])];
+  const fromItems = fromFiles.length ? [] : [...(event.clipboardData?.items ?? [])]
+    .filter((item) => item.kind === 'file')
+    .map((item) => item.getAsFile())
+    .filter(Boolean);
+  const files = fromFiles.length ? fromFiles : fromItems;
+  if (files.length && acceptFiles(files)) event.preventDefault();
+});
+composer.addEventListener('dragover', (event) => {
+  if (attachButton.hidden || !event.dataTransfer?.types.includes('Files')) return;
+  event.preventDefault();
+  composer.classList.add('dropping');
+});
+composer.addEventListener('dragleave', (event) => {
+  if (!composer.contains(event.relatedTarget)) composer.classList.remove('dropping');
+});
+composer.addEventListener('drop', (event) => {
+  composer.classList.remove('dropping');
+  if (!event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  acceptFiles([...event.dataTransfer.files]);
+});
+
+// Status line under the composer: turns, steps, speed, tokens, cache and context use.
+const turnStats = document.getElementById('turn-stats');
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+function knownContextWindow(provider, model) {
+  const id = String(model).toLowerCase();
+  if (provider === 'anthropic' || provider === 'claude') return 200000;
+  if (provider === 'gemini' || id.includes('gemini')) return 1048576;
+  if (provider === 'openai' || provider === 'codex') return /gpt-4\.1/.test(id) ? 1047576 : /gpt-4o/.test(id) ? 128000 : /^o\d/.test(id) ? 200000 : 400000;
+  // V4 and V4.1 Flash have a one-million-token window; the older deepseek-chat and -reasoner have 128K.
+  if (provider === 'deepseek') return /flash|v4/.test(id) ? 1000000 : 128000;
+  if (provider === 'xai') return 256000;
+  if (provider === 'mistral') return 128000;
+  if (provider === 'groq') return 131072;
+  return null;
+}
+function statItem(icon, text, title) {
+  const item = document.createElement('span');
+  item.className = 'stat';
+  if (title) item.title = title;
+  if (icon) {
+    const glyph = document.createElement('i');
+    glyph.className = 'ph ' + icon;
+    glyph.setAttribute('aria-hidden', 'true');
+    item.append(glyph);
+  }
+  item.append(text);
+  return item;
+}
+function renderTurnStats() {
+  if (typeof refreshLimitRing === 'function') void refreshLimitRing();
+  const history = currentHistory();
+  const turns = history.filter((message) => message.role === 'user').length;
+  const measured = history.filter((message) => message.role === 'assistant' && message.usage);
+  if (!turns || !measured.length) {
+    turnStats.hidden = true;
+    return;
+  }
+  const last = measured.at(-1).usage;
+  const steps = measured.reduce((sum, message) => sum + (message.usage.steps ?? 0), 0);
+  const total = measured.reduce((sum, message) => sum + message.usage.input + message.usage.output, 0);
+  const speed = last.generationMs >= 500 && last.output > 0 ? Math.round(last.output / (last.generationMs / 1000)) : 0;
+  const groupA = document.createElement('span');
+  groupA.className = 'stat-group';
+  // Kept short so the line stays on one row: steps are mentioned only when there were some.
+  groupA.append(statItem('ph-gauge', `${turns} ${turns === 1 ? 'turn' : 'turns'}${steps ? ` ${steps} ${steps === 1 ? 'step' : 'steps'}` : ''}`, `User turns and tool steps in this conversation: ${turns} ${turns === 1 ? 'turn' : 'turns'}, ${steps} ${steps === 1 ? 'step' : 'steps'}`));
+  if (speed) { const item = statItem('', `${compact.format(speed)} tok/s`, 'Output speed of the last reply'); item.dataset.optional = '2'; groupA.append(item); }
+  const groupB = document.createElement('span');
+  groupB.className = 'stat-group';
+  groupB.append(statItem('ph-database', `${compact.format(total)} tok`, `Tokens used in this conversation (last reply: ${new Intl.NumberFormat('en').format(last.input)} in, ${new Intl.NumberFormat('en').format(last.output)} out)`));
+  if (Number.isFinite(last.cached) && last.cached !== null && last.cached >= 0 && last.input + last.cached > 0) {
+    // Some providers count cached tokens inside the input total, others report them separately.
+    const share = Math.min(100, Math.round(100 * last.cached / (last.cached > last.input ? last.input + last.cached : last.input)));
+    const item = statItem('', `Cache ${share}%`, 'Cache hit: share of the last prompt served from the provider cache');
+    item.dataset.optional = '1';
+    groupB.append(item);
+  }
+  turnStats.replaceChildren(groupA, groupB);
+  const windowSize = last.contextWindow ?? knownContextWindow(last.provider, last.model);
+  if (windowSize && last.contextTokens) {
+    const percent = Math.min(100, Math.max(0, Math.round(100 * last.contextTokens / windowSize)));
+    const ring = document.createElement('span');
+    ring.className = 'context-ring';
+    ring.style.setProperty('--used', 100 - percent + '%');
+    ring.dataset.level = limitLevel(100 - percent);
+    const item = statItem('', `${100 - percent}% left`, `Context window: ${100 - percent}% left. ${compact.format(last.contextTokens)} of ${last.contextWindow ? '' : '~'}${compact.format(windowSize)} tokens in the last prompt. ${autoCompactOn() ? 'Relay compacts it automatically at 85%. ' : ''}Type /compact to free space.`);
+    item.prepend(ring);
+    turnStats.append(item);
+  }
+  turnStats.hidden = false;
+}
+composer.addEventListener('workspace-mode', renderTurnStats);
+renderTurnStats();
+
+// Global shortcuts.
+addEventListener('keydown', (event) => {
+  const dialogOpen = document.querySelector('dialog[open]');
+  if (event.key === 'Escape' && activeTurn && !dialogOpen && !document.querySelector(':popover-open')) {
+    event.preventDefault();
+    stopMessage.click();
+    return;
+  }
+  if (!event.ctrlKey || event.altKey || event.metaKey || dialogOpen) return;
+  const key = event.key.toLowerCase();
+  if (key === 'n' && !event.shiftKey) {
+    event.preventDefault();
+    if (!newChat.disabled) newChat.click();
+  } else if (key === 'n' && event.shiftKey) {
+    event.preventDefault();
+    if (!incognitoToggle.hidden && !incognitoToggle.disabled) incognitoToggle.click();
+  } else if (key === 'b' && !event.shiftKey) {
+    event.preventDefault();
+    document.getElementById('toggle-sidebar').click();
+  } else if (key === 'c' && event.shiftKey) {
+    event.preventDefault();
+    switchMode(composer.dataset.mode === 'chat' ? 'code' : 'chat');
+  }
+});
+promptField.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowUp' && !promptField.value && !activeTurn && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    editLastMessage();
+  }
+});
+
+// Greeting above the composer on an empty chat, depending on the time of day.
+const greeting = document.getElementById('greeting');
+let accountName = '';
+function greetingText() {
+  const hour = new Date().getHours();
+  const part = hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 18 ? 'afternoon' : hour >= 18 && hour < 23 ? 'evening' : 'night';
+  const words = { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', night: 'Up late' };
+  const remembered = settingsControls['use-memory'].checked && savedNotes
+    .filter(note => note.scope === 'global' || note.scope === (composer.dataset.mode === 'code' ? 'code' : 'chat') || (composer.dataset.mode === 'code' && note.scope === 'project' && note.project === currentProject()))
+    .map(note => /^(?:call me|my preferred name is|my name is|mów do mnie|mam na imię)\s+([\p{L}][\p{L}'’-]{0,39})[.!]?$/iu.exec(note.text)?.[1]).find(Boolean);
+  const name = (document.getElementById('display-name').value || remembered || accountName).trim();
+  return name ? `${words[part]}, ${name}` : words[part];
+}
+function swapGreeting(variant, wasHidden) {
+  const changed = greeting.dataset.variant && greeting.dataset.variant !== variant;
+  greeting.dataset.variant = variant;
+  if (!changed || wasHidden || (typeof reducedMotion === 'function' && reducedMotion())) return;
+  greeting.animate([
+    { opacity: 0, transform: 'translateY(10px) scale(.97)', filter: 'blur(8px)' },
+    { opacity: 1, transform: 'none', filter: 'blur(0)' },
+  ], { duration: 520, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+}
+function renderGreeting() {
+  const wasHidden = greeting.hidden;
+  const empty = chatLog.hidden;
+  greeting.hidden = !empty;
+  if (!empty) return;
+  if (composer.dataset.mode === 'chat' && currentConversation.incognito) {
+    swapGreeting('incognito', wasHidden);
+    const icon = document.createElement('i');
+    icon.className = 'ph-fill ph-ghost';
+    icon.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = 'Incognito chat';
+    const note = document.createElement('small');
+    note.textContent = 'Not saved to history and no memory is used. It disappears when you leave it.';
+    greeting.replaceChildren(icon, label, note);
+    return;
+  }
+  swapGreeting('normal', wasHidden);
+  const text = document.createElement('span');
+  text.textContent = greetingText();
+  const mark = selectedModel ? modelMark(selectedModel, selectedProvider, 30) : null;
+  greeting.replaceChildren(...(mark ? [mark] : []), text);
+}
+window.relayApp?.userName().then((name) => { accountName = name || ''; renderGreeting(); }).catch(() => {});
+document.getElementById('display-name').addEventListener('input', renderGreeting);
+modelPicker.addEventListener('change', renderGreeting);
+composer.addEventListener('workspace-mode', renderGreeting);
+new MutationObserver(renderGreeting).observe(chatLog, { attributes: true, attributeFilter: ['hidden'], childList: true });
+document.addEventListener('memory-changed', renderGreeting);
+settingsControls['use-memory'].addEventListener('change', renderGreeting);
+setInterval(renderGreeting, 60000);
+renderGreeting();

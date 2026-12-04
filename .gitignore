@@ -1,0 +1,15 @@
+node_modules/
+/dist/
+/dist-protected/
+/protect-build/
+/office-build/tools/
+/compare_radio.py
+/docs/superpowers/
+*.log
+.env*
+*.vdi
+*.iso
+*.pem
+*.key
+Thumbs.db
+office-build/.tmp-*

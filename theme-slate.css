@@ -1,0 +1,62 @@
+/* Theme "slate": near-black window frame, dark-gray work area, quiet gray controls, no accent colour.
+   UI shape and geometry are shared globally across all themes in styles.css and tabs.css. */
+:root[data-theme='slate'] {
+  --surface-1: #181818;
+  --surface-2: #1f1f1f;
+  --surface-3: #262626;
+  --surface-hover: #2a2a2a;
+  --line: #2a2a2a;
+  --line-strong: #363636;
+  --text: #e6e6e6;
+  --text-muted: #8f8f8f;
+  --accent: #8d8d8d;
+  --accent-ink: #111111;
+  --workspace-bg: #181818;
+  background: #0b0b0b;
+  color: #e6e6e6;
+}
+[data-theme='slate'] body { background: #0b0b0b; }
+[data-theme='slate'] .titlebar { background: #0b0b0b; border-bottom-color: transparent; }
+
+[data-theme='slate'] .workspace { background: #181818; }
+[data-theme='slate'] #home-view { background: #181818; }
+[data-theme='slate'] .home-badge[data-unread]::after, [data-theme='slate'] .home-badge[data-busy]::after { box-shadow: 0 0 0 2px #181818; }
+[data-theme='slate'] .home-del { background: #181818; }
+[data-theme='slate'] .home-search { background: #212121; }
+
+/* Tabs */
+[data-theme='slate'] .tab-cell[data-active] { background: #222222; }
+[data-theme='slate'] .tab-cell[data-group] { background: #161616; }
+[data-theme='slate'] .tab-cell[data-group][data-active] { background: #222222; }
+[data-theme='slate'] .tab { color: #8f8f8f; }
+[data-theme='slate'] .tab:hover { color: #e0e0e0; }
+[data-theme='slate'] .tab-cell[data-active] .tab { color: #fff; }
+[data-theme='slate'] .tab-busy { border-color: #4a4a4a; border-top-color: #cfcfcf; }
+[data-theme='slate'] .tab-unread { background: #7aa2ff; }
+[data-theme='slate'] .titlebar .icon-button[aria-expanded='true'], [data-theme='slate'] #tab-overview[aria-pressed='true'] { background: #222222; }
+[data-theme='slate'] .titlebar .icon-button:hover:enabled { background: #1c1c1c; }
+
+/* Composer colours */
+[data-theme='slate'] .composer { border-color: #262626; background: #212121; box-shadow: none; }
+[data-theme='slate'] .composer:focus-within { border-color: #343434; }
+[data-theme='slate'] .composer.dropping { border-color: #8d8d8d; }
+[data-theme='slate'] textarea::placeholder { color: #767676; }
+[data-theme='slate'] .composer .icon-button, [data-theme='slate'] .model-picker { color: #cfcfcf; }
+[data-theme='slate'] .model-picker:hover:enabled, [data-theme='slate'] .icon-button:hover:enabled { background: #2b2b2b; }
+[data-theme='slate'] .send:disabled { background: #5a5a5a; color: #e4e4e4; }
+[data-theme='slate'] #send-message:enabled { background: #ececec; color: #141414; }
+[data-theme='slate'] #send-message:hover:enabled { background: #ffffff; }
+[data-theme='slate'] .agent-mode { background: transparent; }
+
+/* Messages, panels, dialogs */
+[data-theme='slate'] .chat-message.user { border-color: transparent; background: #222222; }
+[data-theme='slate'] .chat-message.user:has(.message-images) .message-body { background: #222222; border-color: transparent; }
+[data-theme='slate'] .work-status { border-bottom-color: #2a2a2a; }
+[data-theme='slate'] .browser-panel, [data-theme='slate'] .terminal-panel, [data-theme='slate'] .vm-panel, [data-theme='slate'] .viewer-panel { background: #1b1b1b; border-left-color: #2a2a2a; }
+[data-theme='slate'] .modal, [data-theme='slate'] .model-menu { background: #1f1f1f; border-color: #333333; }
+[data-theme='slate'] .settings-nav, [data-theme='slate'] .model-rail, [data-theme='slate'] .model-footer { background: #1a1a1a; }
+[data-theme='slate'] :is(.settings-card, .provider-list, .provider-detail, .ollama-models, .shortcut-list, .memory-list li, .settings-text) { background: #242424; }
+[data-theme='slate'] .formatted-message pre, [data-theme='slate'] .command-output { background: #1d1d1d; }
+[data-theme='slate'] .formatted-message :not(pre) > code { background: #2b2b2b; }
+[data-theme='slate'] ::selection { background: #ffffff2e; }
+[data-theme='slate'] .tab-menu, [data-theme='slate'] #context-menu { background: #1f1f1f; border-color: #333333; }

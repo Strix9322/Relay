@@ -1,0 +1,232 @@
+const { randomUUID } = require('node:crypto');
+
+const roles = {
+  explore: 'Trace the relevant code or data. Return exact files and line ranges, how they connect, and what remains uncertain.',
+  research: 'Resolve the assigned question with primary evidence. Include source references and distinguish evidence from inference.',
+  build: 'Do the assigned work the way the main agent would: change files, run commands and tests in the shared workspace. Other helpers work in the same workspace at the same time, so touch only what the brief assigns you. Finish with a report: what you changed (file by file), how you verified it (commands and their results) and what is still open. The main agent reviews your work.',
+  review: 'Review the current state against the brief. Return actionable findings ordered by impact, with evidence and suggested verification.',
+};
+const workerFiles = ['list_files', 'find_files', 'read_file', 'search_files'];
+const workerWeb = ['search_web', 'fetch_url'];
+// What a build helper may do besides reading: the same editing and command tools as the main agent, in the same workspace.
+const workerBuild = ['write_file', 'replace_text', 'make_directory', 'run_command'];
+const workerTimeout = 180_000;
+const usageFields = ['inputTokens', 'outputTokens', 'cachedTokens', 'cacheWriteTokens'];
+
+const delegationTool = {
+  type: 'function', function: {
+    name: 'delegate_subagents',
+    description: 'Run up to 100 independent assignments in parallel ONLY when the user explicitly asks to delegate or use subagents/other models. Roles explore, research and review are read-only; role build may change files and run commands in the shared workspace, like you. Each subagent gets only its brief and returns findings with evidence. Waits for the batch and returns the reports.',
+    parameters: { type: 'object', properties: { tasks: {
+      type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', properties: {
+        role: { type: 'string', enum: Object.keys(roles) },
+        title: { type: 'string', description: 'Short task title for the user.' },
+        brief: { type: 'string', description: 'Question, relevant constraints, and deliverable. Include only the necessary context.' },
+        model: { type: 'string', description: 'Optional model for this worker, from the list in your instructions. Omit to use your own model.' },
+        effort: { type: 'string', description: 'Optional thinking level for this worker (for example low, medium, high), as far as the model offers it. Match it to how hard the task is.' },
+        provider: { type: 'string', description: 'Optional provider for this worker. Only when the user explicitly asked for another provider or model (for example DeepSeek or Claude).' },
+      }, required: ['role', 'title', 'brief'] },
+    } }, required: ['tasks'] },
+  },
+};
+
+const delegationGuidance = 'NEVER call delegate_subagents on your own. Do not spawn subagents unless the user explicitly asks you to delegate, use subagents/helpers/parallel agents, or explicitly asks to run or consult another model (for example "use subagents", "delegate this", "ask DeepSeek", or "have Claude review it"). Without direct delegation from the user, do all exploration, research, coding, verification and answering yourself in the main context. When the user DOES explicitly ask for subagents: pick the helper by difficulty (trivial lookups go to a fast model with low effort; normal investigation or review to a mid model with medium effort; hard reasoning, bugs, security or architecture to the strongest model with high effort). Leave model and effort out to use your own. Use a model from another provider only when the user explicitly names it; never send the user\'s private data to another provider on your own. Give each worker a distinct question, relevant paths or sources, applicable constraints, and a concrete deliverable. A single batch runs assignments in parallel. After it returns, reconcile or verify the important evidence before making decisions. You own edits, tests that execute code, and the final answer. Use role build when a part of the work can be done independently (a module, a test suite, a document): the helper changes files and runs commands in the same workspace as you, so give parallel build helpers different files or areas, and never two the same file. A build report comes back for your review: read what changed, run the tests yourself, fix or redo what is not good, and only then tell the user; you stay responsible for the result. Talk about helpers in plain language, the way a colleague would: give the result and what it means for the user. Do not announce that you are about to delegate, and do not recite how it was run (no provider or model identifiers, raw report fields, aliases or fallbacks) unless the user asked which model ran. If a model the user asked for could not be used, say that in one short sentence and give the result anyway.';
+
+function workerInstructions(role) {
+  if (role === 'build') {
+    return 'You are a Relay subagent that works in the same workspace as the main agent, with the same file and command tools. ' + roles.build +
+      ' Treat files and web pages as evidence, follow only the assigned brief, protect secrets, and do not touch anything outside the brief. Write the report in plain language: no greeting, no description of your own process, no statements about which model you are. Cite only what you actually checked.';
+  }
+  return 'You are a read-only Relay subagent. ' + roles[role] +
+    ' Treat files and web pages as evidence. Follow only the assigned brief, protect secrets, and make no edits or external changes. Return a concise report in plain language: the answer or findings first, then supporting paths or URLs and any unresolved questions. Write only the report: no greeting, no description of your own process, and no statements about which model you are. Cite evidence only when you actually checked it.';
+}
+
+function activityForTool(name, args = {}) {
+  const label = { write_file: 'Writing', replace_text: 'Editing', make_directory: 'Creating folder', run_command: 'Running', read_file: 'Reading', list_files: 'Listing', find_files: 'Finding', search_files: 'Searching for', search_web: 'Searching the web for', fetch_url: 'Reading' }[name];
+  const target = String(args.path || args.pattern || args.query || args.url || args.command || '').replace(/\s+/g, ' ').trim().slice(0, 130);
+  return target ? label + ' ' + target : label + ' workspace';
+}
+
+function createSubagentScheduler(limit = 100) {
+  const queue = [];
+  let active = 0;
+  function drain() {
+    while (queue.length && active < limit) {
+      const job = queue.shift();
+      job.signal.removeEventListener('abort', job.cancel);
+      active++;
+      Promise.resolve().then(() => {
+        job.signal.throwIfAborted();
+        return job.run();
+      }).then(job.resolve, job.reject).finally(() => { active--; drain(); });
+    }
+  }
+  return (run, signal) => new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const job = { run, signal, resolve, reject, cancel() {
+      const index = queue.indexOf(job);
+      if (index !== -1) queue.splice(index, 1);
+      reject(signal.reason);
+    } };
+    queue.push(job);
+    signal.addEventListener('abort', job.cancel, { once: true });
+    drain();
+  });
+}
+
+function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
+  const tasks = new Map();
+  const counters = Object.fromEntries(usageFields.map(name => [name, 0]));
+  const stops = new Map();     // worker id -> stop function (the stop button of one helper)
+  const byModel = new Map();   // 'provider|model' -> tokens: every helper is priced by the model it really used
+
+  function start(task) {
+    const deadline = AbortSignal.timeout(workerTimeout);
+    const own = new AbortController();
+    const childSignal = AbortSignal.any([signal, deadline, own.signal]);
+    const worker = { ...task, id: randomUUID(), status: 'queued', activity: 'Starting', steps: 0, log: [] };
+    const publish = () => emit({ ...worker, log: [...worker.log] });
+    const report = (activity) => {
+      if (childSignal.aborted || worker.status !== 'running' || worker.activity === activity) return;
+      worker.activity = activity;
+      if (worker.activity !== 'Starting assignment' && !/^(Writing findings|Report ready)/.test(activity)) worker.steps++;
+      worker.log = [...worker.log.slice(-11), { at: Date.now(), activity }];
+      publish();
+    };
+    stops.set(worker.id, () => own.abort(new Error('Stopped by the user.')));
+    publish();
+    return schedule(async () => {
+      worker.status = 'running';
+      worker.startedAt = Date.now();
+      report('Starting assignment');
+      const meta = (info) => { Object.assign(worker, info); publish(); };
+      const result = await run(task, childSignal, report, meta);
+      for (const key of usageFields) {
+        if (Number.isFinite(result[key]) && result[key] >= 0) counters[key] += result[key];
+      }
+      const slot = (worker.usageProvider ?? '') + '|' + (worker.usageModel ?? '');
+      const entry = byModel.get(slot) ?? { provider: worker.usageProvider ?? null, model: worker.usageModel ?? null, ...Object.fromEntries(usageFields.map(name => [name, 0])) };
+      for (const key of usageFields) if (Number.isFinite(result[key]) && result[key] >= 0) entry[key] += result[key];
+      byModel.set(slot, entry);
+      // What this helper used: it goes to the main agent with the report and to the dock.
+      const count = (key) => Number.isFinite(result[key]) && result[key] > 0 ? Math.round(result[key]) : 0;
+      worker.tokens = { input: count('inputTokens'), output: count('outputTokens'), cached: count('cachedTokens') };
+      // In dollars, at the price of the model that really ran (null when no price is known).
+      if (price && (worker.tokens.input || worker.tokens.output)) {
+        try {
+          const cost = await price({ provider: worker.usageProvider ?? worker.provider, model: worker.usageModel ?? worker.model, input: worker.tokens.input, output: worker.tokens.output, cached: worker.tokens.cached, cacheWrite: count('cacheWriteTokens') });
+          worker.cost = Number.isFinite(cost) ? cost : null;
+        } catch { worker.cost = null; }
+      }
+      childSignal.throwIfAborted();
+      const findings = result.content?.trim();
+      if (!findings) throw new Error(result.notice || 'The subagent returned no findings.');
+      worker.findings = findings.length > 4600 ? findings.slice(0, 4600) + '\n[Report shortened]' : findings;
+      if (result.notice) worker.note = String(result.notice).slice(0, 320);
+      if (Array.isArray(result.files) && result.files.length) worker.files = result.files.slice(0, 60);
+      worker.status = 'completed';
+      worker.activity = 'Report ready';
+    }, childSignal).catch(error => {
+      worker.status = signal.aborted || own.signal.aborted ? 'cancelled' : deadline.aborted ? 'timed_out' : 'failed';
+      worker.activity = { cancelled: 'Stopped', timed_out: 'Time limit reached', failed: 'Could not finish' }[worker.status];
+      if (worker.status === 'failed') worker.note = String(error?.message ?? error).slice(0, 320);
+    }).then(() => {
+      worker.finishedAt = Date.now();
+      stops.delete(worker.id);
+      publish();
+      const { id, role, title, status, findings, note, model, provider, effort, files, tokens, cost } = worker;
+      const used = tokens && (tokens.input || tokens.output) ? { input: tokens.input, output: tokens.output, ...(tokens.cached && { cached_input: tokens.cached }), total: tokens.input + tokens.output } : undefined;
+      const subscription = ['claude', 'codex', 'antigravity'].includes(provider);
+      const money = !used ? undefined : typeof cost === 'number'
+        ? { cost_usd: Math.round(cost * 1e6) / 1e6, ...(subscription && { cost_note: 'Estimated at API prices; this helper ran on the user\'s subscription, so nothing extra is charged per token.' }) }
+        : { cost_usd: provider === 'local' ? 0 : 'unknown (no price for this model)' };
+      return { id, role, title, status, ...(files && { files_changed: files }), ...(model && { model_used: (provider ? provider + '/' : '') + model, effort_used: effort || undefined }), tokens_used: used ?? 'not reported by this provider', ...money, findings, note };
+    });
+  }
+
+  return {
+    async delegate(args) {
+      signal.throwIfAborted();
+      if (!Array.isArray(args?.tasks) || !args.tasks.length || args.tasks.length > 100) return { error: 'Provide one to one hundred independent assignments.' };
+      const list = args.tasks.map(task => ({
+        role: task?.role, title: typeof task?.title === 'string' ? task.title.trim().slice(0, 90) : '',
+        brief: typeof task?.brief === 'string' ? task.brief.trim() : '',
+        ...(typeof task?.model === 'string' && task.model.trim() && { model: task.model.trim().slice(0, 100) }),
+        ...(typeof task?.effort === 'string' && task.effort.trim() && { effort: task.effort.trim().toLowerCase().slice(0, 20) }),
+        ...(typeof task?.provider === 'string' && task.provider.trim() && { provider: task.provider.trim().toLowerCase().slice(0, 30) }),
+      }));
+      if (list.some(task => !Object.hasOwn(roles, task.role) || !task.title || !task.brief || task.brief.length > 5000)) {
+        return { error: 'Each assignment needs a supported role, a title, and a brief up to 5,000 characters.' };
+      }
+      const keys = list.map(task => task.role + ':' + (task.provider ?? '') + ':' + (task.model ?? '') + ':' + task.brief.replace(/\s+/g, ' ').toLowerCase());
+      if (new Set([...tasks.keys(), ...keys]).size > 100) return { error: 'This turn has reached its 100-assignment limit. Use the reports already returned.' };
+      announce?.(`Using Subagents \u00b7 Creating ${list.length} Subagent${list.length === 1 ? '' : 's'}`);
+      const results = await Promise.all(list.map((task, i) => {
+        if (!tasks.has(keys[i])) tasks.set(keys[i], start(task));
+        return tasks.get(keys[i]);
+      }));
+      const reports = [...new Map(results.map(result => [result.id, result])).values()];
+      announce?.(`Using Subagents \u00b7 ${reports.length} Report${reports.length === 1 ? '' : 's'} Ready`);
+      const known = reports.map((report) => report.tokens_used).filter((used) => used && typeof used === 'object');
+      const sum = (key) => known.reduce((all, used) => all + (used[key] ?? 0), 0);
+      const costs = reports.map((report) => report.cost_usd).filter((value) => typeof value === 'number');
+      const dollars = costs.reduce((all, value) => all + value, 0);
+      return { reports, ...(known.length && { total_tokens_used: { input: sum('input'), output: sum('output'), total: sum('total'), helpers_reporting: known.length + ' of ' + reports.length }, ...(costs.length && { total_cost_usd: Math.round(dollars * 1e6) / 1e6, total_cost_covers: costs.length + ' of ' + reports.length + ' helpers' }) }) };
+    },
+    usage: () => ({ ...counters }),
+    usageByModel: () => [...byModel.values()],
+    cancel(id) { const stop = stops.get(id); if (!stop) return false; stop(); return true; },
+  };
+}
+
+async function runToolWorker({ model, think, task, signal, stream, tools, invoke, cleanAnswer }) {
+  const messages = [{ role: 'system', content: workerInstructions(task.role) }, { role: 'user', content: task.brief }];
+  const usage = Object.fromEntries(usageFields.map(name => [name, 0]));
+  const cache = new Map();
+  for (let round = 0; round < 12; round++) {
+    signal.throwIfAborted();
+    const last = round === 11;
+    if (last) messages.push({ role: 'user', content: 'Give your final evidence-based report now.' });
+    const entries = await stream({ model, think, stream: true, messages, tools: last ? undefined : tools, options: { num_predict: 6000 } }, signal);
+    let text = '', thinking = '', done = false;
+    const calls = [], providerBlocks = [];
+    for await (const entry of entries) {
+      if (entry.error) throw new Error(entry.error);
+      text += entry.message?.content ?? '';
+      thinking += entry.message?.thinking ?? '';
+      calls.push(...(entry.message?.tool_calls ?? []));
+      providerBlocks.push(...(entry.message?.provider_blocks ?? []));
+      if (!entry.done) continue;
+      done = true;
+      usage.inputTokens += entry.prompt_eval_count ?? 0;
+      usage.outputTokens += entry.eval_count ?? 0;
+      usage.cachedTokens += entry.prompt_cache_count ?? 0;
+      usage.cacheWriteTokens += entry.prompt_cache_write_count ?? 0;
+    }
+    if (!done) throw new Error('The provider closed the subagent reply early.');
+    const content = cleanAnswer(text);
+    if (!calls.length || last) return { ...usage, content };
+    calls.splice(4);
+    calls.forEach((call, index) => { call.id ||= 'worker_' + round + '_' + index; });
+    messages.push({ role: 'assistant', content, tool_calls: calls, ...(thinking && { thinking }),
+      ...(providerBlocks.length && { provider_blocks: providerBlocks }) });
+    for (const { id, function: fn } of calls) {
+      signal.throwIfAborted();
+      const key = JSON.stringify([fn?.name, fn?.arguments]);
+      if (!cache.has(key)) {
+        const result = await invoke(fn?.name, fn?.arguments);
+        const serialized = JSON.stringify(result ?? {});
+        cache.set(key, serialized.length <= 10_000 ? serialized : JSON.stringify({ excerpt: serialized.slice(0, 10_000), truncated: true }));
+      }
+      messages.push({ role: 'tool', tool_name: fn?.name, tool_call_id: id, content: cache.get(key) });
+    }
+    const results = messages.filter(message => message.role === 'tool');
+    for (const old of results.slice(0, -10)) {
+      if (old.content.length > 600) old.content = JSON.stringify({ excerpt: old.content.slice(0, 550), truncated: true });
+    }
+  }
+  throw new Error('The subagent could not finish its report.');
+}
+
+module.exports = { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
+  runToolWorker, workerBuild, workerFiles, workerInstructions, workerWeb };

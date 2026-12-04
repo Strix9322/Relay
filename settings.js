@@ -1,0 +1,1241 @@
+const settingsDialog = document.getElementById('settings-dialog');
+const thinkingLevel = document.getElementById('thinking-level');
+const composerThinking = document.getElementById('composer-thinking');
+const thinkingTrigger = document.getElementById('thinking-trigger');
+const reasoningList = document.getElementById('reasoning-list');
+const reasoningNote = document.getElementById('reasoning-note');
+const thinkingLabels = { on: 'On', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra' };
+composerThinking.hidden = true;
+
+const settingsControls = Object.fromEntries([
+  'context-window', 'generation-limit', 'default-code-mode', 'code-web',
+  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'memory-limit', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
+].map((id) => [id, document.getElementById(id)]));
+
+function readLocal(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+  catch { return fallback; }
+}
+
+function writeLocal(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch { document.getElementById('memory-status').textContent = 'Local storage is unavailable or full.'; }
+}
+
+const relaySettings = readLocal('relay.settings.v1', {});
+if (relaySettings['app-theme'] === 'opencode') { relaySettings['app-theme'] = 'slate'; writeLocal('relay.settings.v1', relaySettings); } // the theme's earlier name
+const skillInstructionsKey = 'relay.skillInstructions.v1';
+const savedNotes = readLocal('relay.memory.v1', []);
+const historyKey = 'relay.conversations.v1';
+const currentProject = () => document.getElementById('workspace-root').dataset.root;
+const historyEnabled = () => settingsControls['save-history'].checked;
+
+for (const [id, field] of Object.entries(settingsControls)) {
+  const checkbox = field.type === 'checkbox';
+  if (checkbox && typeof relaySettings[id] === 'boolean') field.checked = relaySettings[id];
+  else if (typeof relaySettings[id] === 'string') {
+    if (field.tagName !== 'SELECT' || [...field.options].some((option) => option.value === relaySettings[id])) field.value = relaySettings[id];
+  }
+  field.addEventListener('change', () => {
+    relaySettings[id] = checkbox ? field.checked : field.value;
+    writeLocal('relay.settings.v1', relaySettings);
+    if (id === 'save-history') {
+      if (historyEnabled()) saveConversations();
+      else { localStorage.removeItem(historyKey); persistHistory([]); }
+    }
+  });
+}
+
+// Theme
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = ['graphite', 'violet', 'mono', 'slate', 'whiteout', 'dune', 'mocha', 'latte', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula'].includes(theme) ? theme : 'relay';
+  document.documentElement.toggleAttribute('data-light', ['whiteout', 'dune', 'latte'].includes(theme));
+  document.documentElement.toggleAttribute('data-palette', ['mocha', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula'].includes(theme));
+  window.relayApp?.setTheme(document.documentElement.dataset.theme);
+  window.dispatchEvent(new Event('relay:theme'));
+}
+applyTheme(settingsControls['app-theme'].value);
+settingsControls['app-theme'].addEventListener('change', () => applyTheme(settingsControls['app-theme'].value));
+
+// Default image generator: list only what is connected.
+const imageGeneratorSelect = document.getElementById('image-generator');
+async function renderImageGenerators() {
+  const note = document.getElementById('image-generator-note');
+  let generators = [];
+  try { generators = await aiService.imageGenerators(true); } catch { generators = []; }
+  const saved = relaySettings['image-generator'] || 'auto';
+  const choice = (value, name, detail, locked) => {
+    const option = element('option');
+    option.value = value;
+    option.disabled = Boolean(locked);
+    option.append(element('span', 'option-name', name));
+    if (detail) option.append(element('span', 'option-detail', detail));
+    if (locked) option.append(element('i', 'model-lock'));
+    option.title = locked ? detail : '';
+    return option;
+  };
+  imageGeneratorSelect.replaceChildren(choice('auto', 'Automatic'), ...generators.map((item) => choice(item.id, item.name, item.detail, item.locked)));
+  if (saved !== 'auto' && !generators.some((item) => item.id === saved)) imageGeneratorSelect.append(new Option('(unavailable) ' + saved, saved));
+  // A locked choice cannot be used: Automatic takes over until it works again.
+  imageGeneratorSelect.value = generators.find((item) => item.id === saved)?.locked ? 'auto' : saved;
+  imageGeneratorSelect.disabled = !generators.length;
+  note.textContent = generators.some((item) => !item.locked)
+    ? 'Used when a model creates an image. Ask for another by name, e.g. “use Nano Banana”.'
+    : 'Connect Antigravity, a paid ChatGPT plan (Codex) or a Gemini, OpenAI or xAI API key to generate images.';
+}
+imageGeneratorSelect.addEventListener('change', () => {
+  relaySettings['image-generator'] = imageGeneratorSelect.value;
+  writeLocal('relay.settings.v1', relaySettings);
+});
+
+// Voice: the microphone (chosen, tested, with its filters), and the speech recognition with its download.
+const micSelect = document.getElementById('mic-device');
+const micLevel = document.getElementById('mic-level');
+const micButton = document.getElementById('mic-test');
+const micNote = document.getElementById('mic-test-note');
+// What dictation and the test ask the system for.
+window.relayMicConstraints = () => ({
+  channelCount: 1,
+  noiseSuppression: document.getElementById('mic-noise').checked,
+  echoCancellation: document.getElementById('mic-echo').checked,
+  autoGainControl: document.getElementById('mic-gain').checked,
+  ...(relaySettings['mic-device'] && { deviceId: { ideal: relaySettings['mic-device'] } }),
+});
+async function renderMicrophones() {
+  let devices = [];
+  try { devices = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === 'audioinput' && device.deviceId !== 'default' && device.deviceId !== 'communications'); } catch { /* no access */ }
+  const saved = relaySettings['mic-device'] || '';
+  micSelect.replaceChildren(new Option('System default', ''), ...devices.filter((device) => device.deviceId).map((device, index) => new Option(device.label || 'Microphone ' + (index + 1), device.deviceId)));
+  if (saved && !devices.some((device) => device.deviceId === saved)) micSelect.append(new Option((relaySettings['mic-device-name'] || 'Saved microphone') + ' (not connected)', saved));
+  micSelect.value = saved;
+  document.getElementById('mic-note').textContent = devices.length ? 'The microphone dictation records from.' : 'No microphone found. Connect one, or allow it in Windows: Settings → Privacy → Microphone.';
+}
+let micTest = null;
+function stopMicTest() {
+  if (!micTest) return;
+  cancelAnimationFrame(micTest.frame);
+  micTest.stream.getTracks().forEach((track) => track.stop());
+  micTest.context.close().catch(() => {});
+  micTest = null;
+  micLevel.value = 0;
+  micButton.textContent = 'Test';
+  micButton.setAttribute('aria-pressed', 'false');
+  micNote.textContent = 'Speak and watch the level.';
+}
+async function startMicTest() {
+  stopMicTest();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: window.relayMicConstraints() });
+    if (!settingsDialog.open || currentSettingsSection !== 'voice') { stream.getTracks().forEach((track) => track.stop()); return; }
+    const context = new AudioContext();
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 1024;
+    context.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    micTest = { stream, context, frame: 0 };
+    const draw = () => {
+      if (!micTest) return;
+      if (!settingsDialog.open || currentSettingsSection !== 'voice') { stopMicTest(); return; }
+      analyser.getFloatTimeDomainData(samples);
+      micLevel.value = Math.min(1, Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length) * 6);
+      micTest.frame = requestAnimationFrame(draw);
+    };
+    draw();
+    micButton.textContent = 'Stop';
+    micButton.setAttribute('aria-pressed', 'true');
+    micNote.textContent = 'Listening to ' + (stream.getAudioTracks()[0]?.label || 'the microphone') + '. Nothing is recorded.';
+    void renderMicrophones(); // names appear once the system gave access
+  } catch (error) { micNote.textContent = error.name === 'NotAllowedError' || error.name === 'NotFoundError' ? 'No microphone is available, or Windows does not allow Relay to use it.' : String(error.message ?? error); }
+}
+micButton.addEventListener('click', () => { if (micTest) stopMicTest(); else void startMicTest(); });
+micSelect.addEventListener('change', () => {
+  relaySettings['mic-device'] = micSelect.value;
+  relaySettings['mic-device-name'] = micSelect.value ? micSelect.selectedOptions[0].textContent : '';
+  writeLocal('relay.settings.v1', relaySettings);
+  if (micTest) void startMicTest();
+});
+for (const id of ['mic-noise', 'mic-echo', 'mic-gain']) document.getElementById(id).addEventListener('change', () => { if (micTest) void startMicTest(); });
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (settingsDialog.open) void renderMicrophones(); });
+settingsDialog.addEventListener('close', stopMicTest);
+const sttStatus = document.getElementById('stt-status');
+const sttInstall = document.getElementById('stt-install');
+async function renderVoiceSection() {
+  void renderMicrophones();
+  try {
+    const info = await window.relayStt.status();
+    sttInstall.hidden = !info.supported || info.installed || info.installing;
+    sttStatus.textContent = !info.supported ? 'Dictation works on Windows (64-bit) only.' : info.installed ? 'Installed. Use the microphone button in the message box.' : info.installing ? 'Downloading…' : 'Not downloaded yet.';
+  } catch (error) { sttStatus.textContent = aiError(error); }
+}
+sttInstall.addEventListener('click', async () => {
+  sttInstall.disabled = true;
+  sttStatus.textContent = 'Downloading…';
+  try { await window.relayStt.install(); } catch (error) { sttStatus.textContent = aiError(error); }
+  sttInstall.disabled = false;
+  void renderVoiceSection();
+});
+
+// Browser & web: the same values the browser menu uses, and the keys for the free web search services.
+const browserEngine = document.getElementById('settings-browser-engine');
+const browserHistory = document.getElementById('settings-browser-history');
+const searchKeysCard = document.getElementById('search-keys');
+function renderBrowserSection() {
+  const engine = localStorage.getItem('relay-browser-search-engine');
+  browserEngine.value = ['google', 'bing', 'duckduckgo'].includes(engine) ? engine : 'google';
+  browserHistory.checked = localStorage.getItem('relay-browser-history-enabled') !== 'false';
+  void renderSearchKeys();
+}
+browserEngine.addEventListener('change', () => localStorage.setItem('relay-browser-search-engine', browserEngine.value));
+browserHistory.addEventListener('change', () => localStorage.setItem('relay-browser-history-enabled', String(browserHistory.checked)));
+async function renderSearchKeys() {
+  let list = [];
+  try { list = await aiService.searchKeys(); } catch (error) { searchKeysCard.replaceChildren(element('p', 'modal-note', aiError(error))); return; }
+  searchKeysCard.replaceChildren(...list.map((service) => {
+    const row = element('form', 'setting-row');
+    const label = element('span', '', service.name);
+    label.append(element('small', '', (service.configured ? 'Key saved' : 'No key') + ' · free: ' + service.free));
+    const input = element('input', 'resource-input setting-input');
+    input.type = 'password';
+    input.autocomplete = 'off';
+    input.placeholder = service.configured ? 'Replace the key' : 'Paste an API key';
+    input.setAttribute('aria-label', service.name + ' API key');
+    const save = element('button', 'action-button', 'Save');
+    save.type = 'submit';
+    const controls = element('span', 'inline-controls');
+    controls.append(input, save);
+    if (service.configured) {
+      const remove = element('button', 'icon-button');
+      remove.type = 'button';
+      remove.title = 'Remove the key';
+      remove.setAttribute('aria-label', 'Remove the ' + service.name + ' key');
+      remove.append(element('i', 'ph ph-trash'));
+      remove.addEventListener('click', async () => { await aiService.searchKeys({ set: { id: service.id, key: '' } }).catch(() => {}); void renderSearchKeys(); });
+      controls.append(remove);
+    }
+    row.append(label, controls);
+    row.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!input.value.trim()) return;
+      try { await aiService.searchKeys({ set: { id: service.id, key: input.value.trim() } }); } catch (error) { label.querySelector('small').textContent = aiError(error); return; }
+      void renderSearchKeys();
+    });
+    return row;
+  }));
+}
+
+// Virtual machine: the same settings as the gear in the machine panel.
+const vmForm = document.getElementById('settings-vm');
+const vmField = (id) => document.getElementById('settings-vm-' + id);
+async function renderVmSection() {
+  vmField('status').textContent = '';
+  try {
+    const status = await window.relayVm.status();
+    vmField('user').value = status.config?.user ?? '';
+    vmField('password').value = '';
+    vmField('start').value = status.config?.startMode ?? 'headless';
+    vmField('save').checked = status.config?.saveOnExit !== false;
+    vmField('download').checked = Boolean(status.config?.allowDownload);
+  } catch (error) { vmField('status').textContent = aiError(error); }
+}
+vmForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const password = vmField('password').value;
+  try {
+    await window.relayVm.config({ user: vmField('user').value.trim(), ...(password && { password }), startMode: vmField('start').value,
+      allowDownload: vmField('download').checked, saveOnExit: vmField('save').checked });
+    vmField('password').value = '';
+    vmField('status').textContent = 'Saved.';
+  } catch (error) { vmField('status').textContent = aiError(error); }
+});
+
+// Settings navigation: groups on the left, the path on top, and a search over every setting.
+const sectionButtons = [...settingsDialog.querySelectorAll('.settings-nav [data-section]')];
+const settingsSearch = document.getElementById('settings-search');
+const settingsCrumb = document.getElementById('settings-crumb');
+let currentSettingsSection = 'general';
+const sectionRenderers = {
+  providers: () => renderProviderCards(!lastProviderCheck || Date.now() - lastProviderCheck > 60000),
+  ollama: () => renderOllamaSection(),
+  images: () => renderImageGenerators(),
+  voice: () => renderVoiceSection(),
+  browser: () => renderBrowserSection(),
+  vm: () => renderVmSection(),
+  memory: () => { memoryOpen = null; renderMemory(); void renderAppMemory(); return organizeMemory(); },
+};
+function showSettingsSection(name) {
+  if (name === 'models') name = 'chat';
+  if (!sectionButtons.some((button) => button.dataset.section === name)) name = 'general';
+  currentSettingsSection = name;
+  if (settingsSearch.value) { settingsSearch.value = ''; filterSettings(); }
+  for (const button of sectionButtons) {
+    if (button.dataset.section === name) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  settingsCrumb.textContent = sectionButtons.find((button) => button.dataset.section === name)?.textContent.trim() ?? '';
+  for (const section of settingsDialog.querySelectorAll('.settings-section')) section.hidden = section.dataset.section !== name;
+  settingsDialog.querySelector('.settings-content').scrollTop = 0;
+  void sectionRenderers[name]?.();
+}
+// Searching shows every section with a match, with only the matching rows (a heading that matches keeps its whole section).
+function filterSettings() {
+  const query = settingsSearch.value.trim().toLowerCase();
+  const sections = [...settingsDialog.querySelectorAll('.settings-section')];
+  let any = false;
+  for (const section of sections) {
+    const rows = [...section.querySelectorAll('.setting-row, .shortcut-list > div')];
+    if (!query) {
+      for (const row of rows) row.hidden = false;
+      section.hidden = section.dataset.section !== currentSettingsSection;
+      continue;
+    }
+    const whole = section.querySelector('h3')?.textContent.toLowerCase().includes(query);
+    let hits = 0;
+    for (const row of rows) {
+      const match = whole || row.textContent.toLowerCase().includes(query);
+      row.hidden = !match;
+      if (match) hits++;
+    }
+    section.hidden = !whole && hits === 0;
+    if (!section.hidden) { any = true; void sectionRenderers[section.dataset.section]?.(); }
+  }
+  for (const card of settingsDialog.querySelectorAll('.settings-card')) card.hidden = Boolean(query) && ![...card.children].some((row) => !row.hidden);
+  document.getElementById('settings-search-empty').hidden = !query || any;
+  settingsDialog.dataset.searching = query ? '1' : '';
+  settingsCrumb.textContent = query ? 'Search' : sectionButtons.find((button) => button.dataset.section === currentSettingsSection)?.textContent.trim() ?? '';
+}
+settingsSearch.addEventListener('input', filterSettings);
+settingsSearch.addEventListener('keydown', (event) => { if (event.key === 'Escape' && settingsSearch.value) { event.preventDefault(); event.stopPropagation(); settingsSearch.value = ''; filterSettings(); } });
+settingsDialog.addEventListener('keydown', (event) => {
+  if (event.key !== '/' || event.ctrlKey || event.altKey || event.metaKey || event.target.closest('input, textarea, select, [contenteditable]')) return;
+  event.preventDefault();
+  settingsSearch.focus();
+});
+for (const button of sectionButtons) button.addEventListener('click', () => showSettingsSection(button.dataset.section));
+function openSettings(section = 'general') {
+  if (!settingsDialog.open) settingsDialog.showModal();
+  showSettingsSection(section);
+}
+settingsDialog.querySelector('[data-close-dialog]').addEventListener('click', () => settingsDialog.close());
+document.getElementById('sidebar-settings').addEventListener('click', () => openSettings());
+addEventListener('keydown', (event) => {
+  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key === ',') {
+    event.preventDefault();
+    openSettings();
+  }
+});
+
+// Reasoning levels: Ollama reports them per model, hosted providers per model family.
+let reasoningLevels = [];
+let thinkingRequest = 0;
+
+function currentReasoningLabel() {
+  if (!reasoningLevels.length || thinkingLevel.disabled) return '';
+  if (thinkingLevel.value === 'off') return '';
+  return thinkingLabels[thinkingLevel.value] ?? '';
+}
+
+function renderReasoningPanel() {
+  const modelName = document.getElementById('reasoning-model');
+  modelName.textContent = selectedModel ? modelDisplay(selectedModel, selectedProvider).label : '';
+  reasoningList.replaceChildren(...reasoningLevels.map((level) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.role = 'radio';
+    button.dataset.level = level;
+    button.setAttribute('aria-checked', String(thinkingLevel.value === level));
+    const check = document.createElement('i');
+    check.className = 'ph ph-check';
+    check.setAttribute('aria-hidden', 'true');
+    button.append(thinkingLabels[level] ?? level, check);
+    button.addEventListener('click', () => saveThinkingChoice(level));
+    return button;
+  }));
+  reasoningNote.textContent = !selectedModel ? 'Choose a model first.'
+    : reasoningLevels.length ? (selectedProvider === 'local' ? 'Levels reported by Ollama.' : 'Higher levels think longer and cost more tokens.')
+      : 'This model has no reasoning controls.';
+  document.getElementById('thinking-note').textContent = reasoningNote.textContent;
+}
+
+function renderThinkingChoice(value) {
+  thinkingLevel.value = value;
+  for (const button of reasoningList.querySelectorAll('button')) button.setAttribute('aria-checked', String(button.dataset.level === value));
+  updatePickerLabel();
+}
+
+async function refreshThinking() {
+  const version = ++thinkingRequest;
+  const model = selectedModel;
+  const provider = selectedProvider;
+  reasoningLevels = [];
+  thinkingLevel.replaceChildren();
+  thinkingLevel.disabled = true;
+  renderReasoningPanel();
+  if (!model) return;
+  try {
+    let levels;
+    if (provider === 'local') {
+      const values = await aiService.thinking(model);
+      const supported = values.map((value) => value === true ? 'on' : value === false ? 'off' : value);
+      levels = Object.keys(thinkingLabels).filter((level) => supported.includes(level));
+      if (!levels.some((level) => level !== 'off')) levels = [];
+    } else levels = isCliAgent(provider) ? await agentsApi.reasoning(provider, model) : await providersApi.reasoning(provider, model);
+    if (version !== thinkingRequest) return;
+    reasoningLevels = levels;
+    if (levels.length) {
+      thinkingLevel.replaceChildren(...levels.map((level) => new Option(thinkingLabels[level] ?? level, level)));
+      const key = `${provider}:${model}`;
+      const prior = relaySettings.thinking?.[key] ?? relaySettings.thinking?.[model];
+      const fallback = /^qwen3\.5(?::|$)/i.test(model) ? 'off' : levels.includes('medium') ? 'medium' : levels.includes('high') ? 'high' : levels.includes('off') ? 'off' : levels[0];
+      thinkingLevel.value = levels.includes(prior) ? prior : levels.includes(fallback) ? fallback : levels[0];
+      thinkingLevel.disabled = false;
+    }
+  } catch {
+    if (version === thinkingRequest) reasoningNote.textContent = 'Could not read this model’s capabilities.';
+  }
+  if (version !== thinkingRequest) return;
+  renderReasoningPanel();
+  updatePickerLabel();
+}
+
+function saveThinkingChoice(value) {
+  renderThinkingChoice(value);
+  relaySettings.thinking ??= {};
+  relaySettings.thinking[`${selectedProvider}:${selectedModel}`] = value;
+  writeLocal('relay.settings.v1', relaySettings);
+}
+thinkingLevel.addEventListener('change', () => saveThinkingChoice(thinkingLevel.value));
+modelPicker.addEventListener('change', () => void refreshThinking());
+if (selectedModel) void refreshThinking();
+
+// Providers: a T3-style list (status + toggle) with a detail panel for the selected entry.
+const providerList = document.getElementById('provider-list');
+const providerDetail = document.getElementById('provider-detail');
+const providersChecked = document.getElementById('providers-checked');
+const providerBlurbs = {
+  openai: 'GPT and o-series models.', anthropic: 'Claude models with extended thinking.',
+  gemini: 'Gemini models through Google AI Studio.', xai: 'Grok models.', xai_api: 'Direct xAI Grok API key.',
+  deepseek: 'DeepSeek chat and reasoning models.',
+  qwen: 'Alibaba Cloud DashScope — Qwen3, Qwen-Max, Qwen-Coder, QwQ.',
+  moonshot: 'Kimi K2, K2.5, K2 Thinking & Moonshot models.',
+  zhipu: 'Z.AI / BigModel — GLM-5, GLM-4.5 & Z1 reasoning.',
+  tencent: 'Tencent Cloud — Hunyuan TurboS, T1 reasoning & Vision.',
+  minimax: 'MiniMax M1, M2 & M2.5 long-context models.',
+  bytedance: 'BytePlus / Volcano ModelArk — Seed & Doubao models.',
+  baidu: 'Baidu Qianfan — ERNIE 4.5 & ERNIE X1 reasoning.',
+  stepfun: 'StepFun — Step-2, Step-1o Vision & Step-R1.',
+  yi: '01.AI — Yi Lightning, Yi Large & Yi Vision.',
+  mistral: 'Mistral, Magistral and Codestral models.',
+  meta: 'Official Meta Llama API (Llama 4 Maverick & Scout).',
+  amazon: 'Amazon Nova Pro, Lite, Micro & Premier.',
+  microsoft: 'GitHub Models & Azure AI Foundry endpoints.',
+  cohere: 'Cohere Command A & Command R+ models.',
+  perplexity: 'Perplexity Sonar & Deep Research with live web search.',
+  nvidia: 'NVIDIA NIM — Nemotron & hosted open models.',
+  upstage: 'Upstage Solar Pro 2 & Solar Mini.',
+  ai21: 'AI21 Labs — Jamba 1.7 hybrid SSM-Transformer models.',
+  inception: 'Inception Labs — Mercury diffusion LLMs.',
+  inflection: 'Inflection AI — Pi & Inflection-3 models.',
+  liquid: 'Liquid AI — LFM foundation models.',
+  nous: 'Nous Research Portal — Hermes & DeepHermes.',
+  aionlabs: 'Aion Labs models.',
+  groq: 'Ultra-fast inference on Groq LPUs.',
+  cerebras: 'Wafer-scale ultra-fast inference.',
+  sambanova: 'Fast open models on SambaNova RDU.',
+  together: 'Together AI hosted open-weight models.',
+  fireworks: 'Fireworks AI fast serverless & dedicated models.',
+  deepinfra: 'DeepInfra low-cost open-weight inference.',
+  huggingface: 'Hugging Face Inference Providers router.',
+  hyperbolic: 'Hyperbolic open-weight inference.',
+  novita: 'Novita AI multi-model API.',
+  siliconflow: 'SiliconFlow (Global & China) open models.',
+  chutes: 'Chutes AI serverless open models.',
+  baseten: 'Baseten model APIs.',
+  openrouter: 'Hundreds of models from every vendor with one key.',
+  custom: 'Any OpenAI-compatible API, proxy, Azure, LM Studio, or vLLM.',
+};
+let providerSelection = 'codex';
+let showAddList = false;
+let providerAddFilter = '';
+let apiStatuses = [];
+let lastProviderCheck = 0;
+let providerBusy = false;
+const disabledApiProviders = () => readLocal('relay.disabledProviders.v1', []);
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function toggleSwitch(checked, label, onChange) {
+  const input = element('input', 'switch');
+  input.type = 'checkbox';
+  input.checked = checked;
+  input.setAttribute('aria-label', label);
+  input.addEventListener('click', (event) => event.stopPropagation());
+  input.addEventListener('change', () => onChange(input.checked));
+  return input;
+}
+
+// Providers the user took off the list (CLI agents and Ollama have no key to delete, so they are only hidden).
+const hiddenProviders = () => readLocal('relay.hiddenProviders.v1', []);
+const setProviderHidden = (id, hidden) => {
+  const next = hiddenProviders().filter((item) => item !== id);
+  if (hidden) next.push(id);
+  writeLocal('relay.hiddenProviders.v1', next);
+};
+function removeButton(name, onRemove) {
+  const button = element('button', 'provider-remove');
+  button.type = 'button';
+  button.title = 'Remove ' + name + ' from the list';
+  button.setAttribute('aria-label', button.title);
+  button.innerHTML = '<i class="ph ph-trash" aria-hidden="true"></i>';
+  button.addEventListener('click', (event) => { event.stopPropagation(); void onRemove(); });
+  return button;
+}
+
+function providerRow({ id, name, version, detail, state, toggle, onRemove }) {
+  const row = element('div', 'provider-row');
+  row.role = 'listitem';
+  row.tabIndex = 0;
+  row.dataset.provider = id;
+  if (providerSelection === id) row.setAttribute('aria-current', 'true');
+  const mark = element('span', 'provider-row-mark');
+  mark.append(providerMark(id, 18));
+  const text = element('div', 'provider-row-text');
+  const title = element('div', 'provider-row-title');
+  title.append(element('strong', '', name));
+  if (version) title.append(element('code', 'provider-version', 'v' + version));
+  const line = element('small', 'provider-row-status');
+  if (state === 'error' || state === 'ok') {
+    const dot = element('span', 'status-dot');
+    dot.dataset.state = state;
+    line.append(dot);
+  }
+  line.append(detail);
+  text.append(title, line);
+  row.append(mark, text);
+  if (onRemove) row.append(removeButton(name, onRemove));
+  if (toggle) row.append(toggle);
+  // Missing or not signed in: the button that fixes it is right here.
+  if (state === 'error') void window.relaySetupView?.settingsControl(id).then((control) => { if (control && row.isConnected) row.insertBefore(control, toggle ?? null); });
+  const select = () => {
+    providerSelection = id;
+    showAddList = false;
+    void renderProviderCards(false);
+  };
+  row.addEventListener('click', select);
+  row.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); } });
+  return row;
+}
+
+async function renderProviderCards(refresh = true) {
+  if (refresh || !lastProviderCheck) {
+    providersChecked.textContent = 'Checking…';
+    await refreshProviders(refresh && lastProviderCheck > 0);
+    apiStatuses = await providersApi.status().catch(() => []);
+    lastProviderCheck = Date.now();
+  }
+  const minutes = Math.floor((Date.now() - lastProviderCheck) / 60000);
+  providersChecked.textContent = 'Checked ' + (minutes < 1 ? 'just now' : minutes + 'm ago');
+  const disabled = disabledApiProviders();
+  const rows = [];
+  const hidden = hiddenProviders();
+  const hide = (id) => async () => { setProviderHidden(id, true); if (providerSelection === id) providerSelection = 'codex'; await renderProviderCards(false); };
+  for (const agent of agentStatuses.filter((item) => !hidden.includes(item.id))) {
+    rows.push(providerRow({
+      onRemove: hide(agent.id),
+      id: agent.id, name: agent.displayName || agent.name, version: agent.version,
+      detail: agent.available ? agent.detail : 'Unavailable · ' + agent.detail,
+      state: agent.available && agent.authenticated ? 'ok' : 'error',
+      toggle: toggleSwitch(agent.enabled, `Enable ${agent.name}`, async (enabled) => {
+        await agentsApi.configure(agent.id, { enabled });
+        await renderProviderCards(true);
+      }),
+    }));
+  }
+  const local = catalogs.get('local');
+  if (!hidden.includes('local')) rows.push(providerRow({
+    onRemove: hide('local'),
+    id: 'local', name: 'Ollama', state: 'ok',
+    detail: localModelsHidden() ? 'Local models are hidden from the model list' : local ? `Local · ${local.length} model${local.length === 1 ? '' : 's'} installed` : 'Local models on this computer',
+    toggle: toggleSwitch(!localModelsHidden(), 'Show local models', async (shown) => {
+      writeLocal('relay.localModelsHidden.v1', !shown);
+      // A local model that was selected cannot stay selected once local models are hidden.
+      if (!shown && selectedProvider === 'local') chooseModel('', 'local');
+      if (modelMenu.matches(':popover-open')) renderRail();
+      await renderProviderCards(false);
+    }),
+  }));
+  for (const entry of apiStatuses.filter((item) => item.configured)) {
+    rows.push(providerRow({
+      // Removing an API provider deletes its saved key.
+      onRemove: async () => {
+        if (!window.confirm('Remove ' + entry.name + ' and delete its saved API key?')) return;
+        await providersApi.configure(entry.id, '', {}).catch(() => {});
+        catalogs.delete(entry.id);
+        if (selectedProvider === entry.id) chooseModel('', 'local');
+        if (providerSelection === entry.id) providerSelection = 'codex';
+        await renderProviderCards(true);
+      },
+      id: entry.id, name: entry.name, detail: 'API key · ' + (providerBlurbs[entry.id] ?? ''), state: 'ok',
+      toggle: toggleSwitch(!disabled.includes(entry.id), `Enable ${entry.name}`, async (enabled) => {
+        const next = disabledApiProviders().filter((item) => item !== entry.id);
+        if (!enabled) next.push(entry.id);
+        writeLocal('relay.disabledProviders.v1', next);
+        await renderProviderCards(true);
+      }),
+    }));
+  }
+  const add = element('button', 'provider-add');
+  add.type = 'button';
+  add.setAttribute('aria-expanded', String(showAddList));
+  add.innerHTML = '<i class="ph ph-plus" aria-hidden="true"></i><span>Add provider</span>';
+  add.addEventListener('click', () => { showAddList = !showAddList; void renderProviderCards(false); });
+  rows.push(add);
+  if (showAddList) {
+    const wrap = element('div', 'provider-add-wrap');
+    const searchInput = element('input', 'resource-input provider-add-search');
+    searchInput.type = 'search';
+    searchInput.placeholder = 'Search providers (Qwen, Kimi, Tencent, GLM, Meta, Custom…)';
+    searchInput.value = providerAddFilter;
+    searchInput.setAttribute('aria-label', 'Filter API providers');
+    const choices = element('div', 'provider-add-list');
+    const available = apiStatuses.filter((item) => !item.configured);
+    const renderChoices = () => {
+      const q = providerAddFilter.trim().toLowerCase();
+      const filtered = q
+        ? available.filter((entry) => `${entry.id} ${entry.name} ${providerBlurbs[entry.id] ?? ''}`.toLowerCase().includes(q))
+        : available;
+      const restorable = [...agentStatuses.map((item) => ({ id: item.id, name: item.displayName || item.name })), { id: 'local', name: 'Ollama' }]
+        .filter((item) => hidden.includes(item.id) && (!q || item.name.toLowerCase().includes(q)));
+      choices.replaceChildren(...restorable.map((entry) => {
+        const choice = element('button', 'provider-choice');
+        choice.type = 'button';
+        choice.append(providerMark(entry.id, 16), element('span', '', entry.name), element('small', '', 'Removed from the list · click to bring it back'));
+        choice.addEventListener('click', () => { setProviderHidden(entry.id, false); showAddList = false; void renderProviderCards(false); });
+        return choice;
+      }), ...filtered.map((entry) => {
+        const choice = element('button', 'provider-choice');
+        choice.type = 'button';
+        choice.append(providerMark(entry.id, 16), element('span', '', entry.name), element('small', '', providerBlurbs[entry.id] ?? ''));
+        choice.addEventListener('click', () => {
+          providerSelection = entry.id;
+          showAddList = false;
+          providerAddFilter = '';
+          void renderProviderCards(false).then(() => providerDetail.querySelector('input[type=password], input[type=url]')?.focus());
+        });
+        return choice;
+      }));
+      if (!filtered.length && !restorable.length) choices.append(element('p', 'modal-note', available.length ? 'No matching providers.' : 'Every API provider is already connected.'));
+    };
+    searchInput.addEventListener('input', () => { providerAddFilter = searchInput.value; renderChoices(); });
+    renderChoices();
+    wrap.append(searchInput, choices);
+    rows.push(wrap);
+  }
+  providerList.replaceChildren(...rows);
+  renderProviderDetail();
+}
+
+function detailRow(label, help, control) {
+  const row = element('div', 'setting-row');
+  const text = element('span');
+  text.append(label);
+  if (help) text.append(element('small', '', help));
+  row.append(text);
+  if (control) row.append(control);
+  return row;
+}
+
+function renderProviderDetail() {
+  const id = providerSelection;
+  const agent = agentStatuses.find((item) => item.id === id);
+  const api = apiStatuses.find((item) => item.id === id);
+  const head = element('header', 'provider-detail-head');
+  const mark = element('span', 'provider-row-mark');
+  mark.append(providerMark(id, 20));
+  head.append(mark, element('h4', '', agent ? agent.displayName || agent.name : api?.name ?? 'Ollama'));
+  const card = element('div', 'settings-card');
+  providerDetail.replaceChildren(head, card);
+
+  if (agent) {
+    if (agent.version) head.append(element('code', 'provider-version', 'v' + agent.version));
+    const refresh = element('button', 'icon-button');
+    refresh.type = 'button';
+    refresh.title = 'Check again';
+    refresh.setAttribute('aria-label', 'Check again');
+    refresh.innerHTML = '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i>';
+    refresh.addEventListener('click', () => void renderProviderCards(true));
+    head.append(refresh);
+    const status = element('span', 'detail-status', agent.detail);
+    status.dataset.state = agent.available && agent.authenticated ? 'ok' : 'error';
+    const statusRow = detailRow('Status', '', status);
+    card.append(statusRow);
+    void window.relaySetupView?.settingsControl(id).then((control) => { if (control) statusRow.append(control); });
+    const nameInput = element('input', 'resource-input');
+    nameInput.value = agent.displayName ?? '';
+    nameInput.placeholder = agent.name;
+    nameInput.maxLength = 60;
+    nameInput.setAttribute('aria-label', 'Display name');
+    nameInput.addEventListener('change', async () => {
+      await agentsApi.configure(id, { displayName: nameInput.value });
+      await renderProviderCards(true);
+    });
+    card.append(detailRow('Display name', 'Shown in the model picker.', nameInput));
+    if (agent.models?.length) card.append(detailRow('Models', agent.models.filter((model) => !model.locked).map((model) => model.displayName).join(', ')));
+    providerDetail.append(element('h5', 'detail-subheading', 'Runtime'));
+    const runtime = element('form', 'settings-card');
+    const binary = element('input', 'resource-input');
+    binary.value = agent.binary ?? '';
+    binary.placeholder = agent.binaryPath || 'Not found';
+    binary.spellcheck = false;
+    binary.setAttribute('aria-label', 'Binary path');
+    const home = element('input', 'resource-input');
+    home.value = agent.home ?? '';
+    home.placeholder = agent.homeDefault;
+    home.spellcheck = false;
+    home.setAttribute('aria-label', 'Home path');
+    const save = element('button', 'action-button primary', 'Save runtime');
+    save.type = 'submit';
+    const note = element('p', 'modal-note');
+    runtime.append(
+      detailRow('Binary path', `Path to the ${agent.name} executable. Leave empty to detect it automatically.`, binary),
+      detailRow(({ codex: 'CODEX_HOME path', antigravity: 'Data folder (.gemini)', xai: 'GROK_HOME path' })[id] ?? 'CLAUDE_CONFIG_DIR path', 'Custom home and config directory.', home),
+      detailRow('', '', save),
+    );
+    runtime.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      save.disabled = true;
+      try {
+        await agentsApi.configure(id, { binary: binary.value, home: home.value });
+        await renderProviderCards(true);
+      } catch (error) {
+        note.textContent = aiError(error);
+        save.disabled = false;
+      }
+    });
+    providerDetail.append(runtime, note);
+    const help = element('p', 'section-intro', id === 'antigravity'
+      ? 'Relay runs the Antigravity CLI with your Google sign-in, without opening the app. Relay asks for approval by the rules of the current mode. Google’s terms restrict use with other software, so check that your account allows it.'
+      : id === 'codex'
+      ? 'Relay runs the Codex CLI with your ChatGPT sign-in. In Chat, Plan, Ask and Review it uses a read-only sandbox; Auto lets it edit the workspace.'
+      : id === 'xai'
+      ? 'Relay uses your Grok CLI sign-in. Chat supports text. In Code mode Grok can inspect workspace files and propose changes.'
+      : 'Relay runs Claude Code with your Claude sign-in. In Chat, Ask and Review it cannot edit or run commands; Plan uses plan mode; Auto accepts file edits.');
+    providerDetail.append(help);
+    return;
+  }
+
+  if (id === 'local') {
+    const open = element('button', 'action-button', 'Open Ollama settings');
+    open.type = 'button';
+    open.addEventListener('click', () => showSettingsSection('ollama'));
+    const localRow = detailRow('Local models', 'Server address, installed models and downloads.', open);
+    card.append(localRow);
+    void window.relaySetupView?.settingsControl('local').then((control) => { if (control) localRow.append(control); });
+    return;
+  }
+
+  if (!api) return;
+  const status = element('span', 'detail-status', api.configured ? 'Connected with an API key' : 'Not connected');
+  status.dataset.state = api.configured ? 'ok' : 'error';
+  card.append(detailRow('Status', providerBlurbs[api.id] ?? '', status));
+  const form = element('form', 'provider-key');
+  const input = element('input', 'resource-input');
+  input.type = 'password';
+  input.placeholder = api.configured ? '•••••••• saved — paste a new key to replace' : (api.id === 'custom' ? 'API key (optional for localhost)' : 'Paste API key');
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.maxLength = 500;
+  input.setAttribute('aria-label', `${api.name} API key`);
+  const save = element('button', 'action-button primary', api.configured ? 'Replace' : 'Connect');
+  save.type = 'submit';
+  const remove = element('button', 'action-button', 'Remove');
+  remove.type = 'button';
+  remove.hidden = !api.configured;
+  form.append(input, save, remove);
+  card.append(detailRow('API key', 'Encrypted with the system keychain. Requests send your conversation to the provider and may cost money.', form));
+  const baseInput = element('input', 'resource-input');
+  baseInput.type = 'url';
+  baseInput.value = api.baseUrl ?? '';
+  baseInput.placeholder = api.base || 'https://api.example.com/v1/';
+  baseInput.spellcheck = false;
+  baseInput.maxLength = 300;
+  baseInput.setAttribute('aria-label', `${api.name} base URL`);
+  card.append(detailRow(api.id === 'custom' ? 'Base URL' : 'Base URL (optional)', api.baseHint || 'Leave empty for the default endpoint, or set a regional/custom OpenAI-compatible URL.', baseInput));
+  const modelsInput = element('input', 'resource-input');
+  modelsInput.type = 'text';
+  modelsInput.value = (api.customModels ?? []).join(', ');
+  modelsInput.placeholder = 'Optional extra model IDs, comma-separated';
+  modelsInput.spellcheck = false;
+  modelsInput.maxLength = 1000;
+  modelsInput.setAttribute('aria-label', `${api.name} extra model IDs`);
+  card.append(detailRow('Extra model IDs', 'Optional model IDs to include if the provider does not list them via /models.', modelsInput));
+  const getKey = element('button', 'link-button');
+  getKey.type = 'button';
+  getKey.innerHTML = 'Get a key <i class="ph ph-arrow-square-out" aria-hidden="true"></i>';
+  getKey.addEventListener('click', () => void providersApi.openConsole(api.id));
+  const note = element('p', 'modal-note');
+  note.role = 'status';
+  providerDetail.append(getKey, note);
+
+  async function configure(key, { removeAll = false } = {}) {
+    if (providerBusy) return;
+    providerBusy = true;
+    save.disabled = remove.disabled = true;
+    note.textContent = removeAll ? 'Removing key…' : 'Checking endpoint and loading models…';
+    try {
+      const options = removeAll ? {} : { baseUrl: baseInput.value.trim(), customModels: modelsInput.value.trim() };
+      const models = await providersApi.configure(api.id, removeAll ? '' : key, options);
+      catalogs.delete(api.id);
+      if (!removeAll) catalogs.set(api.id, models);
+      if (removeAll && selectedProvider === api.id) chooseModel('', 'local');
+      await renderProviderCards(true);
+      providerDetail.querySelector('.modal-note:last-child').textContent = removeAll ? 'Key removed.' : `Connected. ${models.length} model${models.length === 1 ? '' : 's'} in the model picker.`;
+    } catch (error) {
+      note.textContent = aiError(error);
+    } finally {
+      providerBusy = false;
+      save.disabled = remove.disabled = false;
+    }
+  }
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const key = input.value.trim();
+    if (key || api.id === 'custom') void configure(key);
+    else note.textContent = 'Paste an API key to connect or replace.';
+  });
+  remove.addEventListener('click', () => void configure('', { removeAll: true }));
+}
+document.getElementById('providers-refresh').addEventListener('click', () => void renderProviderCards(true));
+document.getElementById('add-provider-toggle').addEventListener('click', () => { showAddList = true; void renderProviderCards(false); });
+settingsDialog.addEventListener('close', () => {
+  for (const input of providerDetail.querySelectorAll('input[type=password]')) input.value = '';
+});
+
+// Ollama section
+const ollamaModelsList = document.getElementById('ollama-models');
+const ollamaStatus = document.getElementById('ollama-status');
+const ollamaHost = document.getElementById('ollama-host');
+const sizeFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
+const formatSize = (bytes) => !bytes ? '' : bytes >= 1e9 ? sizeFormat.format(bytes / 1e9) + ' GB' : sizeFormat.format(bytes / 1e6) + ' MB';
+
+async function renderOllamaSection() {
+  try {
+    const { host } = await aiService.config();
+    if (document.activeElement !== ollamaHost) ollamaHost.value = host.replace(/^http:\/\//, '');
+  } catch { /* Keep the field as typed. */ }
+  ollamaStatus.textContent = 'Checking…';
+  ollamaStatus.dataset.state = '';
+  let details;
+  try {
+    details = await aiService.details();
+  } catch (error) {
+    ollamaStatus.textContent = aiError(error);
+    ollamaStatus.dataset.state = 'error';
+    ollamaModelsList.replaceChildren(element('li', 'ollama-empty', 'Ollama is not reachable. Install it from ollama.com or start the Ollama app.'));
+    return;
+  }
+  ollamaStatus.textContent = `Connected · Ollama ${details.version}`;
+  ollamaStatus.dataset.state = 'ok';
+  catalogs.set('local', details.models.map((model) => model.name).sort());
+  const running = new Map(details.running.map((model) => [model.name, model]));
+  if (!details.models.length) {
+    ollamaModelsList.replaceChildren(element('li', 'ollama-empty', 'No models installed yet. Download one below.'));
+    return;
+  }
+  ollamaModelsList.replaceChildren(...details.models.toSorted((a, b) => a.name.localeCompare(b.name)).map((model) => {
+    const item = element('li', 'ollama-model');
+    item.append(modelMark(model.name, 'local', 18));
+    const text = element('div', 'ollama-model-text');
+    const title = element('div', 'ollama-model-title');
+    title.append(element('strong', '', prettyLocal(model.name)), element('code', 'provider-version', model.name));
+    const loaded = running.get(model.name);
+    if (loaded) title.append(element('span', 'status-pill on-pill', 'Loaded' + (loaded.vram ? ' · ' + formatSize(loaded.vram) + ' VRAM' : '')));
+    text.append(title, element('small', '', [model.parameters, model.quantization, formatSize(model.size), model.family].filter(Boolean).join(' · ')));
+    item.append(text);
+    const actions = element('div', 'ollama-model-actions');
+    const use = element('button', 'action-button', selectedProvider === 'local' && selectedModel === model.name ? 'In use' : 'Use');
+    use.type = 'button';
+    use.disabled = selectedProvider === 'local' && selectedModel === model.name;
+    use.addEventListener('click', () => { chooseModel(model.name, 'local'); void renderOllamaSection(); });
+    actions.append(use);
+    if (loaded) {
+      const unload = element('button', 'action-button', 'Unload');
+      unload.type = 'button';
+      unload.title = 'Free its memory now';
+      unload.addEventListener('click', async () => { unload.disabled = true; await aiService.unload(model.name).catch(() => {}); void renderOllamaSection(); });
+      actions.append(unload);
+    }
+    const remove = element('button', 'icon-button danger-icon');
+    remove.type = 'button';
+    remove.title = 'Delete model';
+    remove.setAttribute('aria-label', 'Delete ' + model.name);
+    remove.innerHTML = '<i class="ph ph-trash" aria-hidden="true"></i>';
+    remove.addEventListener('click', async () => {
+      if (remove.dataset.confirm !== '1') {
+        remove.dataset.confirm = '1';
+        remove.title = 'Click again to delete ' + model.name;
+        remove.classList.add('confirming');
+        setTimeout(() => { delete remove.dataset.confirm; remove.classList.remove('confirming'); }, 3000);
+        return;
+      }
+      remove.disabled = true;
+      try {
+        await aiService.remove(model.name);
+        if (selectedProvider === 'local' && selectedModel === model.name) chooseModel('', 'local');
+      } catch (error) { ollamaStatus.textContent = aiError(error); }
+      void renderOllamaSection();
+    });
+    actions.append(remove);
+    item.append(actions);
+    return item;
+  }));
+}
+
+document.getElementById('ollama-host-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  try {
+    await aiService.setHost(ollamaHost.value);
+    catalogs.delete('local');
+    await renderOllamaSection();
+  } catch (error) {
+    ollamaStatus.textContent = aiError(error);
+    ollamaStatus.dataset.state = 'error';
+  }
+});
+document.getElementById('ollama-host-reset').addEventListener('click', async () => {
+  await aiService.setHost('');
+  catalogs.delete('local');
+  await renderOllamaSection();
+});
+document.getElementById('ollama-refresh').addEventListener('click', () => void renderOllamaSection());
+for (const button of settingsDialog.querySelectorAll('[data-open-section]')) {
+  button.addEventListener('click', () => showSettingsSection(button.dataset.openSection));
+}
+
+// Memory, as in Claude: "You" (Preferences, Profile) and Topics, each a row with what it is about and when it changed;
+// a row opens its facts. The model chosen in the chat sorts new facts into topics and carries out "Tell Relay what to change".
+const memoryTopicsKey = 'relay.memoryTopics.v1';
+const memoryAbout = readLocal(memoryTopicsKey, { topics: {}, you: {} });
+let memoryTab = 'chat';
+let memoryOpen = null; // { kind: 'group' | 'topic' | 'project' | 'new', name }
+let memoryBusy = false;
+const memoryStatus = () => document.getElementById('memory-status');
+// The memory of each model app, read from its folder: shown here, written by that app.
+async function renderAppMemory() {
+  const box = document.getElementById('app-memory');
+  const apps = await window.relayConnectors?.memory().catch(() => []) ?? [];
+  box.replaceChildren(...apps.map((app) => {
+    const section = document.createElement('details');
+    section.className = 'claude-memory';
+    const head = document.createElement('summary');
+    head.append(element('strong', '', app.name), element('small', '', String(app.notes.length)), element('span', '', app.note || 'Used only by its own models'));
+    const list = element('div', 'claude-notes');
+    list.append(...app.notes.map((note) => {
+      const item = document.createElement('details');
+      item.className = 'claude-note';
+      const title = document.createElement('summary');
+      title.append(element('strong', '', note.name), element('span', '', note.description));
+      item.append(title, element('pre', '', note.text), element('small', '', note.file));
+      return item;
+    }));
+    if (!app.notes.length) list.append(element('p', 'conn-empty', 'No saved memory yet.'));
+    section.append(head, list);
+    return section;
+  }));
+}
+function memoryStamp() {
+  let changed = false;
+  for (const note of savedNotes) {
+    if (!note.id) { note.id = crypto.randomUUID(); changed = true; }
+    if (!note.at) { note.at = Date.now(); changed = true; }
+  }
+  if (changed) writeLocal('relay.memory.v1', savedNotes);
+}
+const inMemoryTab = (note) => (memoryTab === 'code' ? ['global', 'code', 'project'] : ['global', 'chat']).includes(note.scope ?? 'global');
+const updatedText = (stamp) => 'Updated ' + new Date(stamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(new Date(stamp).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+function memoryGroups() {
+  const notes = savedNotes.filter(inMemoryTab);
+  const rows = { you: [], topics: [], projects: [], loose: [] };
+  const add = (list, kind, name, about, members) => { if (members.length) list.push({ kind, name, about, members, at: Math.max(...members.map((note) => note.at ?? 0)) }); };
+  add(rows.you, 'group', 'Preferences', memoryAbout.you?.preferences || 'How you want Relay to respond', notes.filter((note) => note.group === 'preferences'));
+  add(rows.you, 'group', 'Profile', memoryAbout.you?.profile || 'Who you are', notes.filter((note) => note.group === 'profile'));
+  const topicNames = [...new Set(notes.filter((note) => note.group === 'topic' && note.topic).map((note) => note.topic))];
+  for (const name of topicNames) add(rows.topics, 'topic', name, memoryAbout.topics?.[name] || '', notes.filter((note) => note.group === 'topic' && note.topic === name));
+  rows.topics.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  if (memoryTab === 'code') {
+    const projects = [...new Set(notes.filter((note) => note.scope === 'project').map((note) => note.label || note.project))];
+    for (const name of projects) add(rows.projects, 'project', name, 'Facts for this project only', notes.filter((note) => note.scope === 'project' && (note.label || note.project) === name));
+  }
+  add(rows.loose, 'new', 'Not sorted yet', 'New facts; Organize sorts them into topics', notes.filter((note) => !note.group || (note.group === 'topic' && !note.topic)));
+  return rows;
+}
+function renderMemoryTable() {
+  const table = document.getElementById('memory-table');
+  const rows = memoryGroups();
+  const block = (title, list) => {
+    if (!list.length) return [];
+    return [element('h4', 'memory-table-title', title), ...list.map((row) => {
+      const button = element('button', 'memory-row');
+      button.type = 'button';
+      button.append(element('strong', '', row.name), element('span', 'memory-about', row.about || row.members.map((note) => note.text).join(' · ')), element('time', '', updatedText(row.at)));
+      button.addEventListener('click', () => openMemory(row));
+      return button;
+    })];
+  };
+  const parts = [...block('You', rows.you), ...block('Topics', rows.topics), ...block('Projects', rows.projects), ...block('New', rows.loose)];
+  if (!parts.length) {
+    const empty = element('div', 'mcp-empty');
+    empty.append(element('strong', '', 'Nothing saved yet'), element('small', '', 'Relay remembers lasting facts as you chat, or tell it below, e.g. “remember that I prefer short answers”.'));
+    table.replaceChildren(empty);
+  } else table.replaceChildren(...parts);
+  for (const tab of document.querySelectorAll('[data-memory-tab]')) tab.setAttribute('aria-selected', String(tab.dataset.memoryTab === memoryTab));
+}
+function openMemory(row) {
+  memoryOpen = { kind: row.kind, name: row.name };
+  renderMemory();
+  document.querySelector('.settings-content').scrollTop = 0;
+}
+function memoryRowNotes() {
+  if (!memoryOpen) return [];
+  return savedNotes.filter(inMemoryTab).filter((note) => memoryOpen.kind === 'group' ? note.group === memoryOpen.name.toLowerCase()
+    : memoryOpen.kind === 'topic' ? note.group === 'topic' && note.topic === memoryOpen.name
+    : memoryOpen.kind === 'project' ? note.scope === 'project' && (note.label || note.project) === memoryOpen.name
+    : !note.group || (note.group === 'topic' && !note.topic));
+}
+async function organizeMemory(all = false) {
+  if (memoryBusy) return;
+  if (typeof selectedModel !== 'string' || !selectedModel) {
+    if (all) memoryStatus().textContent = 'Choose a model in the chat first.';
+    return;
+  }
+  memoryStamp();
+  const loose = savedNotes.filter((note) => all || !note.group || (note.group === 'topic' && !note.topic));
+  if (!loose.length) {
+    if (all) memoryStatus().textContent = savedNotes.length ? 'Everything is already organized.' : 'There is nothing saved yet.';
+    return;
+  }
+  const organizeBtn = document.getElementById('memory-organize');
+  memoryBusy = true;
+  if (organizeBtn) organizeBtn.disabled = true;
+  memoryStatus().textContent = 'Sorting ' + loose.length + ' fact' + (loose.length === 1 ? '' : 's') + ' into topics…';
+  try {
+    const topics = [...new Set(savedNotes.map((note) => note.topic).filter(Boolean))];
+    const answer = await aiService.memory({ task: 'organize', provider: selectedProvider, model: selectedModel, notes: loose.map(({ id, text }) => ({ id, text })), topics });
+    for (const item of answer?.notes ?? []) {
+      const note = savedNotes.find((entry) => entry.id === item?.id);
+      if (!note || !['preferences', 'profile', 'topic'].includes(item.group)) continue;
+      note.group = item.group;
+      note.topic = item.group === 'topic' && typeof item.topic === 'string' ? item.topic.trim().slice(0, 60) : undefined;
+    }
+    if (answer?.topics && typeof answer.topics === 'object') for (const [name, about] of Object.entries(answer.topics)) if (typeof about === 'string') memoryAbout.topics[name.slice(0, 60)] = about.slice(0, 160);
+    if (answer?.you && typeof answer.you === 'object') for (const key of ['preferences', 'profile']) if (typeof answer.you[key] === 'string') memoryAbout.you[key] = answer.you[key].slice(0, 160);
+    writeLocal(memoryTopicsKey, memoryAbout);
+    writeLocal('relay.memory.v1', savedNotes);
+    memoryStatus().textContent = '';
+  } catch (error) { memoryStatus().textContent = 'Could not sort the memory: ' + aiError(error); }
+  memoryBusy = false;
+  if (organizeBtn) organizeBtn.disabled = false;
+  renderMemory();
+}
+document.getElementById('memory-organize').addEventListener('click', () => void organizeMemory(true));
+for (const tab of document.querySelectorAll('[data-memory-tab]')) tab.addEventListener('click', () => { memoryTab = tab.dataset.memoryTab; memoryOpen = null; renderMemory(); });
+document.getElementById('memory-back').addEventListener('click', () => { memoryOpen = null; renderMemory(); });
+document.getElementById('memory-ask').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const input = document.getElementById('memory-ask-input');
+  const send = document.getElementById('memory-ask-send');
+  const instruction = input.value.trim();
+  if (!instruction || memoryBusy) return;
+  if (typeof selectedModel !== 'string' || !selectedModel) { memoryStatus().textContent = 'Choose a model in the chat first.'; return; }
+  memoryStamp();
+  memoryBusy = true;
+  input.disabled = true;
+  if (send) send.disabled = true;
+  memoryStatus().textContent = 'Working on it…';
+  try {
+    const topics = [...new Set(savedNotes.map((note) => note.topic).filter(Boolean))];
+    const answer = await aiService.memory({ task: 'edit', provider: selectedProvider, model: selectedModel, instruction, topics,
+      ...(memoryOpen ? { context: { kind: memoryOpen.kind, name: memoryOpen.name } } : {}),
+      notes: savedNotes.map(({ id, text, group, topic }) => ({ id, text, group, topic })) });
+    let count = 0;
+    for (const change of answer?.changes ?? []) {
+      const note = savedNotes.find((entry) => entry.id === change?.id);
+      if (change?.op === 'delete' && note) { savedNotes.splice(savedNotes.indexOf(note), 1); count++; }
+      else if (change?.op === 'update' && note && typeof change.text === 'string' && change.text.trim()) {
+        note.text = change.text.trim().slice(0, 600);
+        if (['preferences', 'profile', 'topic'].includes(change.group)) {
+          note.group = change.group;
+          note.topic = change.group === 'topic' && typeof change.topic === 'string' ? change.topic.trim().slice(0, 60) : undefined;
+        }
+        note.at = Date.now();
+        count++;
+      } else if (change?.op === 'add' && typeof change.text === 'string' && change.text.trim() && savedNotes.length < 500) {
+        savedNotes.unshift({ id: crypto.randomUUID(), at: Date.now(), scope: memoryTab === 'code' ? 'code' : 'global', text: change.text.trim().slice(0, 600),
+          ...(['preferences', 'profile', 'topic'].includes(change.group) && { group: change.group }), ...(change.group === 'topic' && typeof change.topic === 'string' && { topic: change.topic.trim().slice(0, 60) }) });
+        count++;
+      }
+    }
+    if (answer?.topics && typeof answer.topics === 'object') for (const [name, about] of Object.entries(answer.topics)) if (typeof about === 'string' && about.trim()) memoryAbout.topics[name.slice(0, 60)] = about.trim().slice(0, 160);
+    if (answer?.you && typeof answer.you === 'object') for (const key of ['preferences', 'profile']) if (typeof answer.you[key] === 'string' && answer.you[key].trim()) memoryAbout.you[key] = answer.you[key].trim().slice(0, 160);
+    writeLocal(memoryTopicsKey, memoryAbout);
+    writeLocal('relay.memory.v1', savedNotes);
+    input.value = '';
+    memoryStatus().textContent = typeof answer?.say === 'string' && answer.say ? answer.say.slice(0, 300) : count ? `Changed ${count} fact${count === 1 ? '' : 's'}.` : 'Nothing to change.';
+  } catch (error) { memoryStatus().textContent = aiError(error); }
+  memoryBusy = false;
+  input.disabled = false;
+  if (send) send.disabled = false;
+  renderMemory();
+  input.focus();
+});
+function renderMemory() {
+  memoryStamp();
+  const list = document.getElementById('memory-list');
+  document.dispatchEvent(new Event('memory-changed'));
+  const home = document.getElementById('memory-home');
+  const detail = document.getElementById('memory-detail');
+  if (memoryOpen && !memoryRowNotes().length) memoryOpen = null;
+  home.hidden = Boolean(memoryOpen);
+  detail.hidden = !memoryOpen;
+  if (!memoryOpen) { renderMemoryTable(); return; }
+  document.getElementById('memory-detail-title').textContent = memoryOpen.name;
+  document.getElementById('memory-detail-about').textContent = memoryOpen.kind === 'topic' ? memoryAbout.topics?.[memoryOpen.name] ?? '' : memoryOpen.kind === 'group' ? memoryAbout.you?.[memoryOpen.name.toLowerCase()] ?? '' : '';
+  list.replaceChildren(...memoryRowNotes().map((entry) => {
+    const item = document.createElement('li');
+    const text = document.createElement('span');
+    text.textContent = entry.text;
+    text.title = (entry.label ?? ({ chat: 'Chat', code: 'Code', global: 'Everywhere', project: 'Project' }[entry.scope] ?? 'Everywhere')) + (entry.at ? ' · ' + updatedText(entry.at) : '');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'action-button';
+    remove.textContent = 'Forget';
+    remove.addEventListener('click', () => {
+      savedNotes.splice(savedNotes.indexOf(entry), 1);
+      writeLocal('relay.memory.v1', savedNotes);
+      renderMemory();
+    });
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'action-button';
+    edit.textContent = 'Edit';
+    edit.onclick = () => {
+      const field = document.createElement('textarea');
+      field.value = entry.text;
+      field.maxLength = 600;
+      field.setAttribute('aria-label', 'Edit memory');
+      text.replaceWith(field);
+      edit.textContent = 'Save';
+      edit.onclick = () => {
+        if (!field.value.trim()) return;
+        entry.text = field.value.trim();
+        entry.at = Date.now();
+        writeLocal('relay.memory.v1', savedNotes);
+        renderMemory();
+      };
+      field.focus();
+    };
+    item.append(text, edit, remove);
+    return item;
+  }));
+}
+
+function remember(text, scope) {
+  const project = scope === 'project' ? currentProject() : undefined;
+  if (scope === 'project' && !project) return 'Choose a workspace in Code first.';
+  text = text.trim();
+  if (!text || text.length > 600) return 'Enter a note between 1 and 600 characters.';
+  if (savedNotes.some(note => note.scope === scope && note.project === project && note.text === text)) return '';
+  if (savedNotes.length >= 500) return 'Forget an existing note before adding more.';
+  const label = project ? document.getElementById('workspace-root').dataset.project : undefined;
+  // A fact added inside an open group or topic belongs to it; one saved by the AI is sorted the next time Memory opens.
+  const place = memoryOpen?.kind === 'group' ? { group: memoryOpen.name.toLowerCase() } : memoryOpen?.kind === 'topic' ? { group: 'topic', topic: memoryOpen.name } : {};
+  savedNotes.unshift({ id: crypto.randomUUID(), at: Date.now(), scope, project, label, text, ...(settingsDialog.open && place) });
+  writeLocal('relay.memory.v1', savedNotes);
+  renderMemory();
+  return '';
+}
+
+// The AI asked to forget something: drop the saved note that matches best.
+function forgetMemory(text, project) {
+  const words = (value) => new Set((String(value).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).map((word) => word.slice(0, 4)));
+  const target = words(text);
+  if (!target.size) return 0;
+  const lowered = String(text).toLowerCase().trim();
+  const scored = savedNotes.filter((note) => !note.project || !project || note.project === project).map((note) => {
+    const have = words(note.text);
+    const shared = [...target].filter((word) => have.has(word)).length;
+    const score = note.text.toLowerCase().includes(lowered) || lowered.includes(note.text.toLowerCase()) ? 99 : shared / Math.min(target.size, have.size || 1);
+    return { note, score, shared };
+  }).filter(({ score, shared }) => score >= 0.6 && shared >= 1).toSorted((a, b) => b.score - a.score);
+  if (!scored.length) return 0;
+  const best = scored[0].score;
+  const doomed = scored.filter(({ score }) => score >= best - 0.001).slice(0, 3).map(({ note }) => note);
+  for (const note of doomed) savedNotes.splice(savedNotes.indexOf(note), 1);
+  writeLocal('relay.memory.v1', savedNotes);
+  renderMemory();
+  return doomed.length;
+}
+
+const memoryExportPrompt = 'List everything you have saved in your memory about me and everything you have learned about me from our conversations: my name, work, projects, tools and technologies, preferences, communication style and any other lasting facts. Write one fact per line as a short self-contained sentence, with no headings, no commentary and no dates. Output only the list.';
+document.getElementById('memory-copy-prompt').addEventListener('click', async () => {
+  await navigator.clipboard.writeText(memoryExportPrompt).catch(() => {});
+  document.getElementById('memory-status').textContent = 'Prompt copied. Send it in ChatGPT or Claude and paste the answer below.';
+});
+document.getElementById('memory-import').addEventListener('click', () => {
+  const field = document.getElementById('memory-import-text');
+  const lines = field.value.split(/\r?\n/).map((line) => line.replace(/^\s*\*\*(.+?)\*\*:?\s*/, '$1: ').replace(/^\s*(?:[-*••]|\d+[.)])\s*/, '').replace(/^\[?\d{4}-\d{2}-\d{2}\]?[:\s-]*/, '').trim())
+    .filter((line) => line.length > 3 && !/^(?:#|here (?:is|are)|sure|certainly)/i.test(line) && !/:$/.test(line));
+  let added = 0;
+  for (const line of lines.slice(0, 200)) {
+    const before = savedNotes.length;
+    if (!remember(line.slice(0, 600), 'global') && savedNotes.length > before) added++;
+  }
+  document.getElementById('memory-status').textContent = added ? `Imported ${added} ${added === 1 ? 'memory' : 'memories'}.` : 'Nothing new to import.';
+  if (added) { field.value = ''; void organizeMemory(); }
+});
+document.getElementById('memory-export').addEventListener('click', async () => {
+  await navigator.clipboard.writeText(savedNotes.map((note) => '- ' + note.text).join('\n')).catch(() => {});
+  document.getElementById('memory-status').textContent = savedNotes.length ? `Copied ${savedNotes.length} memories.` : 'There is nothing saved yet.';
+});
+
+document.getElementById('save-memory').addEventListener('click', () => {
+  const field = document.getElementById('memory-text');
+  const error = remember(field.value, document.getElementById('memory-scope').value);
+  document.getElementById('memory-status').textContent = error || 'Memory saved on this device.';
+  if (!error) field.value = '';
+});
+renderMemory();
+
+function settingsForTurn(model, mode, prompt, provider = selectedProvider) {
+  const code = mode !== 'chat';
+  const skillInstructions = readLocal(skillInstructionsKey, {});
+  const project = code ? currentProject() : undefined;
+  const words = new Set(prompt.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+  const eligible = savedNotes.filter((note) => note.scope === 'global' || note.scope === (code ? 'code' : 'chat')
+    || (project && note.scope === 'project' && note.project === project));
+  const score = (note) => Number(note.scope === 'project') +
+    (note.text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((word) => words.has(word)).length;
+  return {
+    thinking: model === selectedModel && !thinkingLevel.disabled ? thinkingLevel.value
+      : relaySettings.thinking?.[`${selectedProvider}:${model}`] || undefined,
+    context: Number(settingsControls['context-window'].value),
+    generation: Number(settingsControls['generation-limit'].value),
+    keepAlive: settingsControls['ollama-keep-alive'].value || undefined,
+    imageGenerator: relaySettings['image-generator'] || 'auto',
+    webPolicy: code ? settingsControls['code-web'].value : undefined,
+    instructions: code ? settingsControls['code-instructions'].value : undefined,
+    skillInstructions: [skillInstructions.all, skillInstructions[provider]],
+    usageRates: typeof usageRates === 'object' ? usageRates : undefined,
+    autoMemory: settingsControls['auto-memory'].checked && settingsControls['use-memory'].checked,
+    claudeMemory: settingsControls['use-memory'].checked,
+    projectRules: settingsControls['project-rules'].checked,
+    lazyTools: settingsControls['lazy-tools'].checked,
+    memory: settingsControls['use-memory'].checked
+      ? eligible.toSorted((a, b) => score(b) - score(a)).slice(0, Number(settingsControls['memory-limit'].value)).map((note) => note.text)
+      : [],
+  };
+}

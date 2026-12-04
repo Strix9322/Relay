@@ -1,0 +1,199 @@
+// File viewer: the page asks for the bytes of a file of the workspace (to show a PDF, a document, a picture ...) and can
+// hand it to the system. Everything stays inside the workspace folder, whatever path the page names.
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+// The agents' tool bridge loads this file as plain Node, where the packed app has no 'electron' and never opens files.
+let shell;
+try { ({ shell } = require('electron')); } catch { shell = undefined; }
+
+const maxBytes = 60 * 1024 * 1024;
+const maxInlineTotal = 14 * 1024 * 1024;
+// Opening hands the file to the system, so only documents and pictures go: never something that would run.
+const openable = /\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|txt|md|markdown|csv|tsv|json|png|jpe?g|gif|webp|bmp|svg|html?)$/i;
+const assetMimes = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  bmp: 'image/bmp', svg: 'image/svg+xml', ico: 'image/x-icon', avif: 'image/avif',
+  woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf',
+  mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav',
+};
+const isLocalRef = (ref) => typeof ref === 'string' && ref.trim() && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref.trim());
+const cleanRef = (ref) => ref.trim().split(/[?#]/, 1)[0];
+
+// Inline local workspace CSS, JS and media referenced by an HTML file so sandboxed blob previews render with full styling and assets.
+async function inlineWorkspaceHtml(root, htmlTarget, html) {
+  let budget = maxInlineTotal;
+  const htmlDir = path.dirname(htmlTarget);
+  const readAsset = async (baseDir, ref) => {
+    if (!isLocalRef(ref) || budget <= 0) return null;
+    const rel = cleanRef(ref);
+    if (!rel) return null;
+    let decoded;
+    try { decoded = decodeURIComponent(rel); } catch { decoded = rel; }
+    const resolved = decoded.startsWith('/') ? path.join(root, decoded.slice(1)) : path.resolve(baseDir, decoded);
+    try {
+      const { target } = await insideWorkspace(root, resolved);
+      const stat = await fs.stat(target);
+      if (!stat.isFile() || stat.size > budget) return null;
+      const bytes = await fs.readFile(target);
+      budget -= bytes.length;
+      return { target, bytes };
+    } catch { return null; }
+  };
+  const toDataUri = (target, bytes) => {
+    const ext = path.extname(target).slice(1).toLowerCase();
+    const mime = assetMimes[ext] || 'application/octet-stream';
+    return `data:${mime};base64,${bytes.toString('base64')}`;
+  };
+  const replaceAsync = async (input, regex, fn) => {
+    const matches = [...input.matchAll(regex)];
+    if (!matches.length) return input;
+    let out = '';
+    let last = 0;
+    for (const match of matches) {
+      out += input.slice(last, match.index);
+      out += await fn(match);
+      last = match.index + match[0].length;
+    }
+    return out + input.slice(last);
+  };
+  const inlineCssUrls = async (cssText, cssDir) => replaceAsync(
+    cssText,
+    /url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi,
+    async (match) => {
+      const asset = await readAsset(cssDir, match[2]);
+      return asset ? `url("${toDataUri(asset.target, asset.bytes)}")` : match[0];
+    },
+  );
+
+  // 1. Stylesheet links
+  let result = await replaceAsync(
+    html,
+    /<link\b[^>]*>/gi,
+    async (match) => {
+      const tag = match[0];
+      if (!/\brel\s*=\s*(?:["'][^"']*stylesheet[^"']*["']|stylesheet\b)/i.test(tag)) return tag;
+      const href = /\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(tag);
+      const ref = href?.[1] ?? href?.[2] ?? href?.[3];
+      const asset = await readAsset(htmlDir, ref);
+      if (!asset) return tag;
+      const css = await inlineCssUrls(asset.bytes.toString('utf8'), path.dirname(asset.target));
+      return `<style>${css.replace(/<\/style/gi, '<\\/style')}</style>`;
+    },
+  );
+  // 2. Inline <style> blocks url(...)
+  result = await replaceAsync(
+    result,
+    /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi,
+    async (match) => match[1] + (await inlineCssUrls(match[2], htmlDir)) + match[3],
+  );
+  // 3. External local <script src="...">
+  result = await replaceAsync(
+    result,
+    /<script\b([^>]*?)\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))([^>]*)>\s*<\/script>/gi,
+    async (match) => {
+      const ref = match[2] ?? match[3] ?? match[4];
+      const asset = await readAsset(htmlDir, ref);
+      if (!asset) return match[0];
+      const attrs = (match[1] + ' ' + match[5]).trim();
+      const js = asset.bytes.toString('utf8').replace(/<\/script/gi, '<\\/script');
+      return `<script${attrs ? ' ' + attrs : ''}>${js}</script>`;
+    },
+  );
+  // 4. Local images/media in src="..." and poster="..."
+  result = await replaceAsync(
+    result,
+    /(\b(?:src|poster)\s*=\s*)(?:"([^"]+)"|'([^']+)')/gi,
+    async (match) => {
+      const ref = match[2] ?? match[3];
+      const asset = await readAsset(htmlDir, ref);
+      return asset ? `${match[1]}"${toDataUri(asset.target, asset.bytes)}"` : match[0];
+    },
+  );
+  // 5. Inline style="...url(...)..."
+  result = await replaceAsync(
+    result,
+    /(\bstyle\s*=\s*)(?:"([^"]*url\([^"]*)"|'([^']*url\([^']*)')/gi,
+    async (match) => {
+      const quote = match[2] !== undefined ? '"' : "'";
+      const raw = match[2] ?? match[3] ?? '';
+      const updated = await inlineCssUrls(raw, htmlDir);
+      return `${match[1]}${quote}${updated}${quote}`;
+    },
+  );
+  return result;
+}
+
+// A path of the page (relative to the workspace, or absolute inside it) -> an absolute path inside the workspace.
+async function insideWorkspace(root, requested, { allowRoot = false } = {}) {
+  if (typeof requested !== 'string' || !requested || requested.length > 1000 || requested.includes('\0')) throw new Error('Choose a file.');
+  const base = await fs.realpath(root);
+  const candidate = path.resolve(base, requested);
+  const relativeToWorkspace = (target) => {
+    const relative = path.relative(base, target);
+    if ((!relative && !allowRoot) || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+      throw new Error('That location is outside the selected workspace.');
+    }
+    return relative;
+  };
+  relativeToWorkspace(candidate);
+  const target = await fs.realpath(candidate);
+  const relative = relativeToWorkspace(target);
+  return { target, relative: relative.split(path.sep).join('/') };
+}
+
+function attachViewer(contents, pagePath, getWorkspace) {
+  const pageUrl = pathToFileURL(pagePath).href;
+  const allow = (event) => { if (event.senderFrame?.parent !== null || event.senderFrame.url !== pageUrl) throw new Error('Invalid request.'); };
+  const need = (event) => {
+    allow(event);
+    const workspace = getWorkspace();
+    if (!workspace) throw new Error('Choose a workspace folder first.');
+    return workspace.root;
+  };
+  // Sizes of several files at once (for the cards under a message); a file that is gone is simply left out.
+  contents.ipc.handle('viewer:stat', async (event, paths) => {
+    const root = need(event);
+    const sizes = {};
+    for (const requested of Array.isArray(paths) ? paths.slice(0, 20) : []) {
+      try { const { target, relative } = await insideWorkspace(root, requested); sizes[relative] = (await fs.stat(target)).size; } catch { /* skipped */ }
+    }
+    return sizes;
+  });
+  contents.ipc.handle('viewer:read', async (event, requested) => {
+    const root = need(event);
+    const { target, relative } = await insideWorkspace(root, requested);
+    const stat = await fs.stat(target);
+    if (!stat.isFile()) throw new Error('That is not a file.');
+    if (stat.size > maxBytes) throw new Error('The file is too large to preview (limit 60 MB).');
+    const raw = await fs.readFile(target);
+    const previewHtml = /\.html?$/i.test(target) ? await inlineWorkspaceHtml(root, target, raw.toString('utf8')).catch(() => null) : null;
+    return { name: path.basename(target), path: relative, size: stat.size, modified: stat.mtimeMs, bytes: new Uint8Array(raw), ...(previewHtml ? { previewHtml } : {}) };
+  });
+  // Opens the file with the program the system uses for it (the viewer cannot show every kind of file).
+  contents.ipc.handle('viewer:open', async (event, requested) => {
+    const { target } = await insideWorkspace(need(event), requested);
+    if (!openable.test(target)) throw new Error('Relay only opens documents and pictures with other programs.');
+    const failure = await shell.openPath(target);
+    if (failure) throw new Error(failure);
+    return true;
+  });
+  contents.ipc.handle('viewer:reveal', async (event, requested) => {
+    const { target } = await insideWorkspace(need(event), requested, { allowRoot: true });
+    shell.showItemInFolder(target);
+    return true;
+  });
+  contents.ipc.handle('viewer:follow-link', async (event, requested) => {
+    const root = need(event);
+    if (typeof requested !== 'string' || !path.isAbsolute(requested)) throw new Error('Choose an absolute workspace path.');
+    const { target } = await insideWorkspace(root, requested, { allowRoot: true });
+    const stat = await fs.stat(target);
+    if (stat.isFile()) return target;
+    if (!stat.isDirectory()) throw new Error('Choose a file or folder.');
+    const failure = await shell.openPath(target);
+    if (failure) throw new Error(failure);
+    return null;
+  });
+}
+
+module.exports = { attachViewer, insideWorkspace, maxPreviewBytes: maxBytes };

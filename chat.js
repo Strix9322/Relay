@@ -1,0 +1,2284 @@
+const promptField = document.getElementById('prompt');
+const replyContext = document.getElementById('reply-context');
+const replyPreview = document.getElementById('reply-preview');
+let replyTarget;
+
+function setReplyTarget(target) {
+  replyTarget = target;
+  replyPreview.textContent = target?.preview ?? '';
+  replyContext.hidden = !target;
+}
+
+document.getElementById('clear-reply').addEventListener('click', () => {
+  setReplyTarget();
+  promptField.focus();
+});
+document.addEventListener('relay:conversation', () => setReplyTarget());
+const chatLog = document.getElementById('chat-log');
+const chatScrollPosition = document.getElementById('chat-scroll-position');
+let scrollFrame;
+let followChatBottom = true;
+let previousChatScrollTop = 0;
+
+function syncChatScrollPosition() {
+  if (scrollFrame !== undefined) return;
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = undefined;
+    if (followChatBottom && !chatLog.hidden) {
+      chatLog.scrollTop = chatLog.scrollHeight;
+      previousChatScrollTop = chatLog.scrollTop;
+    }
+    const distance = chatLog.scrollHeight - chatLog.clientHeight;
+    chatScrollPosition.hidden = chatLog.hidden || distance < 2;
+    if (!chatScrollPosition.hidden) chatScrollPosition.value = Math.round(chatLog.scrollTop / distance * 1000);
+  });
+}
+
+// Changes the height of something in the log without moving what is being read. Something wholly above the view is
+// made up for by scrolling. After a change the user asked for, the log does not jump to the bottom over it.
+window.relayChatKeepPlace = (node, change, byUser = false) => {
+  const view = chatLog.getBoundingClientRect();
+  const before = node.getBoundingClientRect();
+  const above = before.bottom <= view.top;
+  if (byUser) followChatBottom = false;
+  change();
+  const after = node.getBoundingClientRect();
+  if (above) chatLog.scrollTop += after.bottom - before.bottom;
+  // Opened by the user below the fold: bring as much into view as fits, keeping its top visible.
+  else if (byUser && after.height > before.height) chatLog.scrollTop += Math.max(0, Math.min(after.bottom - view.bottom, after.top - view.top));
+  previousChatScrollTop = chatLog.scrollTop;
+  if (byUser) followChatBottom = chatLog.scrollHeight - chatLog.clientHeight - chatLog.scrollTop <= 2;
+};
+
+chatLog.addEventListener('scroll', () => {
+  const top = chatLog.scrollTop;
+  const atBottom = chatLog.scrollHeight - chatLog.clientHeight - top <= 2;
+  if (atBottom || top < previousChatScrollTop) followChatBottom = atBottom;
+  previousChatScrollTop = top;
+  syncChatScrollPosition();
+});
+chatLog.addEventListener('load', syncChatScrollPosition, true);
+// Scrolled up: a round arrow beside the changes pill leads back to the newest message; three moving dots show the AI is answering.
+const scrollLatest = document.getElementById('scroll-latest');
+const composerChanges = document.getElementById('composer-changes');
+let latestShown = false;
+function syncScrollLatest() {
+  let busy = false;
+  try { busy = Boolean(activeTurn); } catch { /* not declared yet */ }
+  const away = !chatLog.hidden && chatLog.scrollHeight - chatLog.clientHeight - chatLog.scrollTop > 80;
+  scrollLatest.toggleAttribute('data-busy', busy);
+  if (away && !latestShown) {
+    latestShown = true;
+    scrollLatest.hidden = false;
+    window.relayDrop?.show();
+  } else if (!away && latestShown) {
+    latestShown = false;
+    if (window.relayDrop) window.relayDrop.hide(() => { if (!latestShown) scrollLatest.hidden = true; });
+    else scrollLatest.hidden = true;
+  }
+}
+scrollLatest.addEventListener('click', () => {
+  followChatBottom = true;
+  chatLog.scrollTop = chatLog.scrollHeight;
+  previousChatScrollTop = chatLog.scrollTop;
+  syncScrollLatest();
+});
+chatLog.addEventListener('scroll', syncScrollLatest, { passive: true });
+setInterval(syncScrollLatest, 500);
+chatScrollPosition.addEventListener('input', () => {
+  followChatBottom = Number(chatScrollPosition.value) === 1000;
+  chatLog.scrollTop = Number(chatScrollPosition.value) / 1000 * (chatLog.scrollHeight - chatLog.clientHeight);
+});
+new ResizeObserver(syncChatScrollPosition).observe(chatLog);
+new MutationObserver(syncChatScrollPosition).observe(chatLog, {
+  childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open'],
+});
+const chatStatus = document.getElementById('chat-status');
+const sendMessage = document.getElementById('send-message');
+const stopMessage = document.getElementById('stop-message');
+const newChat = document.getElementById('new-chat');
+const incognitoToggle = document.getElementById('incognito-toggle');
+const agentMode = document.getElementById('agent-mode');
+const chatModeButton = document.getElementById('chat-mode');
+const codeModeButton = document.getElementById('code-mode');
+const composer = promptField.closest('.composer');
+const microphone = document.getElementById('microphone');
+const filesButton = document.getElementById('open-editor');
+const terminalButton = document.getElementById('toggle-terminal');
+const devButton = document.getElementById('open-dev-tools');
+const terminalPane = document.getElementById('terminal-panel');
+let modeAnimations = [];
+const tokenFormat = new Intl.NumberFormat('en');
+const messages = [];
+const chatMessages = [];
+const drafts = { chat: '', code: '' };
+const chatList = document.getElementById('chat-list');
+const chatFilter = document.getElementById('chat-filter');
+let currentConversation = { title: defaultTitle, updatedAt: Date.now() };
+const conversations = [currentConversation];
+let activeTurn = null;
+// Every running turn by id. Several chats can be answering at once; activeTurn is the one of the chat on screen.
+const turns = new Map();
+// Declared early: the first conversation is selected while this file loads, before the incognito section below.
+let incognitoActive = false;
+let sidebarBeforeIncognito = null;
+let incognitoPopTimer;
+let inputTokens = 0;
+let outputTokens = 0;
+
+// Chat and Code keep separate conversation lists. Chat is a flat list; Code groups
+// conversations under their project folder.
+function conversationKind(conversation) {
+  const active = conversation === currentConversation;
+  const code = (active ? messages : conversation.messages ?? []).length;
+  const chat = (active ? chatMessages : conversation.chatMessages ?? []).length;
+  if (code && !chat) return 'code';
+  if (chat && !code) return 'chat';
+  if (code && chat) return 'both';
+  return conversation.mode ?? (active ? composer.dataset.mode : 'chat');
+}
+
+function relativeTime(timestamp) {
+  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
+  return minutes < 1 ? 'now' : minutes < 60 ? `${minutes}min`
+    : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
+}
+
+// A readable title from the prompt itself (used until a model writes a better one, or when it cannot): the first line,
+// cut at a word, without leading markers.
+function tidyTitle(text) {
+  const line = String(text).split('\n').map((part) => part.trim()).find(Boolean) ?? '';
+  const clean = line.replace(/^[#>*\-\s]+/, '').replace(/\s+/g, ' ');
+  if (clean.length <= 56) return clean.slice(0, chatTitle.maxLength);
+  const cut = clean.slice(0, 56);
+  const end = cut.lastIndexOf(' ') > 24 ? cut.lastIndexOf(' ') : 56;
+  return (cut.slice(0, end).replace(/[,;:.\s]+$/, '') + '\u2026').slice(0, chatTitle.maxLength);
+}
+
+function conversationItem(conversation, code) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'chat-link' + (code ? ' code-link' : ' plain-link');
+  if (conversation === currentConversation) button.setAttribute('aria-current', 'true');
+  const title = document.createElement('span');
+  title.className = 'chat-link-title';
+  const titleText = document.createElement('span');
+  titleText.textContent = conversation.title;
+  title.append(titleText);
+  // Long titles scroll into view on hover instead of staying cut off.
+  button.addEventListener('mouseenter', () => {
+    const overflow = titleText.scrollWidth - title.clientWidth;
+    if (overflow <= 2) return;
+    title.style.setProperty('--shift', `-${overflow + 6}px`);
+    title.style.setProperty('--duration', `${Math.max(1.2, overflow / 40)}s`);
+    title.classList.add('marquee');
+  });
+  button.addEventListener('mouseleave', () => title.classList.remove('marquee'));
+  const time = document.createElement('time');
+  const date = new Date(conversation.updatedAt);
+  time.dateTime = date.toISOString();
+  time.title = date.toLocaleString('en');
+  time.textContent = relativeTime(conversation.updatedAt);
+  const state = conversationState(conversation);
+  if (state) {
+    const dots = document.createElement('span');
+    dots.className = 'chat-state';
+    dots.dataset.state = state;
+    dots.title = state === 'working' ? 'Working…' : 'Finished';
+    dots.setAttribute('role', 'img');
+    dots.setAttribute('aria-label', dots.title);
+    if (state === 'working') dots.append(...Array.from({ length: 3 }, () => document.createElement('i')));
+    button.append(title, dots, time);
+  } else button.append(title, time);
+  button.addEventListener('click', () => selectConversation(conversation));
+  const item = document.createElement('div');
+  item.className = 'chat-item';
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'icon-button chat-delete';
+  remove.title = 'Delete';
+  remove.setAttribute('aria-label', 'Delete ' + conversation.title);
+  remove.innerHTML = '<i class="ph ph-trash" aria-hidden="true"></i>';
+  remove.addEventListener('click', () => deleteConversation(conversation));
+  item.append(button, remove);
+  return item;
+}
+
+// A chat appears in the sidebar once it has a message (or is answering its first one), not when it is opened.
+function hasMessages(conversation) {
+  if (conversation === currentConversation) return Boolean(messages.length || chatMessages.length || activeTurn);
+  return Boolean(conversation.messages?.length || conversation.chatMessages?.length || conversation.turn);
+}
+
+// 'working' while a reply is being written, 'done' for a reply that finished while the chat was not on screen.
+function conversationState(conversation) {
+  const turn = conversation === currentConversation ? activeTurn : conversation.turn;
+  if (turn && !turn.imageRetry) return 'working';
+  return conversation.unread ? 'done' : '';
+}
+
+// The open folder is known a moment after start; until then a new chat must not jump from "No folder" to its project.
+let lastProject = '';
+try { lastProject = localStorage.getItem('relay-last-project') || ''; } catch { /* storage unavailable */ }
+new MutationObserver(() => {
+  const name = document.getElementById('workspace-root').dataset.project;
+  if (name && name !== lastProject) { lastProject = name; try { localStorage.setItem('relay-last-project', name); } catch { /* ignore */ } }
+  renderConversations();
+}).observe(document.getElementById('workspace-root'), { attributes: true, attributeFilter: ['data-project'] });
+
+// How the list is arranged (the sliders button above it): grouped by folder or flat, newest first or by name.
+const chatView = { group: true, sort: 'recent' };
+try { Object.assign(chatView, JSON.parse(localStorage.getItem('relay-chat-view') || '{}')); } catch { /* defaults */ }
+function setupChatListHeader() {
+  const sidebarElement = document.getElementById('sidebar');
+  const options = document.getElementById('chat-view-options');
+  const search = document.getElementById('chat-search-focus');
+  const add = document.getElementById('add-workspace');
+  if (!options || !search || !add) return;
+  search.addEventListener('click', () => { chatFilter.focus(); chatFilter.select(); });
+  let menu = null;
+  const closeMenu = () => { menu?.remove(); menu = null; options.setAttribute('aria-expanded', 'false'); };
+  const save = () => { try { localStorage.setItem('relay-chat-view', JSON.stringify(chatView)); } catch { /* not remembered */ } renderConversations(); };
+  function openMenu() {
+    menu = document.createElement('div');
+    menu.className = 'chat-view-menu';
+    menu.setAttribute('role', 'menu');
+    const entry = (label, checked, handler) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('role', 'menuitemcheckbox');
+      button.setAttribute('aria-checked', String(checked));
+      const mark = document.createElement('i');
+      mark.className = 'ph ph-check';
+      mark.setAttribute('aria-hidden', 'true');
+      button.append(mark, label);
+      button.addEventListener('click', () => { handler(); closeMenu(); });
+      return button;
+    };
+    const title = (text) => { const node = document.createElement('small'); node.textContent = text; return node; };
+    menu.append(title('Arrange'), entry('Group by folder', chatView.group, () => { chatView.group = !chatView.group; save(); }),
+      title('Sort by'), entry('Newest first', chatView.sort !== 'name', () => { chatView.sort = 'recent'; save(); }), entry('Name', chatView.sort === 'name', () => { chatView.sort = 'name'; save(); }));
+    sidebarElement.append(menu);
+    options.setAttribute('aria-expanded', 'true');
+  }
+  options.addEventListener('click', (event) => { event.stopPropagation(); if (menu) closeMenu(); else openMenu(); });
+  document.addEventListener('click', (event) => { if (menu && !menu.contains(event.target)) closeMenu(); });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && menu) closeMenu(); });
+  // A new workspace folder: the usual folder dialog, then a fresh chat that belongs to it.
+  add.addEventListener('click', () => {
+    const label = document.getElementById('workspace-root');
+    const before = label?.dataset.project ?? '';
+    const watcher = new MutationObserver(() => {
+      if ((label.dataset.project ?? '') === before) return;
+      watcher.disconnect();
+      clearTimeout(giveUp);
+      newChat.click();
+    });
+    watcher.observe(label, { attributes: true, attributeFilter: ['data-project'] });
+    const giveUp = setTimeout(() => watcher.disconnect(), 120000);
+    document.getElementById('choose-workspace')?.click();
+  });
+}
+
+// Each folder (and the plain list) shows its newest chats first; "Show N more sessions" opens the rest.
+const chatListLimit = 6;
+const expandedChatGroups = new Set();
+function visibleChats(key, items, all) {
+  if (all || expandedChatGroups.has(key) || items.length <= chatListLimit + 1) return { items, more: 0 };
+  let shown = items.slice(0, chatListLimit);
+  // The chat on screen is always in view.
+  if (items.includes(currentConversation) && !shown.includes(currentConversation)) shown = [...shown.slice(0, chatListLimit - 1), currentConversation];
+  return { items: shown, more: items.length - shown.length };
+}
+function moreButton(key, count) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'chat-more';
+  button.textContent = `Show ${count} more session${count === 1 ? '' : 's'}`;
+  button.addEventListener('click', () => { expandedChatGroups.add(key); renderConversations(); });
+  return button;
+}
+
+function renderConversations() {
+  window.refreshTrajectory?.();
+  if (!renderConversations.ready) { renderConversations.ready = true; setupChatListHeader(); }
+  const mode = composer.dataset.mode === 'code' ? 'code' : 'chat';
+  const filter = chatFilter.value.trim().toLowerCase();
+  const entries = conversations
+    .filter((conversation) => !conversation.incognito && hasMessages(conversation))
+    .filter((conversation) => [mode, 'both'].includes(conversationKind(conversation)))
+    .filter(({ title, project }) => `${title} ${project ?? ''}`.toLowerCase().includes(filter))
+    .toSorted(chatView.sort === 'name' ? (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) : (a, b) => b.updatedAt - a.updatedAt);
+  chatList.dataset.mode = mode;
+  const searching = Boolean(filter);
+  const heading = document.getElementById('sidebar-heading');
+  if (heading) heading.textContent = mode === 'code' ? 'Workspaces' : 'Chats';
+  if (mode === 'chat' || !chatView.group) {
+    const shown = visibleChats('', entries, searching);
+    chatList.replaceChildren(...shown.items.map((conversation) => conversationItem(conversation, mode === 'code')), ...(shown.more ? [moreButton('', shown.more)] : []));
+    return;
+  }
+  const groups = new Map();
+  for (const conversation of entries) {
+    const project = conversation === currentConversation
+      ? document.getElementById('workspace-root').dataset.project || conversation.project || lastProject || 'No folder'
+      : conversation.project || 'No folder';
+    if (!groups.has(project)) groups.set(project, []);
+    groups.get(project).push(conversation);
+  }
+  chatList.replaceChildren(...[...groups].map(([project, items]) => {
+    const group = document.createElement('section');
+    group.className = 'project-group';
+    const heading = document.createElement('h3');
+    heading.innerHTML = '<i class="ph ph-folder-open" aria-hidden="true"></i>';
+    heading.append(project);
+    const shown = visibleChats(project, items, searching);
+    group.append(heading, ...shown.items.map((conversation) => conversationItem(conversation, true)), ...(shown.more ? [moreButton(project, shown.more)] : []));
+    return group;
+  }));
+}
+
+// Switching between Chat and Code opens that mode's own conversation.
+// The chat last used in each mode: switching to Chat and back to Code returns to the Code conversation that was open.
+const lastByMode = { chat: null, code: null };
+function rememberMode(conversation) {
+  if (!conversation || conversation.incognito || !hasMessages(conversation)) return;
+  const kind = conversationKind(conversation);
+  if (kind === 'both') lastByMode[conversation.mode ?? composer.dataset.mode] = conversation;
+  else if (kind === 'chat' || kind === 'code') lastByMode[kind] = conversation;
+}
+
+function switchMode(mode) {
+  if (activeTurn || composer.dataset.mode === mode) return;
+  const typed = hasMessages(currentConversation) ? '' : promptField.value;
+  const previous = currentConversation;
+  rememberMode(previous);
+  const kind = conversationKind(currentConversation);
+  const back = lastByMode[mode];
+  // The one left behind for this mode is still there: go back to it (an empty chat that only the switch had opened is dropped).
+  const comesBack = back && back !== previous && conversations.includes(back) && hasMessages(back) && !back.incognito
+    && (hasMessages(previous) ? kind !== mode && kind !== 'both' : previous.spawned === true);
+  if (comesBack) {
+    back.mode = mode;
+    selectConversation(back);
+  } else if (kind !== mode && kind !== 'both' && (messages.length || chatMessages.length)) {
+    selectConversation({ title: defaultTitle, updatedAt: Date.now(), mode, spawned: true });
+  } else {
+    currentConversation.mode = mode;
+    if (mode === 'code' && currentConversation.incognito) {
+      currentConversation.incognito = false;
+      setChatTitle(defaultTitle);
+    }
+    setWorkspaceMode(mode);
+  }
+  if (typed.trim()) {
+    // Only reachable from a chat that had not started: its typed text is carried over.
+    promptField.value = typed;
+    drafts[mode] = typed;
+    if (previous !== currentConversation && previous.drafts) previous.drafts = { chat: '', code: '' };
+    updateComposer();
+  }
+  renderConversations();
+}
+
+// A new conversation that starts as a copy of this one up to (and including) the reply in this row.
+function branchFromRow(row) {
+  if (activeTurn) { window.showToast?.('Wait for the answer to finish before branching.', { key: 'branch', kind: 'info', duration: 4000 }); return; }
+  const message = assistantMessagesByRow.get(row);
+  const scope = composer.dataset.mode === 'chat' ? 'chat' : 'code';
+  const history = scope === 'chat' ? chatMessages : messages;
+  const index = history.indexOf(message);
+  if (index < 0) return;
+  const copy = history.slice(0, index + 1).map((entry) => structuredClone(entry));
+  const title = currentConversation.title.replace(/ \(branch\)$/, '') + ' (branch)';
+  const branch = { title, updatedAt: Date.now(), mode: scope, project: currentConversation.project, codeMode: agentMode.value,
+    assignedModel: currentConversation.assignedModel, messages: scope === 'code' ? copy : [], chatMessages: scope === 'chat' ? copy : [] };
+  selectConversation(branch);
+  window.showToast?.('Branched into a new conversation.', { key: 'branch', kind: 'info', duration: 3000 });
+}
+
+function deleteConversation(conversation) {
+  if (conversation === currentConversation ? activeTurn : conversation.turn) return;
+  if (conversation === currentConversation) {
+    // The chat that replaces it comes from the same mode (Code stays Code, Chat stays Chat); with none left, a fresh one opens there.
+    const mode = composer.dataset.mode;
+    const next = conversations.filter((entry) => entry !== conversation && !entry.incognito && hasMessages(entry) && [mode, 'both'].includes(conversationKind(entry)))
+      .toSorted((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (next) next.mode = mode;
+    selectConversation(next ?? { title: defaultTitle, updatedAt: Date.now(), mode });
+  }
+  conversations.splice(conversations.indexOf(conversation), 1);
+  renderConversations();
+  saveConversations();
+}
+
+// Originals live in IndexedDB so full-resolution files do not exhaust localStorage.
+let imageDatabase;
+function openImageDatabase() {
+  return imageDatabase ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open('relay.attachments', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('images');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => { imageDatabase = undefined; reject(request.error); };
+  });
+}
+window.relayHistoryImages = {
+  async read(id) {
+    if (!id) return null;
+    try { const db = await openImageDatabase(); return await readHistoryImage(db, id); } catch { return null; }
+  },
+};
+let imageSaveQueue = Promise.resolve();
+const assistantMessagesByRow = new WeakMap();
+async function syncHistoryImages(records, sources) {
+  const db = await openImageDatabase();
+  const refs = new Set(records.flatMap(record => [...record.messages, ...record.chatMessages].flatMap(message => [...(message.imageIds || []), ...(message.generatedImages || []).map(image => image.id)])));
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('images', 'readwrite');
+    const store = tx.objectStore('images');
+    const keys = store.getAllKeys();
+    keys.onsuccess = () => {
+      const existing = new Set(keys.result);
+      for (const key of existing) if (!refs.has(key)) store.delete(key);
+      for (const [key, data] of sources) if (refs.has(key) && !existing.has(key)) store.put(data, key);
+    };
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error);
+  });
+}
+function persistHistory(records, sources = new Map()) {
+  imageSaveQueue = imageSaveQueue.then(async () => {
+    await syncHistoryImages(records, sources);
+    if (!window.relayHistory) { if (historyEnabled()) writeLocal(historyKey, records); return; }
+    if (historyEnabled() && records.length) await window.relayHistory.save(records);
+    else await window.relayHistory.clear();
+    try { localStorage.removeItem(historyKey); } catch { /* the legacy copy is optional */ }
+  }).catch(() => setChatStatus('Could not save this conversation and its images on this device.'));
+  return imageSaveQueue;
+}
+async function hydrateImages(history) {
+  await imageSaveQueue;
+  const missing = history.filter(message => message.imageIds?.length && !message.images?.length);
+  if (!missing.length) return;
+  const db = await openImageDatabase();
+  await Promise.all(missing.map(async message => {
+    message.images = await Promise.all(message.imageIds.map(async id => {
+      const data = await readHistoryImage(db, id);
+      if (!data) throw new Error('The saved attachment is missing from local storage.');
+      return data;
+    }));
+  }));
+}
+
+function readHistoryImage(db, id) {
+  return new Promise((resolve, reject) => {
+    const read = db.transaction('images').objectStore('images').get(id);
+    read.onsuccess = () => resolve(read.result);
+    read.onerror = () => reject(read.error);
+  });
+}
+
+async function restoreGeneratedImages(row, message) {
+  try {
+    await imageSaveQueue;
+    const db = await openImageDatabase();
+    const images = await Promise.all(message.generatedImages.map(async image => ({
+      ...image, data: image.data || await readHistoryImage(db, image.id),
+    })));
+    const available = images.filter(image => image.data);
+    if (available.length) showGeneratedImages(row, available);
+  } catch {
+    if (row.isConnected) setChatStatus('Could not load the saved images.');
+  }
+}
+
+function recordGeneratedImages(message, images) {
+  if (!message || !images?.length) return;
+  message.generatedImages ??= [];
+  for (const { name, mime, data, cost, generated } of images) {
+    if (typeof data === 'string' && /^image\/(?:png|jpeg|webp|gif)$/.test(mime)) {
+      message.generatedImages.push({ id: crypto.randomUUID(), name, mime, data, ...(Number.isFinite(cost) && { cost }), ...(generated === true && { generated: true }) });
+    }
+  }
+}
+
+function buildConversationRecords() {
+  const sources = new Map();
+  const transcript = (history) => {
+    const recent = history.slice(-400);
+    const lastBoardRead = recent.findLast(message => message.boardObservation);
+    return recent.map(message => {
+      if (message.images?.length) {
+        message.imageIds ??= message.images.map(() => crypto.randomUUID());
+        message.images.forEach((image, index) => sources.set(message.imageIds[index], image));
+      }
+      const generatedImages = message.generatedImages?.map(({ id, name, mime, data, cost, generated }) => {
+        if (data) sources.set(id, data);
+        return { id, name, mime, ...(Number.isFinite(cost) && { cost }), ...(generated === true && { generated: true }) };
+      });
+      return { imageIds: message.imageIds, generatedImages, videos: message.videos, visuals: message.visuals, silent: message.silent, widgets: message.widgets, files: message.files, officeDocs: message.officeDocs, designs: message.designs, attachedFiles: message.attachedFiles, trajectory: message.trajectory, toolLog: message.toolLog,
+        role: message.role,
+        content: (message.promptText ?? message.content).slice(0, 16000),
+        promptText: message.promptText?.slice(0, 16000),
+        hidden: message.hidden,
+        label: message.label, thumbnails: message.thumbnails, boardImage: message.boardImage,
+        boardObservation: message === lastBoardRead ? message.boardObservation : undefined,
+        replyTo: message.replyTo,
+        webEvidence: message.webEvidence,
+        usage: message.usage,
+        provider: message.provider,
+        model: message.model,
+        compact: message.compact, compactNote: message.compactNote, note: message.note,
+      };
+    });
+  };
+  const records = [currentConversation, ...conversations.filter((entry) => entry !== currentConversation)
+    .toSorted((a, b) => b.updatedAt - a.updatedAt)].filter((entry) => !entry.incognito).slice(0, 300).map((entry) => {
+    const active = entry === currentConversation;
+    const savedMessages = transcript(active ? messages : entry.messages ?? []);
+    const savedChatMessages = transcript(active ? chatMessages : entry.chatMessages ?? []);
+    let savedMode = active ? composer.dataset.mode : entry.mode;
+    if (savedMode === 'code' && !savedMessages.length && savedChatMessages.length) savedMode = 'chat';
+    else if (savedMode === 'chat' && !savedChatMessages.length && savedMessages.length) savedMode = 'code';
+    return {
+      id: entry.id ??= crypto.randomUUID(),
+      browser: entry.browser,
+      assignedModel: entry.assignedModel,
+      edited: entry.edited, changedFiles: entry.changedFiles, changesBase: entry.changesBase,
+      title: entry.title, project: entry.project, updatedAt: entry.updatedAt, boardId: entry.boardId, todos: entry.todos, codeDeclined: entry.codeDeclined,
+      subagents: entry.agents ? [...entry.agents.values()].slice(-20) : entry.subagents,
+      mode: savedMode,
+      codeMode: active ? agentMode.value : entry.codeMode,
+      messages: savedMessages,
+      chatMessages: savedChatMessages,
+    };
+  });
+  // Empty chats (such as the fresh one opened at launch) are not worth keeping.
+  for (let index = records.length - 1; index >= 0; index--) {
+    if (!records[index].messages.length && !records[index].chatMessages.length) records.splice(index, 1);
+  }
+  return { records, sources };
+}
+
+function saveConversations() {
+  if (!historyEnabled()) return Promise.resolve();
+  const { records, sources } = buildConversationRecords();
+  return persistHistory(records, sources);
+}
+
+function saveConversationsSync() {
+  if (!historyEnabled() || !window.relayHistory?.saveSync) return;
+  try {
+    const { records } = buildConversationRecords();
+    if (records.length) window.relayHistory.saveSync(records);
+  } catch { /* best-effort synchronous flush on unload */ }
+}
+window.addEventListener('pagehide', saveConversationsSync);
+window.addEventListener('beforeunload', saveConversationsSync);
+
+// The model a chat comes back with: the one still answering, else the one assigned to it when it was chosen, else the one
+// that wrote its last reply. Only a model that can be used right now counts.
+window.restoreConversationModel = (conversation = currentConversation) => {
+  const remembered = rememberedModel(conversation);
+  if (!remembered || typeof chooseModel !== 'function' || (remembered.model === selectedModel && remembered.provider === selectedProvider)) return;
+  window.relayRestoringModel = true;
+  try { chooseModel(remembered.model, remembered.provider); } finally { window.relayRestoringModel = false; }
+};
+function rememberedModel(conversation) {
+  const scope = (conversation.mode ?? composer.dataset.mode) === 'chat' ? conversation.chatMessages : conversation.messages;
+  const lastReply = (scope ?? []).findLast((message) => message.role === 'assistant' && message.provider && message.model);
+  const usable = (entry) => entry?.model && entry.provider && (entry.provider === 'local' ? !localModelsHidden() : connectedProviders.includes(entry.provider));
+  const candidates = [
+    conversation.turn && { model: conversation.turn.model, provider: conversation.turn.provider },
+    conversation.assignedModel,
+    lastReply && { model: lastReply.model, provider: lastReply.provider },
+  ];
+  const found = candidates.find(usable);
+  return found ? { model: found.model, provider: found.provider } : null;
+}
+
+function selectConversation(conversation) {
+  if (conversation === currentConversation) return;
+  stopChatVideo();
+  // A reply running in the chat on screen keeps going in the background. Only a message that is still being
+  // prepared (not on screen yet) or an image flow has to finish first.
+  if (activeTurn && (!activeTurn.response || activeTurn.imageRetry || activeTurn.imageFlow)) return;
+  const leaving = currentConversation;
+  // A chat that never had a model chosen keeps the one on screen when it is left.
+  if (selectedModel) leaving.assignedModel ??= { provider: selectedProvider, model: selectedModel };
+  const savedBrowser = conversation.browser ?? null;
+  const hadBrowserTabs = Boolean(leaving.browser?.tabs?.length);
+  if (!conversations.includes(conversation)) conversations.push(conversation);
+  drafts[composer.dataset.mode] = promptField.value;
+  Object.assign(currentConversation, {
+    rows: [...chatLog.children], messages: [...messages], chatMessages: [...chatMessages],
+    drafts: { ...drafts }, attachments: [...attachedFiles], codeMode: agentMode.value,
+    mode: composer.dataset.mode,
+  });
+  activeTurn = null;
+  currentConversation = conversation;
+  if ((leaving.incognito || !hasMessages(leaving)) && conversations.includes(leaving)) conversations.splice(conversations.indexOf(leaving), 1);
+  messages.splice(0, messages.length, ...(conversation.messages ?? []));
+  chatMessages.splice(0, chatMessages.length, ...(conversation.chatMessages ?? []));
+  chatLog.replaceChildren(...(conversation.rows ?? []));
+  if (!conversation.rows) {
+    for (const [scope, history] of [['chat', chatMessages], ['code', messages]]) {
+      let lastAssistant = null;
+      history.forEach((message, index) => {
+        if (message.compact) { appendCompactDivider(message.compactNote ?? '', scope); return; }
+        if (message.role === 'user') {
+          const next = history.slice(index + 1).find((item) => item.role === 'assistant');
+          if (lastAssistant && next) appendHandoff(lastAssistant, next, scope);
+        } else if (message.provider) lastAssistant = message;
+        const view = appendMessage(message.role, message.promptText ?? message.content, [], message.thumbnails, message);
+        if (message.note && !message.content) {
+          const note = document.createElement('p');
+          note.className = 'reply-note';
+          note.textContent = message.note;
+          view.body.replaceChildren(note);
+        }
+        if (message.role === 'assistant') {
+          assistantMessagesByRow.set(view.row, message);
+          restoreWorkSummary(view, message);
+        }
+        if (message.silent) view.row.dataset.silent = '';
+        if (message.generatedImages?.length) void restoreGeneratedImages(view.row, message);
+        if (message.videos?.length) showChatVideos(view.row, message.videos, conversation);
+        for (const widget of message.widgets ?? []) window.relayWidgets?.attach(view.row, widget);
+        for (const spec of message.visuals ?? []) { try { window.relayVisuals.attach(view.row, spec); } catch { /* a damaged saved visual is skipped */ } }
+        if (message.files?.length) window.renderFileCards?.(view.row, message.files);
+        if (message.officeDocs?.length) window.renderOfficeCards?.(view.row, message.officeDocs);
+        for (const design of message.designs ?? []) if (typeof recordArtifact === 'function') recordArtifact({ kind: 'design3d', path: design.id, designId: design.id, name: design.title || '3D model', row: view.row }, conversation);
+        if (message.usage) queueMicrotask(() => showMessageUsage(view.row, message.usage));
+        view.row.dataset.mode = scope;
+      });
+    }
+  }
+  clearAttachments();
+  for (const file of conversation.attachments ?? []) addAttachment(file);
+  let mode = conversation.mode ?? composer.dataset.mode;
+  if (mode === 'code' && !messages.length && chatMessages.length) mode = 'chat';
+  else if (mode === 'chat' && !chatMessages.length && messages.length) mode = 'code';
+  conversation.mode = mode;
+  agentMode.value = conversation.codeMode ?? settingsControls['default-code-mode'].value;
+  composer.dataset.mode = mode;
+  drafts.chat = conversation.drafts?.chat ?? '';
+  drafts.code = conversation.drafts?.code ?? '';
+  promptField.value = drafts[mode];
+  setChatStatus('');
+  setWorkspaceMode(mode, false);
+  setChatTitle(conversation.title);
+  window.setChatTab?.('chat');
+  window.showTasksFor?.(conversation);
+  window.showAgentsFor?.(conversation);
+  saveConversations();
+  // Visuals of this chat are measured again now that they are on screen.
+  requestAnimationFrame(() => window.relayVisuals?.fit?.());
+  // Each chat comes back with the model it used last.
+  const remembered = rememberedModel(conversation);
+  if (remembered && typeof chooseModel === 'function') {
+    window.relayRestoringModel = true;
+    try { chooseModel(remembered.model, remembered.provider); } finally { window.relayRestoringModel = false; }
+    conversation.assignedModel = remembered;
+  }
+  // Back in a chat that is still answering: pick up its turn again.
+  conversation.unread = false;
+  rememberMode(conversation);
+  activeTurn = conversation.turn ?? null;
+  window.settleTasks?.();
+  if (activeTurn) renderTurnReply(activeTurn);
+  updateComposer();
+  renderConversations();
+  if (typeof restoreBrowserTabs === 'function') void restoreBrowserTabs(savedBrowser, hadBrowserTabs);
+  if (typeof renderResultsPanel === 'function') renderResultsPanel();
+  if (typeof renderTurnStats === 'function') renderTurnStats();
+  updateIncognitoUi();
+  document.dispatchEvent(new CustomEvent('relay:conversation'));
+  if (matchMedia('(max-width: 880px)').matches) showSidebar(false);
+  promptField.focus();
+}
+
+chatTitle.addEventListener('input', () => {
+  currentConversation.title = chatTitle.value.trim() || defaultTitle;
+  renderConversations();
+});
+chatFilter.addEventListener('input', renderConversations);
+chatTitle.addEventListener('blur', saveConversations);
+renderConversations();
+
+function setChatStatus(message) {
+  // Messages appear as notifications sliding in from the top instead of inside the composer.
+  chatStatus.textContent = '';
+  chatStatus.hidden = true;
+  if (message) window.showToast(message, { key: 'chat-status' });
+  else window.dismissToast('chat-status');
+}
+
+function updateComposer() {
+  const generating = Boolean(activeTurn);
+  const hasDraft = Boolean(promptField.value.trim()) || attachedFiles.size > 0;
+  sendMessage.hidden = generating && !hasDraft;
+  sendMessage.disabled = !selectedModel || !hasDraft || Boolean(activeTurn?.sendNext);
+  const sendLabel = generating ? 'Send after the answer (Send now interrupts)' : 'Send';
+  sendMessage.setAttribute('aria-label', sendLabel);
+  sendMessage.title = selectedModel ? sendLabel + ' (Enter)' : 'Choose a model first';
+  stopMessage.hidden = !generating || hasDraft; // while the AI works, a draft turns the stop button into the send arrow
+  promptField.readOnly = Boolean(activeTurn?.sendNext);
+  attachButton.disabled = false; // files can be added while an answer is being written; they go with the next message
+  // Model, thinking level and mode stay changeable while an answer is being written.
+  chatModeButton.disabled = generating;
+  codeModeButton.disabled = generating;
+  newChat.disabled = false;
+  incognitoToggle.disabled = generating;
+}
+
+function setWorkspaceMode(mode, animate = true) {
+  if (activeTurn || (animate && composer.dataset.mode === mode)) return;
+  const motion = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const controls = [promptField, modelPicker, composerThinking, microphone, sendMessage]
+    .filter((control) => !control.hidden);
+  const oldBounds = composer.getBoundingClientRect();
+  const previous = motion ? controls.map((element) => element.getBoundingClientRect()) : [];
+  for (const animation of modeAnimations) animation.cancel();
+  modeAnimations = [];
+  const isChat = mode === 'chat';
+  if (composer.dataset.mode !== mode) {
+    stopChatVideo();
+    // Before the chat has started, what was typed is one shared draft and stays when the mode changes.
+    // Once the chat is under way, each mode keeps its own draft.
+    drafts[composer.dataset.mode] = promptField.value;
+    if (hasMessages(currentConversation) || !promptField.value.trim()) promptField.value = drafts[mode];
+    setChatStatus('');
+  }
+  composer.dataset.mode = mode;
+  chatModeButton.setAttribute('aria-pressed', String(isChat));
+  codeModeButton.setAttribute('aria-pressed', String(!isChat));
+  filesButton.hidden = terminalButton.hidden = devButton.hidden = isChat;
+  attachButton.hidden = false;
+  attachments.hidden = attachedFiles.size === 0;
+  if (isChat) {
+    window.setChatTab?.('chat');
+    const dev = document.getElementById('dev-dialog');
+    if (dev.open) dev.close();
+    if (!terminalPane.closest('#editor-terminal-host')) terminalPane.hidden = true;
+    terminalButton.setAttribute('aria-expanded', 'false');
+  }
+  for (const row of chatLog.children) row.hidden = row.dataset.mode !== mode;
+  // A reply that is still being written is not in the history yet, but its bubbles are on screen.
+  chatLog.hidden = !(isChat ? chatMessages : messages).length && ![...chatLog.children].some((row) => !row.hidden);
+  followChatBottom = true;
+  syncChatScrollPosition();
+  promptField.rows = isChat ? 1 : 3;
+  promptField.placeholder = isChat ? 'Ask anything…' : 'Ask anything… @ files, $ skills, / commands';
+  if (isChat) {
+    attachButton.after(promptField);
+    composer.querySelector('.toolbar').before(attachmentsTray);
+  }
+  else {
+    // The reply banner sits above the text field, with the attachments just above the field.
+    document.getElementById('reply-context').after(promptField);
+    promptField.before(attachmentsTray);
+  }
+  (isChat ? microphone : agentMode).before(modelPicker, composerThinking);
+  updateComposer();
+  composer.dispatchEvent(new Event('workspace-mode'));
+  if (!motion) return;
+
+  const bounds = composer.getBoundingClientRect();
+  const positions = controls.map((element) => element.getBoundingClientRect());
+  const timing = { duration: 240, easing: 'cubic-bezier(.22,.75,.25,1)' };
+  modeAnimations.push(composer.animate([
+    { height: `${oldBounds.height}px` }, { height: `${bounds.height}px` },
+  ], timing));
+  modeAnimations.push(...controls.map((element, index) => {
+    const current = positions[index];
+    const start = previous[index];
+    const x = (start.x - oldBounds.x) - (current.x - bounds.x);
+    const y = (start.y - oldBounds.y) - (current.y - bounds.y);
+    return element.animate([
+      { transform: `translate(${x}px, ${y}px)` },
+      { transform: 'translate(0, 0)' },
+    ], timing);
+  }));
+  if (!isChat) modeAnimations.push(agentMode.animate([{ opacity: 0 }, { opacity: 1 }], timing));
+}
+
+chatModeButton.addEventListener('click', () => switchMode('chat'));
+codeModeButton.addEventListener('click', () => switchMode('code'));
+setWorkspaceMode('chat', false);
+
+function updateTokens(result) {
+  inputTokens += result.inputTokens;
+  outputTokens += result.outputTokens;
+  document.getElementById('input-tokens').textContent = tokenFormat.format(inputTokens);
+  document.getElementById('output-tokens').textContent = tokenFormat.format(outputTokens);
+  document.getElementById('total-tokens').textContent = tokenFormat.format(inputTokens + outputTokens);
+  document.getElementById('usage-note').textContent = 'Totals for completed requests this session, across all providers.';
+}
+
+// A picture goes to the model at a size it can use: a phone photo of 4-12 MB becomes about 0.3-0.8 MB (long side 2048 px,
+// JPEG), small pictures are sent as they are. Returns base64.
+async function prepareImage(file) {
+  const longSide = 2048;
+  const bitmap = await createImageBitmap(file);
+  try {
+    if (file.size <= 1.5 * 1024 * 1024 && Math.max(bitmap.width, bitmap.height) <= longSide) return new Uint8Array(await file.arrayBuffer()).toBase64();
+    const ratio = Math.min(1, longSide / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+    const context = canvas.getContext('2d');
+    // JPEG has no transparency: a transparent PNG keeps its alpha as PNG, everything else goes as a JPEG on white.
+    const keepAlpha = /png/i.test(file.type) || /\.png$/i.test(file.name);
+    if (!keepAlpha) { context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height); }
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, keepAlpha ? 'image/png' : 'image/jpeg', 0.88));
+    if (!blob || (keepAlpha && blob.size > 3 * 1024 * 1024)) {
+      const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+      return new Uint8Array(await (jpeg ?? file).arrayBuffer()).toBase64();
+    }
+    return new Uint8Array(await blob.arrayBuffer()).toBase64();
+  } finally { bitmap.close(); }
+}
+
+async function buildMessage(text, files) {
+  checkAttachmentLimits(files);
+
+  const message = { role: 'user', content: text, promptText: text };
+  for (const file of files) {
+    if (/^image\/(?:png|jpeg|webp)$/.test(file.type) || /\.(?:png|jpe?g|webp)$/i.test(file.name)) {
+      message.thumbnails ??= [];
+      const bitmap = await createImageBitmap(file);
+      const ratio = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+      canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      message.thumbnails.push({ name: file.name, src: canvas.toDataURL('image/webp', 0.68) });
+      message.images ??= [];
+      message.images.push(await prepareImage(file));
+    } else if (file.type.startsWith('text/') || /\.(?:txt|md|csv|log|json|xml|ya?ml|toml|ini|js|ts|html|css|py|c|cpp|h|cs|go|rs|sh|ps1|sql)$/i.test(file.name)) {
+      if (file.size > maxTextAttachment) throw new Error(`${file.name} is over the ${Math.round(maxTextAttachment / 1048576)} MB text file limit.`);
+      const body = await file.text();
+      message.attachedFiles ??= [];
+      message.attachedFiles.push({ name: file.name, size: file.size, mime: file.type || 'text/plain', preview: body.slice(0, 6000) });
+      message.content += `\n\n--- ${file.name} ---\n${body}`;
+    } else {
+      throw new Error(`${file.name} is unsupported. Attach text or a PNG, JPEG, or WebP image.`);
+    }
+  }
+  return message;
+}
+
+// A divider when the conversation continues with a different model ("Context handoff").
+function appendHandoff(from, to, scope = composer.dataset.mode) {
+  if (!from?.provider || !to?.provider || (from.provider === to.provider && from.model === to.model)) return;
+  const row = document.createElement('div');
+  row.className = 'handoff';
+  row.dataset.mode = scope;
+  row.setAttribute('role', 'separator');
+  const label = document.createElement('span');
+  label.className = 'handoff-label';
+  const icon = document.createElement('i');
+  icon.className = 'ph ph-arrows-left-right';
+  icon.setAttribute('aria-hidden', 'true');
+  const title = document.createElement('strong');
+  title.textContent = 'Model changed';
+  const side = (entry) => {
+    const part = document.createElement('span');
+    part.className = 'handoff-model';
+    part.append(modelMark(entry.model, entry.provider, 14), modelDisplay(entry.model, entry.provider).label);
+    return part;
+  };
+  const arrow = document.createElement('span');
+  arrow.className = 'handoff-arrow';
+  arrow.textContent = '→';
+  label.append(icon, title, side(from), arrow, side(to));
+  row.append(label);
+  row.setAttribute('aria-label', `Model changed from ${modelDisplay(from.model, from.provider).label} to ${modelDisplay(to.model, to.provider).label}`);
+  chatLog.append(row);
+}
+
+// ---------- Context compaction ----------
+// The chat on screen stays complete and a divider marks the point; the helpers live in context-compaction.js.
+let compacting = false;
+
+function appendCompactDivider(note, scope = composer.dataset.mode) {
+  const row = document.createElement('div');
+  row.className = 'handoff compact-divider';
+  row.dataset.mode = scope;
+  row.setAttribute('role', 'separator');
+  const label = document.createElement('span');
+  label.className = 'handoff-label';
+  const icon = document.createElement('i');
+  icon.className = 'ph ph-arrows-in-line-vertical';
+  icon.setAttribute('aria-hidden', 'true');
+  const title = document.createElement('strong');
+  title.textContent = 'Context compacted';
+  const detail = document.createElement('span');
+  detail.className = 'compact-note';
+  detail.textContent = note;
+  label.append(icon, title, detail);
+  row.append(label);
+  chatLog.append(row);
+  syncChatScrollPosition();
+}
+
+async function compactContext({ auto = false, focus = '' } = {}) {
+  // Auto-compaction runs inside the turn that is about to be sent, so only a manual one waits for it.
+  if ((activeTurn && !auto) || compacting) {
+    if (!auto) setChatStatus('Wait for the current reply to finish.');
+    return false;
+  }
+  const history = composer.dataset.mode === 'chat' ? chatMessages : messages;
+  const live = modelHistory(history);
+  if (live.length < 4) {
+    if (!auto) setChatStatus('Nothing to compact yet: the conversation is still short.');
+    return false;
+  }
+  const model = selectedModel;
+  const provider = selectedProvider;
+  if (!model) return false;
+  const mode = composer.dataset.mode === 'chat' ? 'chat' : agentMode.value;
+  compacting = true;
+  setChatStatus(auto ? 'Context is almost full. Compacting before sending…' : 'Compacting context…');
+  try {
+    const summary = await aiService.summarize({
+      provider, model, mode, focus,
+      messages: live.map(({ role, content, promptText, label, model: usedModel, provider: usedProvider, usage, webEvidence }) =>
+        ({ role, content: String(promptText || content || ''), label, model: usedModel, provider: usedProvider, usage, webEvidence })),
+    });
+    if (!summary || summary.length < 40) throw new Error('The model returned no summary.');
+    const last = history.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens);
+    const before = last?.usage.contextTokens ?? live.reduce((sum, message) => sum + estimateTokens(message.content), 0);
+    const after = estimateTokens(summary) + 40;
+    const note = `~${compact.format(before)} → ~${compact.format(after)} tokens`;
+    history.push({ role: 'assistant', content: summary, compact: true, compactNote: note, label: 'Context summary' });
+    // The ring and counters follow the new, smaller context until the next reply measures it for real.
+    if (last) last.usage = { ...last.usage, contextTokens: after };
+    appendCompactDivider(note);
+    currentConversation.updatedAt = Date.now();
+    saveConversations();
+    renderTurnStats();
+    setChatStatus(auto ? '' : `Context compacted: ${note}.`);
+    return true;
+  } catch (error) {
+    setChatStatus((auto ? 'Could not compact automatically: ' : 'Could not compact: ') + aiError(error));
+    return false;
+  } finally {
+    compacting = false;
+  }
+}
+
+function previewAttachedFile(name, info, getText) {
+  let dlg = document.getElementById('chat-file-preview');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'chat-file-preview';
+    dlg.className = 'home-attach-preview';
+    dlg.setAttribute('closedby', 'any');
+    document.body.append(dlg);
+  }
+  const head = document.createElement('header');
+  const title = document.createElement('strong');
+  title.textContent = name;
+  title.style.flex = '1';
+  title.style.minWidth = '0';
+  title.style.overflow = 'hidden';
+  title.style.textOverflow = 'ellipsis';
+  title.style.whiteSpace = 'nowrap';
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'icon-button';
+  copyBtn.title = 'Copy text';
+  copyBtn.innerHTML = '<i class="ph ph-copy" aria-hidden="true"></i>';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'icon-button';
+  closeBtn.title = 'Close';
+  closeBtn.innerHTML = '<i class="ph ph-x" aria-hidden="true"></i>';
+  closeBtn.addEventListener('click', () => dlg.close());
+  head.append(title, copyBtn, closeBtn);
+  const pre = document.createElement('pre');
+  pre.style.margin = '0';
+  pre.style.maxHeight = '65vh';
+  pre.style.overflow = 'auto';
+  pre.style.padding = '12px';
+  pre.style.borderRadius = '8px';
+  pre.style.background = '#0d0d0f';
+  pre.style.fontSize = '12.5px';
+  pre.style.lineHeight = '1.5';
+  pre.style.whiteSpace = 'pre-wrap';
+  pre.style.wordBreak = 'break-word';
+  pre.textContent = 'Loading…';
+  dlg.replaceChildren(head, pre);
+  if (!dlg.open) dlg.showModal();
+  void Promise.resolve().then(getText).then((text) => {
+    const content = String(text ?? '').trim();
+    pre.textContent = content || 'No text preview available.';
+    copyBtn.onclick = () => { if (content) void navigator.clipboard?.writeText(content); };
+  }).catch(() => { pre.textContent = 'Could not read file preview.'; });
+}
+
+function appendMessage(role, content, files = [], savedImages = [], savedMessage) {
+  const row = document.createElement('article');
+  row.className = `chat-message ${role}`;
+  row.dataset.mode = composer.dataset.mode;
+  const body = document.createElement('div');
+  body.className = 'message-body';
+  row.append(body);
+  const pictures = files.filter((file) => /^image\/(?:png|jpeg|webp|gif)$/.test(file.type));
+  queueMicrotask(() => {
+    if (typeof recordArtifact !== 'function') return;
+    for (const file of files) {
+      const thumb = row.querySelector(`.message-images img[alt="${CSS.escape(file.name)}"]`);
+      recordArtifact({ kind: 'attachment', name: file.name, src: thumb?.src, row });
+    }
+  });
+  const others = files.filter((file) => !pictures.includes(file));
+  const savedDocs = !others.length && Array.isArray(savedMessage?.attachedFiles) ? savedMessage.attachedFiles : [];
+  const docItems = others.length
+    ? others.map((file) => ({ name: file.name, size: file.size, type: file.type || '', getText: () => file.text() }))
+    : savedDocs.map((item) => ({ name: item.name, size: item.size, type: item.mime || '', getText: () => item.preview || '' }));
+  if (docItems.length) {
+    const wrap = document.createElement('div');
+    wrap.className = 'message-files';
+    for (const item of docItems) {
+      const info = typeof describeFile === 'function' ? describeFile({ name: item.name, type: item.type }) : { kind: 'file', icon: 'file', label: 'File' };
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'file-card';
+      card.dataset.kind = info.kind;
+      card.title = item.name;
+      const tile = document.createElement('span');
+      tile.className = 'file-tile';
+      tile.innerHTML = `<i class="ph-fill ph-${info.icon}" aria-hidden="true"></i>`;
+      const textWrap = document.createElement('span');
+      textWrap.className = 'file-text';
+      const strong = document.createElement('strong');
+      strong.textContent = item.name;
+      const small = document.createElement('small');
+      small.textContent = [info.label, Number.isFinite(item.size) && typeof fileSize === 'function' ? fileSize(item.size) : ''].filter(Boolean).join(' · ');
+      textWrap.append(strong, small);
+      card.append(tile, textWrap);
+      card.addEventListener('click', () => previewAttachedFile(item.name, info, item.getText));
+      wrap.append(card);
+    }
+    row.prepend(wrap);
+  }
+  if (pictures.length || savedImages.length) {
+    const strip = document.createElement('div');
+    strip.className = 'message-images';
+    for (const file of pictures) {
+      const picture = document.createElement('img');
+      picture.src = URL.createObjectURL(file);
+      picture.alt = file.name;
+      makeImageInspectable(picture, file.name);
+      strip.append(picture);
+    }
+    for (const [index, { name, src }] of savedImages.entries()) {
+      if (!src.startsWith('data:image/webp;base64,')) continue;
+      const image = document.createElement('img');
+      image.alt = name;
+      image.src = src;
+      makeImageInspectable(image, name, async () => {
+        if (!savedMessage?.imageIds?.length && !savedMessage?.images?.length) return src;
+        await hydrateImages([savedMessage]);
+        const data = savedMessage.images?.[index];
+        if (!data) return src;
+        const type = data.startsWith('/9j/') ? 'image/jpeg' : data.startsWith('UklGR') ? 'image/webp' : 'image/png';
+        return 'data:' + type + ';base64,' + data;
+      });
+      strip.append(image);
+    }
+    row.prepend(strip);
+  }
+  chatLog.append(row);
+  chatLog.hidden = false;
+  syncChatScrollPosition();
+  if (content) renderMessage(body, content, { workspaceLinks: role === 'assistant' });
+  else if (role === 'user' && (docItems.length || pictures.length || savedImages.length)) body.hidden = true;
+  return { row, body };
+}
+
+function updateWorkStatus(turn, finished = false) {
+  turn.workStatus.toggleAttribute('data-working', !finished);
+  const elapsed = formatWorkDuration(performance.now() - turn.startedAt);
+  turn.workDots.hidden = finished;
+  turn.workTime.textContent = (finished ? 'Worked for ' : 'Working for ') + elapsed;
+}
+
+function showGeneratedImages(row, images) {
+  const gallery = document.createElement('div');
+  gallery.className = 'generated-images';
+  const strip = document.createElement('div');
+  strip.className = 'image-strip';
+  const figures = [];
+  for (const image of images) {
+    if (!/^image\/(?:png|jpeg|webp|gif)$/.test(image.mime)) continue;
+    const bytes = Uint8Array.fromBase64(image.data);
+    const url = URL.createObjectURL(new Blob([bytes], { type: image.mime }));
+    const figure = document.createElement('figure');
+    const picture = document.createElement('img');
+    picture.src = url;
+    picture.alt = 'Generated image';
+    picture.loading = 'lazy';
+    makeImageInspectable(picture, image.name);
+    const save = document.createElement('a');
+    save.href = url;
+    save.download = image.name;
+    save.className = 'image-save';
+    save.title = 'Save image';
+    save.setAttribute('aria-label', 'Save image');
+    save.innerHTML = '<i class="ph ph-download-simple" aria-hidden="true"></i>';
+    figure.append(picture, save);
+    gallery.append(figure);
+    figures.push(figure);
+    const thumb = document.createElement('button');
+    thumb.type = 'button';
+    thumb.className = 'image-thumb';
+    thumb.setAttribute('aria-label', 'Show image ' + figures.length);
+    const small = document.createElement('img');
+    small.src = url;
+    small.alt = '';
+    thumb.append(small);
+    const select = () => {
+      for (const other of figures) other.hidden = other !== figure;
+      for (const button of strip.children) button.setAttribute('aria-pressed', String(button === thumb));
+    };
+    thumb.addEventListener('click', select);
+    strip.append(thumb);
+    if (row.isConnected && typeof recordArtifact === 'function') recordArtifact({ kind: 'image', name: image.name || 'Generated image', src: url, row, figure, select });
+  }
+  if (figures.length > 1) {
+    gallery.classList.add('gallery');
+    gallery.append(strip);
+    strip.firstChild.click();
+  }
+  // What the pictures cost, where the service says so (subscriptions do not).
+  const priced = images.filter((image) => Number.isFinite(image.cost));
+  if (priced.length) {
+    const total = priced.reduce((sum, image) => sum + image.cost, 0);
+    showImageCost(row, total);
+  }
+  row.querySelector('.message-body').after(gallery);
+  syncChatScrollPosition();
+}
+
+function renderTurnReply(turn) {
+  renderMessage(turn.response.body, turn.reply, { workspaceLinks: true });
+  if (turn === activeTurn) syncChatScrollPosition();
+}
+
+let activeChatVideo;
+function stopChatVideo() {
+  if (!activeChatVideo) return;
+  const { player, button, notice, url } = activeChatVideo;
+  activeChatVideo = null;
+  if (url) {
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    URL.revokeObjectURL(url);
+  }
+  player.hidden = true;
+  button.hidden = button.disabled = false;
+  notice.textContent = '';
+}
+
+function showChatVideos(row, videos, owner) {
+  const attachments = document.createElement('div');
+  attachments.className = 'chat-videos';
+  for (const { name, path, mime } of videos) {
+    if (typeof path !== 'string' || !['video/mp4', 'video/webm'].includes(mime)) continue;
+    const card = document.createElement('figure');
+    card.className = 'chat-video';
+    const caption = document.createElement('figcaption');
+    caption.textContent = name;
+    const player = document.createElement('video');
+    player.controls = true;
+    player.hidden = true;
+    player.setAttribute('aria-label', name);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'action-button';
+    button.textContent = 'Play video';
+    const notice = document.createElement('small');
+    notice.className = 'chat-video-notice';
+    notice.setAttribute('role', 'status');
+    player.addEventListener('error', () => {
+      if (activeChatVideo?.player !== player) return;
+      stopChatVideo();
+      notice.textContent = 'Could not play this video.';
+    });
+    button.addEventListener('click', async () => {
+      stopChatVideo();
+      const playback = activeChatVideo = { player, button, notice };
+      button.disabled = true;
+      notice.textContent = 'Loading video…';
+      try {
+        const { bytes } = await window.relayViewer.read(path);
+        if (activeChatVideo !== playback) return;
+        if (!player.isConnected) { stopChatVideo(); return; }
+        playback.url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        player.src = playback.url;
+        player.hidden = false;
+        button.hidden = true;
+        notice.textContent = '';
+        void player.play().catch(() => {});
+      } catch (error) {
+        if (activeChatVideo !== playback) return;
+        stopChatVideo();
+        notice.textContent = aiError(error);
+      }
+    });
+    card.append(caption, button, player, notice);
+    attachments.append(card);
+    if (typeof recordArtifact === 'function') recordArtifact({ kind: 'video', name, path, row, target: card }, owner);
+  }
+  if (attachments.childElementCount) row.querySelector('.message-body').after(attachments);
+  if (owner === currentConversation) syncChatScrollPosition();
+}
+
+aiService.onChatProgress((id, delta) => {
+  const turn = turns.get(id);
+  if (!turn?.response) return;
+  turn.workDots.dataset.phase = 'writing';
+  turn.reply += delta;
+  if (!turn.stopRequested && turn === activeTurn) setChatStatus('');
+  if (turn.renderTimer !== undefined) return;
+  turn.renderTimer = setTimeout(() => {
+    turn.renderTimer = undefined;
+    if (turns.get(id) === turn) renderTurnReply(turn);
+  }, 70);
+});
+
+// Approvals are a small inline card in the chat, under the activity of the turn that asks, instead of
+// a modal window. Details (a command, a diff) are folded away until asked for.
+function resolveApproval(allowed, turn = activeTurn) {
+  const pending = turn?.approval;
+  if (!pending) return;
+  const { id, card } = pending;
+  turn.approval = null;
+  if (card?.isConnected) {
+    card.dataset.state = allowed ? 'allowed' : 'denied';
+    card.replaceChildren(Object.assign(document.createElement('span'), { className: 'approval-result', textContent: (allowed ? (pending.kind === 'code-mode' ? 'Accepted · ' : 'Allowed · ') : 'Denied · ') + (card.dataset.summary ?? '') }));
+    setTimeout(() => card.remove(), allowed ? 1200 : 2400);
+  }
+  aiService.approve(id, allowed);
+}
+
+function appendDiff(target, diff) {
+  function append(text, style) {
+    const part = document.createElement('span');
+    part.className = style;
+    part.textContent = text.replaceAll('\r', '␍');
+    target.append(part);
+  }
+  if (!diff.hunks) {
+    append('Before\n', 'diff-location');
+    append(`${diff.before}\n`, 'diff-removed');
+    append('After\n', 'diff-location');
+    append(diff.after, 'diff-added');
+    return;
+  }
+  for (const hunk of diff.hunks) {
+    append(`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@\n`, 'diff-location');
+    let style = '';
+    let lines = [];
+    for (const line of hunk.lines) {
+      const next = { '+': 'diff-added', '-': 'diff-removed', '\\': 'diff-location' }[line[0]] ?? '';
+      if (lines.length && next !== style) {
+        append(`${lines.join('\n')}\n`, style);
+        lines = [];
+      }
+      style = next;
+      lines.push(line);
+    }
+    if (lines.length) append(`${lines.join('\n')}\n`, style);
+  }
+}
+
+function showApprovalCard(turn, action) {
+  const card = document.createElement('div');
+  card.className = 'approval-inline';
+  card.setAttribute('role', 'group');
+  card.setAttribute('aria-label', 'Approval needed');
+  const kind = String(action.title ?? '').replace(/^Approve\s+/i, '').replace(/^./, (letter) => letter.toUpperCase()) || 'Action';
+  const detail = typeof action.preview === 'string' ? action.preview.split('\n')[0].trim().slice(0, 140) : '';
+  let subject = String(action.subject ?? '');
+  try { subject = new URL(subject).host || subject; } catch { /* not a URL: a path or a folder */ }
+  const codeMode = action.kind === 'code-mode';
+  const summary = [kind, detail].filter(Boolean).join(': ');
+  card.dataset.summary = summary;
+
+  const line = document.createElement('div');
+  line.className = 'approval-line';
+  const icon = document.createElement('i');
+  icon.className = codeMode ? 'ph ph-code' : 'ph ph-hand-pointing';
+  icon.setAttribute('aria-hidden', 'true');
+  const text = document.createElement('span');
+  text.className = 'approval-text';
+  const strong = document.createElement('b');
+  strong.textContent = kind;
+  text.append(strong);
+  if (detail) text.append(' · ' + detail);
+  if (subject) text.append(Object.assign(document.createElement('small'), { textContent: ' ' + subject, className: 'approval-subject' }));
+  const buttons = document.createElement('span');
+  buttons.className = 'approval-actions';
+  const deny = Object.assign(document.createElement('button'), { type: 'button', className: 'approval-deny', textContent: 'Deny' });
+  const allow = Object.assign(document.createElement('button'), { type: 'button', className: 'approval-allow', textContent: codeMode ? 'Accept' : 'Allow' });
+  // Only the user's own click counts for Code mode (a stopped turn also ends an approval).
+  deny.addEventListener('click', () => { if (codeMode && turn.owner) turn.owner.codeDeclined = true; resolveApproval(false, turn); });
+  allow.addEventListener('click', () => { if (codeMode) turn.continueInCode = true; resolveApproval(true, turn); });
+  buttons.append(deny, allow);
+  line.append(icon, text);
+
+  // A command or a diff is shown on request.
+  const more = action.diff || (typeof action.preview === 'string' && (action.preview.includes('\n') || action.preview.length > 140));
+  if (more) {
+    const toggle = Object.assign(document.createElement('button'), { type: 'button', className: 'approval-more', textContent: 'Details' });
+    toggle.setAttribute('aria-expanded', 'false');
+    const body = document.createElement('pre');
+    body.className = 'approval-details';
+    body.hidden = true;
+    if (action.diff) appendDiff(body, action.diff); else body.textContent = action.preview;
+    toggle.addEventListener('click', () => {
+      body.hidden = !body.hidden;
+      toggle.setAttribute('aria-expanded', String(!body.hidden));
+    });
+    line.append(toggle);
+    line.append(buttons);
+    card.append(line, body);
+  } else {
+    line.append(buttons);
+    card.append(line);
+  }
+  (turn.response?.row ?? chatLog).append(card);
+  syncChatScrollPosition();
+  card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  return card;
+}
+
+aiService.onApproval((turnId, action) => {
+  const turn = turns.get(turnId);
+  if (!turn || turn.stopRequested) {
+    aiService.approve(action.id, false);
+    return;
+  }
+  if (turn.approval) resolveApproval(false, turn);
+  turn.approval = { ...action, card: showApprovalCard(turn, action) };
+  if (turn !== activeTurn && turn.owner) window.showToast(`${turn.owner.title}: waiting for your approval`, { key: 'approval-' + turn.id, kind: 'info', duration: 6000 });
+});
+
+function beginImageProgress(card, verb = 'Creating image') {
+  clearInterval(card.timer);
+  delete card.dataset.done;
+  const label = document.createElement('span');
+  label.setAttribute('role', 'status');
+  const bar = document.createElement('div');
+  bar.className = 'image-progress-bar';
+  const fill = document.createElement('i');
+  bar.append(fill);
+  card.replaceChildren(label, bar);
+  const started = performance.now();
+  const tick = () => {
+    const seconds = (performance.now() - started) / 1000;
+    const percent = Math.min(97, Math.round(100 * (1 - Math.exp(-seconds / 11))));
+    label.textContent = verb + ' · ' + percent + '%';
+    fill.style.width = percent + '%';
+  };
+  tick();
+  card.timer = setInterval(tick, 250);
+}
+
+function showImageFailure(card, row, error, retry) {
+  card.dataset.done = 'failed';
+  const message = document.createElement('span');
+  message.textContent = error || 'Image generation failed.';
+  card.replaceChildren(message);
+  if (!retry) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'action-button';
+  button.textContent = 'Retry image';
+  button.addEventListener('click', async () => {
+    if (activeTurn) return;
+    const id = crypto.randomUUID();
+    const retryTurn = activeTurn = { id, imageRetry: true };
+    updateComposer();
+    setChatStatus('');
+    beginImageProgress(card);
+    try {
+      const result = await aiService.retryImage({ ...retry, id });
+      if (result.cancelled) showImageFailure(card, row, error, retry);
+      else {
+        showGeneratedImages(row, [result.image]);
+        recordGeneratedImages(assistantMessagesByRow.get(row), [result.image]);
+        saveConversations();
+        card.remove();
+      }
+    } catch (error) {
+      showImageFailure(card, row, aiError(error), retry);
+    } finally {
+      clearInterval(card.timer);
+      activeTurn = null;
+      stopMessage.disabled = false;
+      updateComposer();
+      setChatStatus('');
+      if (retryTurn.sendNext) void submitPrompt();
+    }
+  });
+  card.append(button);
+}
+
+aiService.onTool((id, action) => {
+  const turn = turns.get(id);
+  if (!turn?.response) return;
+  if (action.workspaceEdit) {
+    const edited = window.relayEditor?.fileEdited(action.workspaceEdit, id);
+    if (edited) action = { ...action, label: 'Using Code Editor · ' + action.workspaceEdit.verb + ' ' + edited };
+    else if (!action.label) return;
+  }
+  if (action.steered) { onSteered(turn, action.steered); return; }
+  if (action.subagent) { window.updateSubagent?.(action.subagent, turn.owner ?? currentConversation); return; }
+  if (action.todos) { window.setTasks?.(action.todos, turn.owner ?? currentConversation); return; }
+  if (action.workspaceEdit?.path && turn.owner) {
+    window.relayChatChanges.noteFile(turn.owner, action.workspaceEdit.path);
+    turn.owner.edited = true;
+    turn.wroteFiles = true;
+  }
+  if (action.widget && window.relayWidgets) {
+    (turn.widgets ??= []).push(window.relayWidgets.stored(action.widget));
+    window.relayWidgets.attach(turn.response.row, action.widget);
+    if (turn.response.row.isConnected) syncChatScrollPosition();
+    return;
+  }
+  // Every step is also kept for the Trajectory view.
+  let recordedStep = null;
+  if (action.label || action.command || action.connector?.status === 'Running') {
+    const label = action.label ?? (action.connector ? 'Using ' + action.connector.name + ' · ' + (action.connector.toolTitle ?? action.connector.tool) : '');
+    recordedStep = { at: Date.now(), label, ...(action.url && { url: action.url }),
+      ...(action.generatedImageId && { generatedImageId: action.generatedImageId }),
+      ...(action.command && { command: String(action.command.text ?? '').slice(0, 400), output: String(action.command.output ?? '').slice(0, 1500), exit: action.command.exit }),
+      ...(action.sources?.length && { sources: action.sources.slice(0, 6).map((source) => source?.url).filter(Boolean) }) };
+    (turn.steps ??= []).push(recordedStep);
+  }
+  const visible = turn === activeTurn;
+  if (action.visual) {
+    try { window.relayVisuals.attach(turn.response.row, action.visual); (turn.visuals ??= []).push(action.visual); turn.effects++; if (visible) syncChatScrollPosition(); }
+    catch { action.label = 'Could not draw that'; }
+  }
+  if (action.screenshot?.data && ['image/jpeg', 'image/png'].includes(action.screenshot.mime)) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = action.label;
+    const strip = document.createElement('div');
+    strip.className = 'activity-screenshot';
+    const picture = document.createElement('img');
+    picture.alt = 'Browser screenshot';
+    picture.src = `data:${action.screenshot.mime};base64,${action.screenshot.data}`;
+    makeImageInspectable(picture, 'browser-screenshot');
+    strip.append(picture);
+    details.append(summary, strip);
+    showActivity(turn).append(details);
+    setActivityLine(turn, action.label);
+    turn.effects++;
+    if (visible) syncChatScrollPosition();
+    return;
+  }
+  if (action.memoryNote) {
+    if (!settingsControls['auto-memory'].checked || !settingsControls['use-memory'].checked || (action.project && action.project !== currentProject())) return;
+    const before = savedNotes.length;
+    const error = remember(action.memoryNote, action.project ? 'project' : 'global');
+    if (error) action.label = error;
+    else if (savedNotes.length > before) showToast('Saved to memory: ' + action.memoryNote.slice(0, 120), { kind: 'info', key: 'memory-saved' });
+  }
+  if (action.memoryForget) {
+    if (!settingsControls['use-memory'].checked || (action.project && action.project !== currentProject())) return;
+    const removed = forgetMemory(action.memoryForget, action.project ? currentProject() : undefined);
+    action.label = removed ? 'Forgot ' + (removed === 1 ? 'a memory' : removed + ' memories') : 'Nothing matching in memory';
+    if (removed) showToast(action.label, { kind: 'info', key: 'memory-saved' });
+  }
+  const activity = showActivity(turn);
+  turn.workDots.dataset.phase = action.thinking || action.thinkingText ? 'thinking' : 'tools';
+  if (action.thinking || action.thinkingText) {
+    let block = activity.querySelector('[data-thinking-step]');
+    if (!block) {
+      // An expandable "Thinking" block (same chevron as the step list) that holds the model's reasoning text.
+      // The model's own headline can be confusing (it may echo the user's words), so it is only a tooltip.
+      block = document.createElement('details');
+      block.className = 'thinking-block';
+      block.dataset.thinkingStep = '';
+      const summary = document.createElement('summary');
+      const label = document.createElement('span');
+      label.textContent = 'Thinking';
+      if (action.title) summary.title = action.title;
+      const caret = document.createElement('i');
+      caret.className = 'ph ph-caret-down thinking-caret';
+      caret.setAttribute('aria-hidden', 'true');
+      summary.append(label, caret);
+      const text = document.createElement('div');
+      text.className = 'thinking-text';
+      block.append(summary, text);
+      activity.prepend(block);
+      turn.thinkingTitle = 'Thinking';
+      setActivityLine(turn, 'Thinking…', false);
+    }
+    if (action.thinkingText) {
+      const text = block.querySelector('.thinking-text');
+      const joined = text.textContent + action.thinkingText;
+      // The "[Activity] heading" line some models start with is bookkeeping, not thinking.
+      text.textContent = joined.replace(/^\s*\[Activity\][^\n]*\n?/i, '').slice(-60000);
+      block.dataset.hasText = text.textContent.trim() ? 'true' : 'false';
+      if (visible && block.open) text.scrollTop = text.scrollHeight;
+    }
+    return;
+  }
+  if (action.searching || action.searchFinished || action.query) {
+    // The search line is a step row like the others: globe icon, "Web" tag, then what is happening.
+    const status = turn.searchStatus ?? document.createElement('div');
+    status.setAttribute('role', 'status');
+    const searchLabel = action.searching && action.searchQuery ? `${action.label} ${action.searchQuery}` : action.label;
+    const searchRow = stepRow(/^Using /.test(searchLabel) ? searchLabel : 'Using Web · ' + searchLabel);
+    status.className = searchRow.className;
+    status.replaceChildren(...searchRow.childNodes);
+    setActivityLine(turn, action.label, !turn.searchStatus);
+    turn.activityState.className = 'ph ph-globe-simple activity-state';
+    turn.searchSummary = action.searching ? 'Web search interrupted' : action.label;
+    if (!turn.searchStatus) activity.append(status);
+    turn.searchStatus = action.searching ? status : null;
+    if (action.searching) turn.effects++;
+    if (!action.sources?.length) {
+      if (visible) syncChatScrollPosition();
+      return;
+    }
+  } else if (action.imageProgress) {
+    const { id, generator, editing } = action.imageProgress;
+    const existing = [...turn.response.row.querySelectorAll('.image-progress[data-done="failed"]')]
+      .find(card => generator && card.dataset.generator === generator);
+    const card = existing || document.createElement('div');
+    card.className = 'image-progress';
+    card.dataset.imageId = id;
+    card.dataset.generator = generator || '';
+    if (!existing) turn.activity.after(card);
+    beginImageProgress(card, editing ? 'Editing image' : 'Creating image');
+    turn.effects++;
+    return;
+  } else if (action.imageDone) {
+    const { id, failed, error, retry, image } = action.imageDone;
+    const row = turn.response.row;
+    const card = row.querySelector('.image-progress[data-image-id="' + CSS.escape(id) + '"]');
+    if (card) {
+      clearInterval(card.timer);
+      if (failed) showImageFailure(card, row, error, retry);
+      else card.remove();
+    }
+    if (!failed && image?.data && ['image/png', 'image/jpeg', 'image/webp'].includes(image.mime)) {
+      turn.generatedImageCount = (turn.generatedImageCount ?? 0) + 1;
+      const imageIndex = turn.generatedImageCount - 1;
+      turn.lastGeneratedImageIndex = imageIndex;
+      const stepRecord = (turn.steps ?? []).find((step) => step.generatedImageId === id);
+      if (stepRecord) {
+        stepRecord.imageIndex = imageIndex;
+        stepRecord.prompt = String(action.imageDone.revisedPrompt ?? '').slice(0, 4000);
+      }
+      const pendingRow = [...activity.querySelectorAll('.step-row[data-generated-image-id]')].find((node) => node.dataset.generatedImageId === id);
+      if (pendingRow) pendingRow.replaceWith(imageStepRow(pendingRow.dataset.label || 'Using Image · Generated Image', image));
+      // The prompt sent to the image model is kept with the steps, under "Working".
+      if (action.imageDone.revisedPrompt) activity.append(promptRow(action.imageDone.revisedPrompt));
+    }
+    return;
+  } else if (action.connector) {
+    const { id, name, tool, toolTitle, status } = action.connector;
+    (window.connectorNames ??= new Set()).add(name);
+    const cards = turn.connectorCards ??= new Map();
+    let card = cards.get(id);
+    const firstEvent = !card;
+    if (!card) {
+      card = document.createElement('div');
+      card.className = 'connector-call';
+      const icon = connectorMark(name);
+      const label = document.createElement('strong');
+      label.textContent = name;
+      const operation = document.createElement('code');
+      operation.textContent = toolTitle ?? tool;
+      card.append(icon, label, operation, document.createElement('small'));
+      activity.append(card);
+      cards.set(id, card);
+    }
+    card.lastChild.textContent = status;
+    card.dataset.status = status;
+    setActivityLine(turn, 'Using ' + name + ' · ' + (toolTitle ?? tool) + (status === 'Failed' ? ' (failed)' : ''), firstEvent);
+  } else if (action.runningCommand) {
+    let card = turn.runningCommandCard;
+    if (!card) {
+      card = document.createElement('div');
+      card.className = 'command-running';
+      const termIcon = document.createElement('i');
+      termIcon.className = 'ph ph-terminal-window command-icon';
+      termIcon.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.className = 'command-running-label';
+      label.textContent = 'Running command';
+      const code = document.createElement('code');
+      card.append(termIcon, label, code);
+      activity.append(card);
+      turn.runningCommandCard = card;
+    }
+    const command = action.runningCommand.text;
+    card.querySelector('code').textContent = command;
+    setActivityLine(turn, action.label ?? (command.startsWith('[VM] ') ? 'Using VM · Running Command' : 'Using Shell · Running Command'));
+    turn.effects++;
+    if (visible) syncChatScrollPosition();
+    return;
+  } else if (action.command) {
+    if (turn.runningCommandCard) {
+      turn.runningCommandCard.remove();
+      turn.runningCommandCard = null;
+    }
+    activity.append(commandOutputRow(action.command));
+    const tool = action.command.text.startsWith('[VM] ') ? 'VM' : 'Shell';
+    const status = action.command.exit == null || action.command.exit === 0 ? 'Ran Command' : 'Command Failed';
+    setActivityLine(turn, action.label ?? `Using ${tool} · ${status}`);
+  } else if (action.displayed && ['image/png', 'image/jpeg', 'image/webp'].includes(action.displayed.mime)) {
+    // "Displayed <file>" unfolds (same › as the command rows) to show which picture it was.
+    const details = document.createElement('details');
+    details.className = 'command-output displayed-image';
+    const summary = document.createElement('summary');
+    const icon = document.createElement('i');
+    icon.className = 'ph ph-image command-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    const verb = document.createElement('strong');
+    verb.textContent = 'Displayed';
+    const name = document.createElement('code');
+    name.textContent = action.displayed.name || 'image';
+    summary.append(icon, verb, name);
+    const strip = document.createElement('div');
+    strip.className = 'activity-screenshot';
+    const picture = document.createElement('img');
+    picture.alt = action.displayed.name || 'Displayed image';
+    picture.src = `data:${action.displayed.mime};base64,${action.displayed.data}`;
+    makeImageInspectable(picture, 'displayed-image');
+    strip.append(picture);
+    details.append(summary, strip);
+    activity.append(details);
+    setActivityLine(turn, action.label);
+  } else if (action.generatedImage?.data && ['image/png', 'image/jpeg', 'image/webp'].includes(action.generatedImage.mime)) {
+    const text = String(action.label ?? '');
+    if (recordedStep && Number.isInteger(turn.lastGeneratedImageIndex)) recordedStep.imageIndex = turn.lastGeneratedImageIndex;
+    activity.append(imageStepRow(text, action.generatedImage));
+    setActivityLine(turn, action.label);
+  } else {
+    const text = String(action.label ?? '');
+    // A progress event without a label is not a step: it would only add an empty row with a lone dot.
+    if (!text.trim() && !action.command && !action.url) return;
+    const last = activity.lastElementChild;
+    // Identical steps in a row (eight edits of the same file) become one row with a counter.
+    if (!action.generatedImageId && last?.classList.contains('step-row') && last.dataset.label === text) {
+      const count = Number(last.dataset.count || 1) + 1;
+      last.dataset.count = String(count);
+      let badge = last.querySelector('.step-count');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'step-count';
+        last.append(badge);
+      }
+      badge.textContent = '×' + count;
+      addStepDelta(last, action.delta);
+    } else {
+      const row = stepRow(text, action.url);
+      if (action.generatedImageId) row.dataset.generatedImageId = action.generatedImageId;
+      activity.append(row);
+      addStepDelta(row, action.delta);
+    }
+    setActivityLine(turn, action.label);
+  }
+  turn.effects++;
+  // A file was written, or a command ran (it may have written files): update "N files changed +x −y" right away.
+  // Step labels read "Using <Tool> · <what happened>"; what happened is what the checks below look at.
+  const stepText = String(action.label ?? '').replace(/^Using [^·]+ · /, '');
+  if ((action.command && !String(action.command.text ?? '').startsWith('[VM]')) || (/^Using (?:Workspace|Code Editor) · /.test(action.label ?? '') || !/^Using /.test(action.label ?? '')) && /^(Created|Updated|Edited|Wrote|Deleted|Removed|Moved|Renamed|Patched)\b/i.test(stepText)) {
+    // Only a chat whose agent wrote files or ran commands shows the changes pill.
+    const written = /^(?:Created|Updated|Edited|Wrote|Deleted|Removed|Patched) (?!folder )(.+)$/i.exec(stepText);
+    if (turn.owner) {
+      turn.owner.edited = true;
+      if (written) window.relayChatChanges.noteFile(turn.owner, written[1]);
+    }
+    turn.wroteFiles = true;
+    // A command does not say what it wrote: with no other chat at work, whatever changed is this chat's.
+    window.noteChatChanges?.(turn);
+  }
+  if (typeof recordArtifact === 'function') {
+    const row = turn.response.row;
+    const change = /^(Created|Updated|Edited|Wrote|Deleted) (.+)$/.exec(stepText);
+    // A 3D model is its own kind of result (its step reads like a file change otherwise).
+    if (action.design3d?.id) {
+      (turn.designs ??= new Map()).set(action.design3d.id, action.design3d);
+      recordArtifact({ kind: 'design3d', path: action.design3d.id, designId: action.design3d.id, name: action.design3d.title || '3D model', row });
+    } else if (change && !/^(?:folder) /.test(change[2]) && !/^Using 3D Design /.test(action.label ?? '')) recordArtifact({ kind: 'file', path: change[2], name: `${change[2].split(/[\\/]/).at(-1)} · ${change[1].toLowerCase()}`, row });
+    if (action.url) recordArtifact({ kind: 'page', url: action.url, title: action.title || action.url, row });
+    for (const source of action.sources ?? []) if (source?.url) recordArtifact({ kind: 'source', url: source.url, title: source.title || source.url, row });
+  }
+  if (action.officeDoc?.id) {
+    turn.officeDocs ??= new Map();
+    const prev = turn.officeDocs.get(action.officeDoc.id) ?? {};
+    turn.officeDocs.set(action.officeDoc.id, { ...prev, ...action.officeDoc });
+    if (turn.response?.row) window.renderOfficeCards?.(turn.response.row, [...turn.officeDocs.values()]);
+  }
+  if (action.sources?.length) {
+    const sources = document.createElement('ol');
+    sources.className = 'search-results tool-sources';
+    sources.setAttribute('aria-label', 'Sources');
+    renderSearchResults(sources, action.sources, false);
+    activity.append(sources);
+  }
+  if (visible) syncChatScrollPosition();
+});
+
+// Documents the agent made or changed during this turn (PDF, Word, Excel, Markdown ...) show up as cards under its reply;
+// a click opens them in the file viewer. They are found by comparing the workspace with the checkpoint taken before the turn.
+async function attachTurnFiles(turn, response, mode) {
+  if (mode === 'chat' || typeof window.renderFileCards !== 'function' || !window.relayChanges) return;
+  try {
+    const [latest] = await window.relayChanges.list();
+    if (!latest || latest.time < turn.wallStart - 2000) return;
+    const { changes } = await window.relayChanges.compare(latest.id);
+    const files = changes.filter((change) => change.status !== 'deleted' && window.isDocumentFile(change.path)).slice(0, 6).map(({ path }) => ({ path }));
+    if (!files.length) return;
+    const sizes = await window.relayViewer.stat(files.map((file) => file.path)).catch(() => ({}));
+    for (const file of files) file.size = sizes[file.path];
+    response.files = files;
+    if (turn.response?.row?.isConnected) window.renderFileCards(turn.response.row, files);
+    saveConversations();
+  } catch { /* the cards are a convenience */ }
+}
+
+// A message written while the AI works. It is handed to the running agent at once; the agent takes it in at its next
+// step (after the tool that is running, like a message typed into Claude Code or Codex) and the bubble then becomes a
+// normal message. Until then it shows "Send now", which stops the current step and sends it right away. If the backend
+// cannot take it in, or the answer ends first, it is sent as the next message.
+// Used by the quiz results: sends a message as if the user had typed it.
+// `hidden` is for the model only: the bubble shows `text`, the model gets `text` plus `hidden` (kept with the message).
+let hiddenForNext = '';
+let silentNext = false;
+window.relayChatSend = (text, hidden = '', { silent = false } = {}) => {
+  if (!selectedModel) { setChatStatus('Choose a model first.'); return false; }
+  if (activeTurn) { setChatStatus('Wait for the answer to finish first.'); return false; }
+  hiddenForNext = String(hidden ?? '');
+  silentNext = silent;
+  const draft = promptField.value;
+  promptField.value = text;
+  promptField.dispatchEvent(new Event('input', { bubbles: true }));
+  void submitPrompt();
+  // What the user had typed meanwhile (a draft) is put back.
+  if (draft.trim() && !promptField.value.trim()) promptField.value = draft;
+  return true;
+};
+
+async function queueMessage() {
+  const turn = activeTurn;
+  if (!turn || turn.imageRetry || turn.imageFlow) return;
+  const files = [...attachedFiles];
+  const typed = promptField.value.trim();
+  const text = typed || files.map((file) => file.name).join(', ');
+  if (!text) return;
+  const item = { token: crypto.randomUUID(), text, typed, files, replyTo: replyTarget, handed: false, delivered: false, row: null, message: null };
+  (turn.queue ??= []).push(item);
+  promptField.value = '';
+  setReplyTarget();
+  clearAttachments();
+  renderQueued(turn, item);
+  updateComposer();
+  promptField.focus();
+  try {
+    const message = await buildMessage(text, files);
+    message.promptText = typed;
+    item.message = message;
+    if (activeTurn === turn && !item.delivered) {
+      item.handed = Boolean(await aiService.steer(turn.id, { token: item.token, content: message.content, images: message.images ?? [] }));
+      if (item.handed && !item.delivered) renderQueuedActions(turn, item);
+    }
+  } catch (error) {
+    // Not something the AI can take (for example an unsupported file): it goes back into the text field.
+    withdrawQueued(turn, item, true);
+    setChatStatus(error?.message ?? 'That message could not be queued.');
+  }
+}
+function withdrawQueued(turn, item, restore) {
+  item.row?.remove();
+  turn.queue = (turn.queue ?? []).filter((entry) => entry !== item);
+  if (restore) {
+    promptField.value = promptField.value.trim() ? (promptField.value.trim() + '\n' + item.typed).trim() : item.typed;
+    for (const file of item.files) addAttachment(file);
+    promptField.focus();
+  }
+  updateComposer();
+}
+function renderQueued(turn, item) {
+  const view = appendMessage('user', item.typed, item.files);
+  const row = view.row ?? view;
+  row.classList.add('queued');
+  item.row = row;
+  renderQueuedActions(turn, item);
+  if (typeof syncChatScrollPosition === 'function') syncChatScrollPosition();
+}
+// The small actions under the bubble, made here (before the page decorates the message): Send now, Copy, and, while the
+// agent does not have it yet, Delete and Edit.
+function renderQueuedActions(turn, item) {
+  item.row.querySelector(':scope > .message-actions')?.remove();
+  const bar = document.createElement('div');
+  bar.className = 'message-actions queued-actions';
+  const now = document.createElement('button');
+  now.type = 'button';
+  now.className = 'queued-send';
+  now.textContent = 'Send now';
+  now.addEventListener('click', () => {
+    if (!activeTurn || activeTurn !== turn) return;
+    turn.sendNext = true;
+    stopActiveTurn();
+    updateComposer();
+  });
+  bar.append(now, actionButton('ph-copy', 'Copy', (button) => copyText(item.text, button)));
+  if (!item.handed) bar.append(actionButton('ph-trash', 'Delete', () => withdrawQueued(turn, item, false)), actionButton('ph-pencil-simple', 'Edit', () => withdrawQueued(turn, item, true)));
+  item.row.append(bar);
+}
+// The agent took the message in: it is a normal message now, and part of the conversation history.
+function onSteered(turn, token) {
+  const item = (turn.queue ?? []).find((entry) => entry.token === token);
+  if (!item || item.delivered) return;
+  // Taken in: the bubble moves up under the previous message (after the ones taken in before it), not staying below the answer.
+  const earlier = (turn.queue ?? []).filter((entry) => entry.delivered && entry.row?.isConnected).at(-1);
+  const anchor = earlier?.row ?? turn.user?.row ?? turn.user;
+  item.delivered = true;
+  if (item.row && anchor?.after) anchor.after(item.row);
+  item.row?.classList.remove('queued');
+  item.row?.querySelector(':scope > .message-actions')?.remove();
+  if (typeof syncChatScrollPosition === 'function' && turn === activeTurn) syncChatScrollPosition();
+}
+// The answer is over: whatever the agent did not take in is sent now (unless the user pressed Stop, then it goes back
+// into the text field).
+function deliverQueued(turn) {
+  const waiting = (turn.queue ?? []).filter((item) => !item.delivered);
+  for (const item of waiting) item.row?.remove();
+  turn.queue = [];
+  if (!waiting.length) { if (turn.sendNext) void submitPrompt(); return; }
+  const text = waiting.map((item) => item.typed).filter(Boolean).join('\n');
+  const hold = (turn.stopRequested && !turn.sendNext) || promptField.value.trim();
+  promptField.value = hold && promptField.value.trim() ? promptField.value.trim() + '\n' + text : text;
+  for (const item of waiting) for (const file of item.files) addAttachment(file);
+  const replyTo = waiting.find((item) => item.replyTo)?.replyTo;
+  if (replyTo && !replyTarget) setReplyTarget(replyTo);
+  updateComposer();
+  if (!hold) void submitPrompt();
+}
+
+async function submitPrompt() {
+  const hiddenContext = hiddenForNext;   // taken at once, so it can never end up on a later message
+  hiddenForNext = '';
+  const silent = silentNext;
+  silentNext = false;
+  window.setChatTab?.('chat');
+  window.clearDoneTasks?.();
+  window.clearFinishedAgents?.();
+  const model = selectedModel;
+  const provider = selectedProvider;
+  // A message may be only files: the names then stand as its text.
+  const typedText = promptField.value.trim();
+  // A message may be only files: their names then stand as the text for the model, but are not shown in the bubble.
+  const text = typedText || [...attachedFiles].map((file) => file.name).join(', ');
+  if (!text || !model) return;
+  if (activeTurn) {
+    // The AI is still working: the message waits under the answer and goes out when it is done (or at once with "Send now").
+    if (typeof isLocalCommand === 'function' && isLocalCommand(text)) { resolveComposerInput(text); return; }
+    if (!activeTurn.sendNext) queueMessage();
+    return;
+  }
+  // With an image model picked, the chat model gets an ordinary message with the order to draw with that model. Only with
+  // "Prompt" unticked does the text go to the image model as it is.
+  // Commands (/restart ...) and skills are never a picture.
+  const picture = window.relayImageMode?.active() && !/^[/$]/.test(text) ? { ...window.relayImageMode.state } : null;
+  if (picture && !picture.improve) { closeComposerTools(); void window.relayImageMode.submit(text); return; }
+  const parsed = /^[/$]/.test(text) ? resolveComposerInput(text) : { text };
+  if (!parsed || !model) return;
+  closeComposerTools();
+
+  const mode = composer.dataset.mode === 'chat' ? 'chat' : agentMode.value;
+  const history = mode === 'chat' ? chatMessages : messages;
+  // The chat this message belongs to. The user may open another chat while it is answering, so everything after
+  // the first await goes through these instead of the chat that happens to be on screen.
+  const owner = currentConversation;
+  const shown = () => owner === currentConversation;
+  const liveHistory = () => shown() ? (mode === 'chat' ? chatMessages : messages) : (owner[mode === 'chat' ? 'chatMessages' : 'messages'] ??= []);
+  const draft = promptField.value;
+  const replyingTo = replyTarget;
+  const files = [...attachedFiles];
+  const turn = { id: crypto.randomUUID(), wallStart: Date.now(), startedAt: performance.now(), stopRequested: false, user: null, response: null, effects: 0, reply: '', model, provider };
+  turn.owner = owner;
+  owner.turn = turn;
+  // Chats that work at the same time cannot tell whose command wrote a file.
+  turn.shared = turns.size > 0;
+  for (const other of turns.values()) other.shared = true;
+  turns.set(turn.id, turn);
+  activeTurn = turn;
+  promptField.value = '';
+  setReplyTarget();
+  clearAttachments();
+  updateComposer();
+  promptField.focus();
+  setChatStatus('');
+
+  function restoreDraft(message) {
+    turn.releaseTasks?.();
+    turn.user?.row.remove();
+    turn.response?.row.remove();
+    if (!shown()) {
+      // The chat is not on screen: the unsent text stays with it and the user is told what happened.
+      if (owner.drafts) owner.drafts[mode === 'chat' ? 'chat' : 'code'] = draft;
+      if (message) window.showToast(`${owner.title}: ${message}`, { key: 'chat-status-' + turn.id });
+      return;
+    }
+    chatLog.hidden = !liveHistory().length;
+    if (!turn.sendNext && !promptField.value.trim()) {
+      promptField.value = draft;
+      if (!replyTarget) setReplyTarget(replyingTo);
+      for (const file of files) addAttachment(file);
+    }
+    setChatStatus(message);
+  }
+
+  try {
+    if (autoCompactOn() && contextNearlyFull(history)) await compactContext({ auto: true });
+    await hydrateImages(history);
+    const messageText = parsed.key ? await window.relayAgents.resolve(parsed.key) + '\n\n' + parsed.text : parsed.text;
+    const outgoing = await buildMessage(messageText, files);
+    outgoing.promptText = typedText;
+    if (silent) outgoing.silent = true;
+    if (hiddenContext) outgoing.hidden = hiddenContext.slice(0, 16000);
+    if (picture) outgoing.hidden = [outgoing.hidden, window.relayImageMode.order(picture)].filter(Boolean).join('\n\n');
+    if (replyingTo) outgoing.replyTo = replyingTo.text;
+    if (turn.stopRequested) {
+      restoreDraft('');
+      return;
+    }
+    const previous = history.findLast((message) => message.role === 'assistant' && message.provider);
+    if (previous) appendHandoff(previous, { provider, model });
+    followChatBottom = true;
+    turn.user = appendMessage('user', typedText, files);
+    if (silent) turn.user.row.dataset.silent = '';
+    renderConversations();
+    turn.response = appendMessage('assistant', '');
+    turn.releaseTasks = window.carryTasks?.(owner, turn.response.row);
+    turn.workStatus = document.createElement('div');
+    turn.workStatus.className = 'work-status';
+    turn.workDots = document.createElement('span');
+    turn.workDots.className = 'work-dots';
+    turn.workDots.dataset.phase = 'thinking';
+    turn.workDots.setAttribute('aria-hidden', 'true');
+    turn.workDots.append(...Array.from({ length: 3 }, () => document.createElement('i')));
+    turn.workTime = document.createElement('span');
+    turn.workStatus.append(turn.workDots, turn.workTime);
+    turn.response.body.before(turn.workStatus);
+    updateWorkStatus(turn);
+    turn.workTimer = setInterval(() => updateWorkStatus(turn), 250);
+    const settings = { ...settingsForTurn(model, mode, parsed.text, provider), commandMode: agentMode.value };
+    if (mode !== 'chat' && !currentConversation.incognito) settings.editor = window.relayEditor?.context?.();
+    settings.whiteboard = window.relayBoard?.beginTurn(turn.id, history.findLast(message => message.boardObservation)?.boardObservation);
+    if (currentConversation.incognito && mode === 'chat') Object.assign(settings, { incognito: true, memory: [], autoMemory: false });
+    // Old Relay versions appended a hidden board image after the user's attachments.
+    const forModel = ({ boardObservation, boardImage, replyTo, hidden, ...message }) => {
+      if (hidden) message.content = String(message.content ?? '') + String.fromCharCode(10, 10) + hidden;
+      if (boardImage) message.images = message.images?.slice(0, -1);
+      if (replyTo) message.content = `Reply to this excerpt from an earlier assistant message:\n${JSON.stringify(replyTo)}\n\nUser's reply:\n${message.content}`;
+      return message;
+    };
+    settings.toolGroups = owner.toolGroups ?? [];
+    if (picture) settings.imageForce = picture.generator;
+    if (owner.todos?.some((task) => task.status !== 'completed')) settings.openTasks = owner.todos;
+    settings.codeSuggest = mode === 'chat' && !owner.incognito && !owner.codeDeclined;
+    // Tool results of an attempt that ended without a reply go with this message.
+    if (owner.pendingToolLog?.length) outgoing.toolLog = owner.pendingToolLog;
+    const result = await aiService.chat({ id: turn.id, model, mode, provider, messages: [...modelHistory(history), outgoing].map(forModel), settings });
+    // Code mode was accepted before the model answered: this turn is withdrawn and the same message is sent again in Code.
+    if (result.codeRestart && !turn.stopRequested && shown()) {
+      turn.codeRestart = true;
+      restoreDraft('');
+      return;
+    }
+    if (Array.isArray(result.toolGroups)) owner.toolGroups = result.toolGroups;
+    const boardObservation = window.relayBoard?.finishTurn(turn.id, result.boardReadId);
+    clearTimeout(turn.renderTimer);
+    // A stopped answer returns only the rounds that were finished; what already streamed in the round that was cut stays.
+    const reply = turn.reply = result.cancelled ? (result.content || turn.reply || '') : result.content ?? turn.reply;
+    renderTurnReply(turn);
+    for (const card of turn.response.row.querySelectorAll('.image-progress')) {
+      clearInterval(card.timer);
+      if (card.dataset.done !== 'failed') card.remove();
+    }
+    if (result.images?.length) {
+      showGeneratedImages(turn.response.row, result.images);
+      turn.effects++;
+    }
+    if (result.videos?.length) {
+      showChatVideos(turn.response.row, result.videos, owner);
+      turn.effects++;
+    }
+    if (result.inputTokens || result.outputTokens) {
+      if (shown()) updateTokens(result);
+      if (typeof trackProviderTokens === 'function') trackProviderTokens(provider, result);
+      if (typeof recordUsageTurn === 'function') recordUsageTurn(provider, model, mode, result);
+      for (const helper of result.subagentUsage ?? []) {
+        if (typeof trackProviderTokens === 'function') trackProviderTokens(helper.provider, helper);
+        if (typeof recordUsageTurn === 'function') recordUsageTurn(helper.provider, helper.model, mode, helper);
+      }
+    }
+    const usage = result.inputTokens || result.outputTokens ? {
+      input: result.inputTokens ?? 0, output: result.outputTokens ?? 0, seconds: Math.round((performance.now() - turn.startedAt) / 1000),
+      cached: result.cachedTokens ?? null, cacheWrite: result.cacheWriteTokens ?? null, at: Date.now(), steps: result.steps ?? 0, generationMs: result.generationMs || performance.now() - turn.startedAt,
+      contextTokens: result.contextTokens || (result.inputTokens ?? 0) + (result.outputTokens ?? 0),
+      contextWindow: result.contextWindow ?? null, provider, model, whole: true,
+      ...(result.subagentUsage?.length && { sub: result.subagentUsage.map((entry) => ({ provider: entry.provider, model: entry.model, input: entry.inputTokens ?? 0, output: entry.outputTokens ?? 0, cached: entry.cachedTokens ?? null, cacheWrite: entry.cacheWriteTokens ?? null })) }),
+    } : null;
+    if (usage) showMessageUsage(turn.response.row, usage);
+    if (!turn.effects && (result.error || (result.cancelled && !reply && !turn.sendNext))) {
+      if (result.toolLog?.length) owner.pendingToolLog = [...(owner.pendingToolLog ?? []), ...result.toolLog].slice(-60);
+      restoreDraft(result.error || '');
+      return;
+    }
+
+    const target = liveHistory();
+    target.push(outgoing);
+    delete owner.pendingToolLog;
+    if (!(reply || turn.effects || !result.cancelled) && result.toolLog?.length) outgoing.toolLog = [...(outgoing.toolLog ?? []), ...result.toolLog];
+    if (reply || turn.effects || !result.cancelled) {
+      const response = { role: 'assistant', content: reply, label: result.label ?? model, provider, model, webEvidence: result.webEvidence, ...(usage && { usage }) };
+      if (boardObservation && reply.trim() && !result.error && !result.cancelled && !result.notice && !turn.stopRequested) {
+        response.boardObservation = boardObservation;
+        for (const message of target) delete message.boardObservation;
+      }
+      recordGeneratedImages(response, result.images);
+      if (result.videos?.length) response.videos = result.videos;
+      if (turn.visuals?.length) response.visuals = turn.visuals;
+      if (turn.widgets?.length) response.widgets = turn.widgets;
+      if (turn.officeDocs?.size) {
+        response.officeDocs = [...turn.officeDocs.values()];
+        window.renderOfficeCards?.(turn.response.row, response.officeDocs);
+      }
+      if (turn.designs?.size) response.designs = [...turn.designs.values()];
+      response.trajectory = { start: turn.wallStart, end: Date.now(), main: result.trajectory ?? [], steps: turn.steps ?? [] };
+      if (result.toolLog?.length) response.toolLog = result.toolLog;
+      assistantMessagesByRow.set(turn.response.row, response);
+      // Messages the agent took in while it worked come before its reply, which answers them too.
+      for (const item of turn.queue ?? []) if (item.delivered && item.message) target.push(item.message);
+      target.push(response);
+      void attachTurnFiles(turn, response, mode);
+    } else {
+      turn.response.row.remove();
+      for (const item of turn.queue ?? []) if (item.delivered && item.message) target.push(item.message);
+    }
+    owner.updatedAt = Date.now();
+    if (mode !== 'chat' && shown()) owner.project = document.getElementById('workspace-root').dataset.project;
+    if (owner.title === defaultTitle) {
+      // Provisional title from the first line, then a model-written one (unless the user renames it).
+      const provisional = tidyTitle(text) || defaultTitle;
+      owner.title = provisional;
+      if (shown()) setChatTitle(provisional);
+      const conversation = owner;
+      if (reply && !result.error && !turn.stopRequested) {
+        // A model-written title; if the first try fails (busy provider, timeout) it is tried once more a little later.
+        const apply = (title) => {
+          if (!title || conversation.title !== provisional) return true;
+          conversation.title = title;
+          if (conversation === currentConversation) setChatTitle(title);
+          else renderConversations();
+          saveConversations();
+          return true;
+        };
+        const attempt = () => aiService.title({ provider, model, mode, prompt: text, think: settings.thinking }).then((title) => (title ? apply(title) : false)).catch(() => false);
+        void attempt().then((done) => { if (!done) setTimeout(() => { void attempt(); }, 6000); });
+      }
+    }
+    else renderConversations();
+    saveConversations();
+    if (shown()) renderTurnStats();
+    const notice = result.error || result.notice;
+    // A reply that came back empty says why, right where the answer should be, instead of a bare "Worked for …".
+    if (!reply.trim() && !turn.effects && !result.cancelled) {
+      const why = notice || 'The model returned an empty reply.';
+      const note = document.createElement('p');
+      note.className = 'reply-note';
+      note.textContent = why;
+      turn.response.body.replaceChildren(note);
+      const saved = target.at(-1);
+      if (saved?.role === 'assistant' && !saved.content) saved.note = why;
+    }
+    const shownOnImageCard = notice && [...turn.response.row.querySelectorAll('.image-progress[data-done="failed"] > span')]
+      .some(message => message.textContent === notice);
+    const finalStatus = (shownOnImageCard ? '' : notice) || (result.cancelled || reply || turn.effects ? '' : 'The model returned an empty reply.');
+    if (shown()) setChatStatus(finalStatus);
+    else if (finalStatus) window.showToast(`${owner.title}: ${finalStatus}`, { key: 'chat-status-' + turn.id });
+  } catch (error) {
+    restoreDraft(aiError(error));
+  } finally {
+    window.relayBoard?.finishTurn(turn.id);
+    clearTimeout(turn.renderTimer);
+    for (const card of turn.response?.row.querySelectorAll('.image-progress') || []) clearInterval(card.timer);
+    clearInterval(turn.workTimer);
+    if (turn.workStatus) updateWorkStatus(turn, true);
+    finishActivity(turn);
+    foldActivity(turn);
+    if (typeof refreshLimitRing === 'function') void refreshLimitRing();
+    const refocus = document.activeElement === stopMessage;
+    resolveApproval(false, turn);
+    turns.delete(turn.id);
+    if (turn.codeRestart) {
+      // Layout change and resend happen in one task, so the page moves once instead of jumping several times.
+      setTimeout(() => {
+        if (owner !== currentConversation || activeTurn) return;
+        window.relayCodeSuggest.enterNow();
+        if (!promptField.value.trim()) promptField.value = draft;
+        void submitPrompt();
+      }, 0);
+    } else if (turn.continueInCode && !turn.stopRequested) setTimeout(() => { void window.relayCodeSuggest.proceed(owner); }, 0);
+    if (turn.wroteFiles) window.noteChatChanges?.(turn, true);
+    if (owner.turn === turn) owner.turn = null;
+    if (shown()) {
+      activeTurn = null;
+      window.settleTasks?.();
+      stopMessage.disabled = false;
+      updateComposer();
+      if (refocus) promptField.focus();
+      deliverQueued(turn);
+    } else if (turn.queue?.some((item) => !item.delivered)) {
+      // Another chat is on screen: the messages the agent did not take in become the draft of this one.
+      const waiting = turn.queue.filter((item) => !item.delivered);
+      for (const item of waiting) item.row?.remove();
+      (owner.drafts ??= {})[mode === 'chat' ? 'chat' : 'code'] = waiting.map((item) => item.typed).filter(Boolean).join('\n');
+    } else if (!turn.stopRequested) {
+      // Finished while another chat was on screen: it gets a blue dot in the list.
+      owner.unread = true;
+      window.showToast(`${owner.title}: reply finished`, { key: 'chat-done-' + turn.id, kind: 'info', duration: 4000 });
+    }
+    renderConversations();
+  }
+}
+
+sendMessage.addEventListener('click', submitPrompt);
+stopMessage.addEventListener('click', stopActiveTurn);
+function stopActiveTurn() {
+  if (!activeTurn || activeTurn.stopRequested) return;
+  activeTurn.stopRequested = true;
+  resolveApproval(false);
+  stopMessage.disabled = true;
+  setChatStatus('');
+  if (activeTurn.imageRetry) aiService.cancelImageRetry(activeTurn.id);
+  else aiService.cancelChat(activeTurn.id);
+}
+promptField.addEventListener('input', updateComposer);
+promptField.addEventListener('keydown', (event) => {
+  if (event.defaultPrevented || event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  void submitPrompt();
+});
+modelPicker.addEventListener('change', () => {
+  updateComposer();
+  if (activeTurn && activeTurn.model !== undefined && (selectedModel !== activeTurn.model || selectedProvider !== activeTurn.provider)) {
+    window.showToast('The new model is used from your next message. The current answer finishes with ' + activeTurn.model + '.', { key: 'model-change', kind: 'info', duration: 5000 });
+  }
+});
+// The Plan / Ask / Review / Auto selector takes effect immediately when the model works through
+// Relay's own tools; Codex, Claude Code, Grok and Antigravity apply it from the next message.
+agentMode.addEventListener('change', async () => {
+  const turn = activeTurn;
+  if (!turn?.response || turn.imageRetry) return;
+  let applied = false;
+  try { applied = await aiService.setMode(turn.id, agentMode.value); } catch { applied = false; }
+  const external = typeof cliAgentIds !== 'undefined' && cliAgentIds.includes(turn.provider);
+  if (applied && !external) window.showToast('Mode changed to ' + agentMode.options[agentMode.selectedIndex].text + ' for the running task.', { key: 'mode-change', kind: 'info', duration: 3500 });
+  else window.showToast('The new mode is used from your next message with ' + (external ? 'this agent' : 'this model') + '.', { key: 'mode-change', kind: 'info', duration: 5000 });
+});
+
+newChat.addEventListener('click', () => {
+  selectConversation({ title: defaultTitle, updatedAt: Date.now(), mode: composer.dataset.mode });
+});
+
+// Saved chats come from SQLite; chats kept by older versions in localStorage are carried over on first start.
+function loadStoredConversations() {
+  if (!historyEnabled()) return [];
+  let stored = [];
+  try { stored = window.relayHistory?.load() ?? []; } catch { stored = []; }
+  if (stored.length) return stored;
+  const legacy = readLocal(historyKey, []);
+  if (legacy.length) for (const entry of legacy) entry.id ??= crypto.randomUUID();
+  return legacy;
+}
+const storedConversations = loadStoredConversations();
+if (storedConversations.length) {
+  // A fresh start opens a new, empty chat (in the mode last used); saved chats wait in the list. Hiding Relay
+  // to the tray and opening it again keeps the window as it was, so that returns to the chat in progress.
+  const latest = storedConversations[0];
+  conversations.splice(0, conversations.length, ...storedConversations);
+  selectConversation({ title: defaultTitle, updatedAt: Date.now(), mode: latest.mode, codeMode: latest.codeMode });
+} else agentMode.value = settingsControls['default-code-mode'].value;
+if (!matchMedia('(max-width: 880px)').matches) showSidebar(true);
+
+updateComposer();
+composer.addEventListener('workspace-mode', () => renderConversations());
+composer.addEventListener('workspace-mode', () => setReplyTarget());
+
+composer.addEventListener('workspace-mode', () => { if (typeof renderResultsPanel === 'function') renderResultsPanel(); });
+
+// ---------- Incognito chat ----------
+// An incognito chat is never written to history, uses no saved memory, gets no model-written
+// title, and (for Claude Code and Codex) leaves no session file. It disappears when you leave it.
+function updateIncognitoUi() {
+  const chatMode = composer.dataset.mode === 'chat';
+  const on = chatMode && currentConversation.incognito === true;
+  incognitoToggle.hidden = !chatMode;
+  if (on !== incognitoActive) {
+    incognitoActive = on;
+    incognitoToggle.classList.remove('pop');
+    void incognitoToggle.offsetWidth;
+    incognitoToggle.classList.add('pop');
+    clearTimeout(incognitoPopTimer);
+    incognitoPopTimer = setTimeout(() => incognitoToggle.classList.remove('pop'), 720);
+    if (on) {
+      // Make room for the focused, private view; remember whether to bring the list back.
+      sidebarBeforeIncognito = !sidebar.hidden;
+      if (!sidebar.hidden) showSidebar(false, true);
+    } else {
+      if (sidebarBeforeIncognito && sidebar.hidden) showSidebar(true, true);
+      sidebarBeforeIncognito = null;
+    }
+  }
+  incognitoToggle.setAttribute('aria-pressed', String(on));
+  incognitoToggle.firstElementChild.className = on ? 'ph-fill ph-ghost' : 'ph ph-ghost';
+  incognitoToggle.title = on ? 'Incognito chat is on. Click to leave it (Ctrl+Shift+N)' : 'Start an incognito chat (Ctrl+Shift+N)';
+  document.body.dataset.incognito = String(on);
+  chatTitle.readOnly = on;
+  if (typeof renderGreeting === 'function') renderGreeting();
+}
+
+incognitoToggle.addEventListener('click', () => {
+  if (activeTurn || composer.dataset.mode !== 'chat') return;
+  if (!currentConversation.incognito) {
+    // Messages already in this chat stay in history, so incognito starts a fresh chat.
+    if (chatMessages.length) selectConversation({ title: 'Incognito chat', updatedAt: Date.now(), mode: 'chat', incognito: true });
+    else {
+      currentConversation.incognito = true;
+      setChatTitle('Incognito chat');
+    }
+  } else if (chatMessages.length) {
+    if (!window.confirm('Leave this incognito chat? Its messages will be discarded.')) return;
+    selectConversation({ title: defaultTitle, updatedAt: Date.now(), mode: 'chat' });
+  } else {
+    currentConversation.incognito = false;
+    setChatTitle(defaultTitle);
+  }
+  updateIncognitoUi();
+  renderConversations();
+  promptField.focus();
+});
+composer.addEventListener('workspace-mode', updateIncognitoUi);
+updateIncognitoUi();

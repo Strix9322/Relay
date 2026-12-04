@@ -1,0 +1,65 @@
+/* Home → Connectors (what each model app has connected) and the project page tabs. */
+.conn-project-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  margin-bottom: 4px;
+}
+
+.conn-project-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.conn-project-tab:hover {
+  background: #ffffff0f;
+  color: #fff;
+}
+
+.conn-project-tab[aria-selected='true'] {
+  background: #ffffff18;
+  color: #fff;
+  font-weight: 600;
+}
+
+.conn-project-tab small {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ffffff14;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.conn-view { display: grid; gap: 22px; }
+.conn-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.conn-note { margin: 0; color: var(--text-muted); font-size: 13px; }
+.conn-list { display: grid; gap: 26px; }
+.conn-app > header { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.conn-app h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.conn-app > header small { margin-right: auto; color: var(--text-muted); font-size: 12px; }
+.conn-manage { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
+.conn-manage:hover:not(:disabled) { background: #ffffff0f; }
+.conn-manage:disabled { opacity: .5; cursor: default; }
+.conn-app ul { margin: 0; padding: 0; list-style: none; }
+.conn-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 112px; align-items: center; gap: 10px; padding: 8px 4px; font-size: 13px; }
+.conn-mark { display: grid; place-items: center; font-size: 17px; }
+.conn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn-source { color: var(--text-muted); font-size: 12px; }
+.conn-state { justify-self: end; color: var(--text-muted); font-size: 12px; }
+.conn-state[data-status='connected'] { color: #72d69a; }
+.conn-state[data-status='needs-auth'] { color: #d9a54a; }
+.conn-state[data-status='failed'] { color: #e5706b; }
+.conn-rest summary { padding: 8px 4px; color: var(--text-muted); font-size: 12.5px; cursor: pointer; }
+.conn-empty { margin: 0; padding: 10px 4px; color: var(--text-muted); font-size: 13px; }

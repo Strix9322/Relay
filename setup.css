@@ -1,0 +1,64 @@
+/* First-run screen: a black list on the app's own background. */
+#setup-view { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: #181818; color: #e6e6e6; }
+:is([data-theme='relay'], [data-theme='violet'], [data-theme='mono']) #setup-view { background: #0f0f0f; }
+[data-theme='graphite'] #setup-view { background: #1e1e21; }
+#setup-view::backdrop { background: #000; }
+#setup-view .setup-drag { height: var(--titlebar, 43px); -webkit-app-region: drag; }
+#setup-view .setup-scroll { height: calc(100dvh - var(--titlebar, 43px)); overflow: auto; }
+#setup-view .setup-inner { display: flex; flex-direction: column; justify-content: safe center; width: min(560px, 100% - 32px); min-height: 100%; margin: 0 auto; padding: 12px 0 43px; }
+#setup-view .setup-inner[data-center] { align-items: center; text-align: center; }
+#setup-view h1 { margin: 0 0 26px; color: #f1ede6; font: 400 clamp(26px, 3.4vw, 36px)/1.2 'Tiempos Headline', 'Source Serif 4', Georgia, 'Times New Roman', serif; letter-spacing: -.01em; text-align: center; overflow-wrap: anywhere; }
+#setup-view .setup-inner[data-center] h1:has(+ .setup-sub) { margin-bottom: 10px; }
+#setup-view .setup-sub { max-width: 380px; margin: 0 0 26px; color: #a0a0a0; font-weight: 400; }
+#setup-view .setup-inner[data-center] .action-button { padding: 9px 20px; }
+#setup-view .setup-list { flex: none; border: 1px solid #2c2c2c; border-radius: 14px; background: #000; overflow: hidden; }
+#setup-view .setup-step { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; border: 0; background: transparent; text-align: left; }
+#setup-view .setup-step:not(:first-child) { border-top: 1px solid #222; }
+#setup-view .setup-step:hover { background: #0e0e0e; }
+#setup-view .setup-step:focus-visible { outline-offset: -2px; border-radius: 14px; }
+#setup-view .setup-step b { flex: 1; min-width: 0; font-weight: 600; }
+#setup-view .setup-step > span { max-width: 55%; overflow: hidden; color: #8f8f8f; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+#setup-view .setup-step[data-state='todo'] b { color: #9a9a9a; }
+#setup-view .setup-dot { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border: 1.5px solid #4a4a4a; border-radius: 50%; }
+#setup-view [data-state='now'] .setup-dot { border-color: #ececec; }
+#setup-view [data-state='now'] .setup-dot::after { width: 8px; height: 8px; border-radius: 50%; background: #ececec; content: ''; }
+#setup-view [data-state='done'] .setup-dot { border-color: var(--success); background: var(--success); color: #0a1f12; font-size: 11px; }
+[data-theme='slate'] #setup-view .action-button.primary { border-color: #ececec; background: #ececec; color: #141414; }
+#setup-view .setup-body { padding: 0 16px 14px 46px; }
+#setup-view .setup-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; }
+#setup-view .setup-row + .setup-row { border-top: 1px solid #1d1d1d; }
+#setup-view .setup-mark { display: grid; place-items: center; flex: none; width: 22px; font-size: 19px; color: #cfcfcf; }
+#setup-view .setup-mark .model-logo-icon { font-size: 19px; }
+#setup-view .setup-mark img { width: 20px; height: 20px; }
+#setup-view .setup-text { flex: 1; min-width: 0; }
+#setup-view .setup-text > span, #setup-view .setup-text small { display: block; overflow-wrap: anywhere; }
+#setup-view .setup-text small { color: #8f8f8f; font-size: 12px; font-weight: 400; }
+#setup-view .setup-text small[data-error] { color: #ffb0ba; }
+#setup-view .setup-row .action-button { flex: none; padding: 5px 12px; font-size: 13px; }
+.setup-ok { display: inline-flex; align-items: center; gap: 5px; color: var(--success); font-size: 13px; font-weight: 400; }
+.setup-control { display: inline-flex; align-items: center; gap: 10px; flex: none; max-width: 60%; }
+.setup-control small { color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.setup-control .action-button { flex: none; padding: 5px 12px; font-size: 13px; }
+#setup-view .setup-bar { height: 3px; margin-top: 6px; border-radius: 2px; background: #262626; overflow: hidden; }
+#setup-view .setup-bar i { display: block; height: 100%; background: #ececec; }
+#setup-view .setup-bar[data-unknown] i { width: 30%; }
+#setup-view .setup-note { margin: 8px 0 0; color: #8f8f8f; font-size: 12px; font-weight: 400; }
+#setup-view .resource-input { width: 100%; padding: 8px 11px; border: 1px solid #363636; border-radius: 8px; background: #161616; color: #fff; }
+#setup-view .setup-key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0 4px; }
+#setup-view .setup-key .resource-input { flex: 1 1 160px; width: auto; min-width: 0; }
+#setup-view .setup-key select { height: 39px; padding: 0 10px; border: 1px solid #363636; border-radius: 8px; background: #161616; color: #fff; }
+#setup-view .setup-key .setup-note { flex-basis: 100%; margin: 0; }
+#setup-view .setup-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+#setup-view .setup-themes button { padding: 10px; border: 1px solid #2c2c2c; border-radius: 10px; background: #0e0e0e; text-align: left; font-size: 13px; }
+#setup-view .setup-themes button[aria-pressed='true'] { border-color: #ececec; }
+#setup-view .setup-themes i { display: block; height: 34px; margin-bottom: 7px; border: 1px solid #333; border-radius: 6px; }
+#setup-view .setup-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; }
+#setup-view .setup-skip { padding: 6px 12px; border: 0; border-radius: 8px; background: transparent; color: #8f8f8f; }
+#setup-view .setup-skip:hover { color: #fff; }
+@media (prefers-reduced-motion: no-preference) {
+  #setup-view .setup-inner[data-center] { animation: setup-in 420ms ease-out; }
+  #setup-view .setup-body[data-enter] { animation: setup-in 240ms ease-out; }
+  #setup-view .setup-bar[data-unknown] i { animation: setup-wait 1.3s ease-in-out infinite alternate; }
+}
+@keyframes setup-in { from { opacity: 0; transform: translateY(5px); } }
+@keyframes setup-wait { from { margin-left: 0; } to { margin-left: 70%; } }
