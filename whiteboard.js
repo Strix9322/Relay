@@ -13,7 +13,8 @@
 
   const palette = ['#1b1b1f', '#e03131', '#2f9e44', '#1971c2', '#f08c00', '#9c36b5'];
   const backgrounds = ['dots', 'grid', 'lines', 'blank'];
-  const boxShapes = ['rect', 'ellipse', 'diamond', 'triangle'];
+  const extraShapes = ['rounded', 'pill', 'hexagon', 'parallelogram', 'cylinder', 'cloud', 'star', 'bubble'];
+  const boxShapes = ['rect', 'ellipse', 'diamond', 'triangle', ...extraShapes];
   const strokes = ['pen', 'highlighter'];
   const hasBox = (type) => boxShapes.includes(type) || type === 'line' || type === 'arrow' || type === 'image';
   const state = { objects: [], undo: [], redo: [], tool: 'pen', color: palette[0], width: 3, fill: false, dash: false,
@@ -232,6 +233,14 @@
     if (item.type === 'rect') path.rect(x, y, w, h);
     else if (item.type === 'ellipse') path.ellipse(x + w / 2, y + h / 2, Math.max(w / 2, 0.5), Math.max(h / 2, 0.5), 0, 0, Math.PI * 2);
     else if (item.type === 'diamond') { path.moveTo(x + w / 2, y); path.lineTo(x + w, y + h / 2); path.lineTo(x + w / 2, y + h); path.lineTo(x, y + h / 2); path.closePath(); }
+    else if (item.type === 'rounded') path.roundRect(x, y, w, h, Math.min(w, h) * 0.22);
+    else if (item.type === 'pill') path.roundRect(x, y, w, h, Math.min(w, h) / 2);
+    else if (item.type === 'hexagon') { const k = Math.min(w * 0.25, h * 0.5); path.moveTo(x + k, y); path.lineTo(x + w - k, y); path.lineTo(x + w, y + h / 2); path.lineTo(x + w - k, y + h); path.lineTo(x + k, y + h); path.lineTo(x, y + h / 2); path.closePath(); }
+    else if (item.type === 'parallelogram') { const k = w * 0.22; path.moveTo(x + k, y); path.lineTo(x + w, y); path.lineTo(x + w - k, y + h); path.lineTo(x, y + h); path.closePath(); }
+    else if (item.type === 'cylinder') { const r = Math.min(h * 0.14, w * 0.5); path.moveTo(x, y + r); path.ellipse(x + w / 2, y + r, w / 2, r, 0, Math.PI, 0); path.lineTo(x + w, y + h - r); path.ellipse(x + w / 2, y + h - r, w / 2, r, 0, 0, Math.PI); path.closePath(); path.moveTo(x, y + r); path.ellipse(x + w / 2, y + r, w / 2, r, 0, Math.PI, Math.PI * 3); }
+    else if (item.type === 'cloud') { path.moveTo(x + w * 0.25, y + h * 0.85); path.bezierCurveTo(x - w * 0.05, y + h * 0.85, x - w * 0.03, y + h * 0.42, x + w * 0.22, y + h * 0.45); path.bezierCurveTo(x + w * 0.16, y + h * 0.05, x + w * 0.55, y - h * 0.02, x + w * 0.58, y + h * 0.28); path.bezierCurveTo(x + w * 0.72, y + h * 0.05, x + w * 1.02, y + h * 0.2, x + w * 0.88, y + h * 0.5); path.bezierCurveTo(x + w * 1.08, y + h * 0.62, x + w * 0.98, y + h * 0.9, x + w * 0.75, y + h * 0.85); path.closePath(); }
+    else if (item.type === 'star') { for (let index = 0; index < 10; index++) { const angle = -Math.PI / 2 + index * Math.PI / 5; const radius = index % 2 ? 0.2 : 0.5; const px = x + w / 2 + Math.cos(angle) * radius * w * 1.0; const py = y + h / 2 + Math.sin(angle) * radius * h * 1.0; if (index) path.lineTo(px, py); else path.moveTo(px, py); } path.closePath(); }
+    else if (item.type === 'bubble') { const r = Math.min(w, h) * 0.18; const bh = h * 0.8; path.roundRect(x, y, w, bh, r); path.moveTo(x + w * 0.22, y + bh); path.lineTo(x + w * 0.16, y + h); path.lineTo(x + w * 0.4, y + bh); }
     else { path.moveTo(x + w / 2, y); path.lineTo(x + w, y + h); path.lineTo(x, y + h); path.closePath(); }
     return path;
   }
@@ -468,7 +477,7 @@
   function updateCursor() {
     const { tool, color, width, view } = state;
     let svg = null;
-    if (['pen', 'line', 'arrow', 'rect', 'ellipse', 'diamond', 'triangle', 'highlighter'].includes(tool)) {
+    if (['pen', 'line', 'arrow', 'highlighter', ...boxShapes].includes(tool)) {
       const diameter = tool === 'highlighter' ? width * 4 * view.scale : tool === 'pen' ? width * view.scale : 4;
       const size = Math.min(Math.max(Math.round(diameter), 6), 64);
       const box = size + 4;
@@ -552,7 +561,7 @@
   textBox.addEventListener('blur', finishText);
 
   // ----- Pointer handling -----
-  const isShape = (tool) => ['line', 'arrow', 'rect', 'ellipse', 'diamond', 'triangle'].includes(tool);
+  const isShape = (tool) => ['line', 'arrow', ...boxShapes].includes(tool);
   const toHex = (r, g, b) => '#' + [r, g, b].map((part) => part.toString(16).padStart(2, '0')).join('');
   canvas.addEventListener('pointerdown', (event) => {
     if (!event.isPrimary || (event.button !== 0 && event.button !== 1)) return;
@@ -787,6 +796,7 @@
     if (state.tool !== tool) lastTool = state.tool;
     state.tool = tool;
     for (const button of document.querySelectorAll('.board-tool')) button.setAttribute('aria-checked', String(button.dataset.tool === tool));
+    byId('board-shape-more')?.setAttribute('aria-pressed', String(extraShapes.includes(tool)));
     canvas.dataset.tool = tool;
     canvas.style.cursor = '';
     if (tool !== 'select') state.selection = [];
@@ -795,6 +805,37 @@
     redraw();
   }
   for (const button of document.querySelectorAll('.board-tool')) button.addEventListener('click', () => setTool(button.dataset.tool));
+
+  // More shapes: a small menu beside the basic ones (rounded box, pill, hexagon, parallelogram, cylinder, cloud, star, speech bubble).
+  const shapeMenu = byId('board-shape-menu');
+  const shapeMore = byId('board-shape-more');
+  if (shapeMenu && shapeMore) {
+    const entries = [['rounded', 'Rounded box', 'square'], ['pill', 'Pill', 'rectangle'], ['hexagon', 'Hexagon', 'hexagon'], ['parallelogram', 'Parallelogram', 'parallelogram'],
+      ['cylinder', 'Cylinder (database)', 'cylinder'], ['cloud', 'Cloud', 'cloud'], ['star', 'Star', 'star'], ['bubble', 'Speech bubble', 'chat-circle']];
+    for (const [type, label, glyph] of entries) {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.className = 'board-shape-choice';
+      choice.title = label;
+      choice.setAttribute('aria-label', label);
+      choice.dataset.shape = type;
+      choice.innerHTML = '<i class="ph ph-' + glyph + '" aria-hidden="true"></i>';
+      choice.addEventListener('click', () => {
+        shapeMenu.hidePopover();
+        shapeMore.querySelector('i').className = 'ph ph-' + glyph;
+        shapeMore.title = label + ' (more shapes)';
+        setTool(type);
+      });
+      shapeMenu.append(choice);
+    }
+    shapeMore.addEventListener('click', () => {
+      if (extraShapes.includes(state.tool) && !shapeMenu.matches(':popover-open')) { /* the chosen shape stays; open the list again */ }
+      const box = shapeMore.getBoundingClientRect();
+      shapeMenu.showPopover();
+      shapeMenu.style.left = Math.max(8, Math.min(innerWidth - shapeMenu.offsetWidth - 8, box.left)) + 'px';
+      shapeMenu.style.top = (box.bottom + 6) + 'px';
+    });
+  }
 
   const colors = byId('board-colors');
   const customColor = byId('board-color-custom');

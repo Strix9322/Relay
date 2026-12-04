@@ -10,6 +10,7 @@
     "test": "node --test \"test/*.test.cjs\"",
     "notices": "node scripts/notices.cjs",
     "theme": "node scripts/light-theme.cjs",
+    "shots": "node scripts/run-shots.cjs",
     "dist": "electron-builder --win nsis --publish never"
   },
   "dependencies": {

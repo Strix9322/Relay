@@ -25,7 +25,7 @@ const whiteboardDrawTool = {
   name: 'whiteboard_draw',
   description: 'Draw on the user’s open whiteboard when they ask you to draw, add, fix, redo or remove something on it. Look at the board first (whiteboard_view) so you know where things are: its result lists the visible area (viewport) and the existing items with ids. '
     + 'Coordinates are board units (the viewport tells which are on screen; keep new things inside it unless asked otherwise). mode add puts new things on the board; replace clears the board and puts the new things; remove deletes items by ids; clear empties the board. '
-    + 'objects are editable shapes the user can move and resize: line, arrow, rect, ellipse, diamond, triangle (x1,y1,x2,y2 = the box or the ends), text (x,y,text,size), pen (points as [[x,y],…], a freehand stroke or polygon). Optional: color and fill as #rrggbb, width 1-20, dash. '
+    + 'objects are editable shapes the user can move and resize: line, arrow, rect, ellipse, diamond, triangle, rounded, pill, hexagon, parallelogram, cylinder, cloud, star, bubble (x1,y1,x2,y2 = the box or the ends), text (x,y,text,size), pen (points as [[x,y],…], a freehand stroke or polygon). Optional: color and fill as #rrggbb, width 1-20, dash. '
     + 'latex (x,y = top-left, text, size, color) typesets mathematics: text is one LaTeX formula (\\\\log_{3} 243, \\\\sqrt[3]{5}), or ordinary text with formulas between $…$ (several lines allowed). Use it for every formula or maths exercise instead of plain text; the result gives each formula’s box, so place the next ones clear of it. '
     + 'pictures puts real photos from the web on the board: each has a caption (short label, drawn under the picture) and a query (precise English search) or a url (direct link to a JPEG, PNG or WebP file); optional x, y (top-left) and width. Without x and y they are laid out in rows in the visible area. Pictures found once are remembered, so asking for them again is instant. '
     + 'svg is for a detailed picture: SVG markup placed as one picture at x,y with the given width (it cannot be edited as separate shapes). Everything is one undo step for the user.',
@@ -34,7 +34,7 @@ const whiteboardDrawTool = {
     properties: {
       mode: { type: 'string', enum: ['add', 'replace', 'remove', 'clear'] },
       objects: { type: 'array', maxItems: 200, items: { type: 'object', properties: {
-        type: { type: 'string', enum: ['line', 'arrow', 'rect', 'ellipse', 'diamond', 'triangle', 'text', 'pen', 'latex'] },
+        type: { type: 'string', enum: ['line', 'arrow', 'rect', 'ellipse', 'diamond', 'triangle', 'rounded', 'pill', 'hexagon', 'parallelogram', 'cylinder', 'cloud', 'star', 'bubble', 'text', 'pen', 'latex'] },
         x1: number, y1: number, x2: number, y2: number, x: number, y: number, text: { type: 'string' }, size: number,
         points: { type: 'array', items: { type: 'array', items: number } }, color: { type: 'string' }, fill: { type: 'string' }, width: number, dash: { type: 'boolean' },
       }, required: ['type'] } },

@@ -56,6 +56,7 @@ async function createTray() {
   }
 }
 async function userDisplayName() {
+  if (process.env.RELAY_SHOTS) return 'Alex'; // documentation screenshots never show the real name
   if (cachedName !== undefined) return cachedName;
   const os = require('node:os');
   let name = '';
@@ -188,7 +189,9 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
 process.on('uncaughtException', (error) => { console.error('Uncaught exception:', error); });
 process.on('unhandledRejection', (reason) => { console.error('Unhandled rejection:', reason); });
 
-const isDemoInstance = Boolean(process.env.RELAY_LIMIT_DEMO || process.env.RELAY_SETUP_DEMO === '1');
+const isDemoInstance = Boolean(process.env.RELAY_LIMIT_DEMO || process.env.RELAY_SETUP_DEMO === '1' || process.env.RELAY_SHOTS);
+// Documentation screenshots: scripts/demo-shots.cjs drives a separate demo instance (its own profile) and saves pictures of it.
+if (process.env.RELAY_SHOTS) require(process.env.RELAY_SHOTS);
 if (!isDemoInstance && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
