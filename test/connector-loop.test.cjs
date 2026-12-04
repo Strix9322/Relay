@@ -3,8 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { runConnectorToolLoop } = require('../connectors/tool-loop.cjs');
-const { anthropicAdapter, openaiAdapter, geminiAdapter } = require('../connectors/adapters.cjs');
+const { runConnectorToolLoop } = require('../src/main/connectors/tool-loop.cjs');
+const { anthropicAdapter, openaiAdapter, geminiAdapter } = require('../src/main/connectors/adapters.cjs');
 
 test('provider-agnostic tool loop runs multi-turn tool calls across OpenAI, Anthropic, and Gemini adapters', async () => {
   const toolSpecs = [{

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { buildVisual, visualParameters } = require('../visual-spec.cjs');
+const { buildVisual, visualParameters } = require('../src/main/visual-spec.cjs');
 
 test('an html visual is accepted and keeps its markup and line breaks', () => {
   const html = '<style>.a{color:red}</style>\n<div class="a">Periodic table</div>';
@@ -36,7 +36,7 @@ function drawQuiz(explanation) {
     prepend() {}, querySelector: () => make(),
   });
   const context = { window: {}, document: { createElement: make, getElementById: () => null } };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'visuals.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'visuals.js'), 'utf8'), context);
   const card = context.window.relayVisuals.render({ kind: 'quiz', title: 'T', questions: [{ question: 'Q', options: ['a', 'b'], answers: [0], explanation }] });
   const find = (node, name) => node.className === name ? node : node.children.map((child) => find(child, name)).find(Boolean);
   return (name) => find(card, name);

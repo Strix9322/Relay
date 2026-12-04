@@ -10,10 +10,10 @@ const {
   validateRemoteUrl,
   isPinnedVersion,
   createRegistryStore,
-} = require('../connectors/schema.cjs');
+} = require('../src/main/connectors/schema.cjs');
 
 test('built-in catalog passes full schema validation and includes required services', () => {
-  const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'connectors', 'catalog.json'), 'utf8'));
+  const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'connectors', 'catalog.json'), 'utf8'));
   const check = validateCatalog(raw);
   assert.equal(check.valid, true, check.errors.join('; '));
 

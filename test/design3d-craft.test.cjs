@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const craft = require('../design3d-craft.js');
-const { design3dToolNames, design3dChatGuidance, design3dInstructions } = require('../design3d-tools.cjs');
+const craft = require('../src/renderer/design3d-craft.js');
+const { design3dToolNames, design3dChatGuidance, design3dInstructions } = require('../src/main/design3d-tools.cjs');
 
 // A fan is enough for the convex outlines used here.
 const fan = (ring) => ring.slice(2).map((_, i) => [0, i + 1, i + 2]);
@@ -59,7 +59,7 @@ test('the sun keeps inside the sky and points where its angles say', () => {
   assert.equal(sun.azimuth, 90);
   assert.equal(sun.elevation, 2);
   assert.ok(sun.direction[0] > 0.99 && Math.abs(sun.direction[2]) < 1e-6);
-  const { applyScenePatch } = require('../design3d-tools.cjs');
+  const { applyScenePatch } = require('../src/main/design3d-tools.cjs');
   if (applyScenePatch) assert.deepEqual(applyScenePatch({ parts: [] }, { environment: 'sunset', sun: { elevation: 12 } }).sun, { elevation: 12 });
 });
 

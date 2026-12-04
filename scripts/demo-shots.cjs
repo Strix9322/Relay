@@ -196,6 +196,8 @@ app.whenReady().then(async () => {
     let win;
     for (let tries = 0; tries < 60 && !win; tries++) { await delay(500); win = BrowserWindow.getAllWindows().find((item) => !item.isDestroyed()); }
     if (!win) throw new Error('no window');
+    win.webContents.on('console-message', (event, ...rest) => { const level = event?.level ?? rest[0]; const message = String(event?.message ?? rest[1] ?? ''); if (level === 'error' || level === 3) console.log('console error:', message.slice(0, 200)); });
+    win.webContents.on('did-fail-load', (_event, code, description, url) => console.log('load failed:', code, description, String(url).slice(0, 160)));
     win.setBounds({ x: 40, y: 40, width: 1360, height: 860 });
     win.show();
     await delay(7000);

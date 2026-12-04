@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { build, convert, lighten, themes } = require('../scripts/light-theme.cjs');
 
-const file = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8').replace(/\r\n/g, '\n');
+const file = (name) => fs.readFileSync(path.join(__dirname, '..', 'src', name.endsWith('.cjs') ? 'main' : 'renderer', name), 'utf8').replace(/\r\n/g, '\n');
 
 test('theme-light.css matches the style sheets (npm run theme)', () => {
   assert.equal(file('theme-light.css'), build().replace(/\r\n/g, '\n'));

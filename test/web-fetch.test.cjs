@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { fetchPage, excerpts, privateAddress, pageCache } = require('../web-fetch.cjs');
+const { fetchPage, excerpts, privateAddress, pageCache } = require('../src/main/web-fetch.cjs');
 
 test('private and local addresses are refused', () => {
   for (const address of ['10.0.0.1', '127.0.0.1', '192.168.1.5', '172.16.0.9', '169.254.1.1', '100.64.0.1', '::1', 'fd00::1', '::ffff:127.0.0.1']) {

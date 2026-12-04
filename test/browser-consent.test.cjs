@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const Module = require('node:module');
 const load = Module._load;
 Module._load = function (request, ...rest) { return request === 'electron' ? {} : load.call(this, request, ...rest); };
-const { runTool } = require('../agent-tools.cjs');
+const { runTool } = require('../src/main/agent-tools.cjs');
 Module._load = load;
 
 test('the AI uses a device of the local network only after the user allows it', async () => {

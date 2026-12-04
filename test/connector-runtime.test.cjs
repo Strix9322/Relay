@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 
-const { createConnectorRuntime } = require('../connectors/index.cjs');
+const { createConnectorRuntime } = require('../src/main/connectors/index.cjs');
 
 test('connector runtime blocks unverified endpoints, connects after verification, enforces permissions, and logs metadata only', async () => {
   const server = http.createServer((req, res) => {

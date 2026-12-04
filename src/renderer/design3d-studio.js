@@ -228,9 +228,9 @@
     if (window.relayThreeStudio) return Promise.resolve(window.relayThreeStudio);
     enginePromise ??= new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = 'vendor/design3d/three-studio.js';
+      script.src = '../../vendor/design3d/three-studio.js';
       script.onload = () => (window.relayThreeStudio ? resolve(window.relayThreeStudio) : reject(new Error('3D engine failed to initialize.')));
-      script.onerror = () => reject(new Error('Could not load vendor/design3d/three-studio.js.'));
+      script.onerror = () => reject(new Error('Could not load ../../vendor/design3d/three-studio.js.'));
       document.head.append(script);
     });
     return enginePromise;

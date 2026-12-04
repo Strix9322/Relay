@@ -10,8 +10,8 @@ const {
   classifyToolAction,
   wrapUntrustedToolOutput,
   sanitizeErrorMessage,
-} = require('../connectors/permissions.cjs');
-const { createActivityLog } = require('../connectors/activity-log.cjs');
+} = require('../src/main/connectors/permissions.cjs');
+const { createActivityLog } = require('../src/main/connectors/activity-log.cjs');
 
 test('classifyToolAction auto-runs read-only tools and requires confirmation for mutating/sending/deleting/spending tools', () => {
   assert.equal(classifyToolAction({ name: 'gmail__search_threads' }).risk, 'read_only');

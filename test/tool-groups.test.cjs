@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { groupInfo, groupOf, cleanGroups, applyGroups, loadGroups, loadToolsTool } = require('../tool-groups.cjs');
-const { toolsFor } = require('../agent-tools.cjs');
+const { groupInfo, groupOf, cleanGroups, applyGroups, loadGroups, loadToolsTool } = require('../src/main/tool-groups.cjs');
+const { toolsFor } = require('../src/main/agent-tools.cjs');
 
 const all = () => toolsFor('auto', { commandMode: 'auto', autoMemory: true, whiteboard: true, vm: true, ui: true, images: true, generators: [{ id: 'x', name: 'x' }], defaultGenerator: 'x' });
 const names = (tools) => tools.map((tool) => tool.function.name);

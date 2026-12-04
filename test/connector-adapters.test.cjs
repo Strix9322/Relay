@@ -12,7 +12,7 @@ const {
   geminiAdapter,
   getAdapter,
   supportsToolCalling,
-} = require('../connectors/adapters.cjs');
+} = require('../src/main/connectors/adapters.cjs');
 
 test('sanitizeToolName prefixes with connector id, strips invalid chars, and enforces 64-char limit', () => {
   assert.equal(sanitizeToolName('gmail', 'search_threads'), 'gmail__search_threads');

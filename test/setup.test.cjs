@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { attachSetup, programs, installArgs, parseProgress, succeeded, failure, mergePath } = require('../setup.cjs');
+const { attachSetup, programs, installArgs, parseProgress, succeeded, failure, mergePath } = require('../src/main/setup.cjs');
 
 test('Setup: only exact packages from the winget source', () => {
   for (const id of Object.keys(programs)) {

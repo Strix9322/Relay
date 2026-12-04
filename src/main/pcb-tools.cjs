@@ -2,7 +2,7 @@
 // The instructions for the AI of the PCB Design tab: the project format, the footprint names it may use and how a
 // good board is laid out. The answer is JSON that Relay checks, draws, routes and checks again (DRC / ERC).
 
-const { catalog } = require('./pcb-library.js');
+const { catalog } = require('../renderer/pcb-library.js');
 
 function pcbInstructions() {
   const families = catalog.map((group) => `${group.category}: ${group.items.slice(0, 14).join(', ')}${group.items.length > 14 ? ', …' : ''}`).join('\n');

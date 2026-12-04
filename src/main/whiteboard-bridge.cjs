@@ -8,7 +8,7 @@ const path = require('node:path');
 // KaTeX's styles with its fonts inside: a formula on the board is drawn from a picture that may not load anything.
 let katexStyles;
 function katexCss() {
-  const folder = path.join(__dirname, 'node_modules', 'katex', 'dist');
+  const folder = path.join(__dirname, '..', '..', 'node_modules', 'katex', 'dist');
   katexStyles ??= fs.readFileSync(path.join(folder, 'katex.min.css'), 'utf8').replace(/src:url\(fonts\/([\w-]+)\.woff2\)[^;}]*/g,
     (_, name) => `src:url(data:font/woff2;base64,${fs.readFileSync(path.join(folder, 'fonts', name + '.woff2')).toString('base64')}) format("woff2")`);
   return katexStyles;

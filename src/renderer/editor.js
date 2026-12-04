@@ -118,7 +118,7 @@
   function loadEditor() {
     if (loading) return loading;
     loading = new Promise((resolve, reject) => {
-      const base = new URL('node_modules/monaco-editor/min/vs/', location.href).href;
+      const base = new URL('../../node_modules/monaco-editor/min/vs/', location.href).href;
       const script = document.createElement('script');
       script.src = new URL('loader.js', base).href;
       script.onerror = () => { script.remove(); reject(new Error('Could not load the code editor.')); };

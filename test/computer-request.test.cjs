@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { computerRequested } = require('../computer-tools.cjs');
+const { computerRequested } = require('../src/main/computer-tools.cjs');
 
 test('Computer Use: every way of asking for it, and refusing it', () => {
   for (const text of ['teraz uruchom computer use, wejdz w pulpit', 'use computer use', 'nie uzywaj vm tylko computer use', 'nie używaj VM, tylko computer use', 'włącz Computer Use', 'use my computer'])

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { computerRequested } = require('../computer-tools.cjs');
+const { computerRequested } = require('../src/main/computer-tools.cjs');
 
 test('the desktop is used when the user asks for it', () => {
   assert(computerRequested('USE COMPUTER TO OPEN MICROSOFT EDGE, FIND CUTE CATS'));

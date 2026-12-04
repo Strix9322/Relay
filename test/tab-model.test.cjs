@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTabModel } = require('../tab-model.js');
+const { createTabModel } = require('../src/renderer/tab-model.js');
 
 const names = (model) => model.tabs.map((tab) => tab.kind + (tab.group ? '*' : ''));
 

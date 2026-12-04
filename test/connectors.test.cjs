@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { connectorTitle, toolTitle, describeCall } = require('../connectors.cjs');
-const { connectorEvent } = require('../cli-helpers.cjs');
+const { connectorTitle, toolTitle, describeCall } = require('../src/main/connectors.cjs');
+const { connectorEvent } = require('../src/main/cli-helpers.cjs');
 
 test('connector names lose the claude.ai and plugin prefixes', () => {
   assert.equal(connectorTitle('claude_ai_ElevenLabs'), 'ElevenLabs');

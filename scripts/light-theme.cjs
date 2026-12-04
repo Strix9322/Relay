@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const root = path.join(__dirname, '..');
+const root = path.join(__dirname, '..', 'src', 'renderer');
 // excel.css is left out: the sheet editor has its own light mode, which the light themes switch on.
 const sources = ['node_modules/@highlightjs/cdn-assets/styles/github-dark.min.css', 'styles.css', 'tabs.css', 'setup.css', 'word.css', 'design3d.css', 'pcb.css', 'connectors.css'];
 const themes = {
@@ -145,7 +145,7 @@ function convert(css, night = false) {
 }
 
 function build() {
-  const converted = [false, true].flatMap((night) => sources.map((file) => `/* ${path.basename(file)}${night ? ', dark palettes' : ''} */\n${convert(fs.readFileSync(path.join(root, file), 'utf8'), night)}`));
+  const converted = [false, true].flatMap((night) => sources.map((file) => `/* ${path.basename(file)}${night ? ', dark palettes' : ''} */\n${convert(fs.readFileSync(file.startsWith('node_modules/') ? path.join(root, '..', '..', file) : path.join(root, file), 'utf8'), night)}`));
   const tones = Object.entries(themes).map(([name, tone]) => `:root[data-theme='${name}'] { ${Object.entries(tone).map(([key, value]) => `--tone-${key}: ${value}`).join('; ')}; }`);
   // After the converted rules, so these win over the default theme's variables.
   const shared = (scope) => `${scope} { --accent: var(--tone-accent); --accent-ink: var(--tone-accent-ink); }

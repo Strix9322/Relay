@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { createWidgetHost, widgetCsp } = require('../widget-host.cjs');
+const { createWidgetHost, widgetCsp } = require('../src/main/widget-host.cjs');
 
 const view = 'ui://eleven/view.html';
 function fake({ html = '<p>view</p>', approve = async () => false } = {}) {

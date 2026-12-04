@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { modelHistory, estimateTokens, contextNearlyFull } = require('../context-compaction.js');
+const { modelHistory, estimateTokens, contextNearlyFull } = require('../src/renderer/context-compaction.js');
 
 const turn = (role, content, extra = {}) => ({ role, content, ...extra });
 

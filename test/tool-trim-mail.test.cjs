@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { trimResult } = require('../tool-trim.cjs');
+const { trimResult } = require('../src/main/tool-trim.cjs');
 
 test('a mail keeps its content and loses layout, tracking links and the footer', () => {
   const link = 'https://t.example.pl/?utm_source=notification&utm_medium=mail&utm_campaign=' + 'a'.repeat(80);

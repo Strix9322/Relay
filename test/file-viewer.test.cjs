@@ -12,7 +12,7 @@ Module._load = function (request, ...rest) {
   if (request === 'electron') return { shell: { openPath: async (target) => { opened.push(target); return ''; } } };
   return load.call(this, request, ...rest);
 };
-const { attachViewer } = require('../file-viewer.cjs');
+const { attachViewer } = require('../src/main/file-viewer.cjs');
 Module._load = load;
 
 test('chat links open workspace folders and resolve files without launching them', async (t) => {

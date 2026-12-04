@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { codesFor, scancodesForText, scancodesForCombo } = require('../vm-display.cjs');
+const { codesFor, scancodesForText, scancodesForCombo } = require('../src/main/vm-display.cjs');
 
 test('a key press and release become make and break scancodes', () => {
   assert.deepEqual(codesFor('KeyA', true), [0x1e]);

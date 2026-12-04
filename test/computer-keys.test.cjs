@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validKey } = require('../computer-use.cjs');
+const { validKey } = require('../src/main/computer-use.cjs');
 
 test('plain keys and common shortcuts are accepted', () => {
   for (const key of ['enter', 'Tab', 'escape', 'f5', 'F12', 'a', '7', 'ctrl+a', 'Ctrl+C', 'ctrl+shift+n', 'alt+f4', 'alt+tab', 'win+e', 'shift+delete', 'ctrl+alt+t', 'ArrowLeft', 'ctrl+home'])

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 global.document = { createElement: () => ({ classList: { contains() { return false; } }, append() {}, setAttribute() {}, dataset: {} }) };
-const { shortenPaths } = require('../activity-view.js');
+const { shortenPaths } = require('../src/renderer/activity-view.js');
 const B = String.fromCharCode(92);
 
 test('paths shrink to the file name', () => {

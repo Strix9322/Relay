@@ -28,7 +28,7 @@ Module._load = function (request, ...rest) {
   }
   return load.call(this, request, ...rest);
 };
-const { attachVm } = require('../vm.cjs');
+const { attachVm } = require('../src/main/vm.cjs');
 Module._load = load;
 
 const pagePath = path.join(root, 'index.html');

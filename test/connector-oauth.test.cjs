@@ -8,8 +8,8 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 
-const { createSecretStore } = require('../connectors/secrets.cjs');
-const { createOAuthManager, discoverOAuthMetadata } = require('../connectors/oauth.cjs');
+const { createSecretStore } = require('../src/main/connectors/secrets.cjs');
+const { createOAuthManager, discoverOAuthMetadata } = require('../src/main/connectors/oauth.cjs');
 
 test('OAuth 2.1 PKCE (S256), RFC 9728/8414 discovery, loopback callback, encrypted token store, and refresh work end-to-end', async () => {
   const issuedCodes = new Map();
@@ -177,7 +177,7 @@ test('OAuth 2.1 PKCE (S256), RFC 9728/8414 discovery, loopback callback, encrypt
 });
 
 test('OAuth loopback server rejects mismatched state parameter', async () => {
-  const { startLoopbackCallbackServer } = require('../connectors/oauth.cjs');
+  const { startLoopbackCallbackServer } = require('../src/main/connectors/oauth.cjs');
   const loopback = await startLoopbackCallbackServer({ expectedState: 'expected-state-123', timeoutMs: 5000 });
   const rejection = assert.rejects(() => loopback.waitForCode(), /state mismatch/i);
   const res = await fetch(`${loopback.redirectUri}?code=abc&state=evil-state`);

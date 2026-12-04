@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { createBridge, storedWidget } = require('../connector-widget.js');
+const { createBridge, storedWidget } = require('../src/renderer/connector-widget.js');
 
 function fake() {
   const sent = [], opened = [], heights = [], calls = [], said = [];

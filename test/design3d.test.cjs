@@ -3,13 +3,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createTabModel } = require('../tab-model.js');
+const { createTabModel } = require('../src/renderer/tab-model.js');
 const {
   design3dInstructions,
   defaultStarterScene,
   evalParamExpr,
   applyScenePatch,
-} = require('../design3d-tools.cjs');
+} = require('../src/main/design3d-tools.cjs');
 
 test('design3d viewer joins a chat or code tab; PCB Design too', () => {
   const model = createTabModel();

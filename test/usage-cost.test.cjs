@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { indexReferencePrices, usageRateKey, usageTokenCounts, usageCosts } = require('../usage-cost.js');
+const { indexReferencePrices, usageRateKey, usageTokenCounts, usageCosts } = require('../src/renderer/usage-cost.js');
 
 const prices = indexReferencePrices({
   'openai/gpt-6.2-sol': { prompt: 2e-6, completion: 10e-6, cacheRead: 1e-7, cacheWrite: 2.5e-6 },

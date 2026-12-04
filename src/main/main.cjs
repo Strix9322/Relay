@@ -19,7 +19,7 @@ const { attachUi } = require('./ui-control.cjs');
 const { attachComputer } = require('./computer-use.cjs');
 require('./widget-pages.cjs').registerScheme();
 
-const pagePath = path.join(__dirname, 'index.html');
+const pagePath = path.join(__dirname, '..', 'renderer', 'index.html');
 
 let cachedName;
 let tray;
@@ -72,7 +72,7 @@ async function userDisplayName() {
 
 function createWindow({ workspaceRoot, editorFile } = {}) {
   const window = new BrowserWindow({
-    icon: path.join(__dirname, 'logos', 'relay.ico'),
+    icon: path.join(__dirname, '..', '..', 'logos', 'relay.ico'),
     width: 1060,
     height: 680,
     minWidth: 360,

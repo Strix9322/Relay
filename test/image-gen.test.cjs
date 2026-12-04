@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createImageGenerators } = require('../image-gen.cjs');
+const { createImageGenerators } = require('../src/main/image-gen.cjs');
 const make = (accounts) => createImageGenerators({ providers: { status: async () => [] }, cliAgents: { imageAccounts: async () => accounts,
   generateAntigravityImage: async () => ({ data: 'x', mime: 'image/jpeg', name: 'a.jpg' }), generateImage: async () => ({ data: 'y' }) } });
 

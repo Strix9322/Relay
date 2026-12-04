@@ -464,7 +464,7 @@
   }
   async function open3d(s) {
     try {
-      if (!window.relayThreeStudio) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'vendor/design3d/three-studio.js'; script.onload = resolve; script.onerror = () => reject(new Error('Could not load the 3D engine.')); document.head.append(script); });
+      if (!window.relayThreeStudio) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = '../../vendor/design3d/three-studio.js'; script.onload = resolve; script.onerror = () => reject(new Error('Could not load the 3D engine.')); document.head.append(script); });
       three ??= window.relayPcb3d.create(ui.host3d, eng);
       three.resize();
       refresh3d();
@@ -1496,7 +1496,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
   const fileBase = (s) => String(s.project.title || 'board').replace(/[^\w-]+/g, '_');
-  async function loadZip() { if (window.JSZip) return window.JSZip; await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'vendor/jszip.min.js'; script.onload = resolve; script.onerror = reject; document.head.append(script); }); return window.JSZip; }
+  async function loadZip() { if (window.JSZip) return window.JSZip; await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = '../../vendor/jszip.min.js'; script.onload = resolve; script.onerror = reject; document.head.append(script); }); return window.JSZip; }
   function openExport(anchor) {
     const s = current; if (!s) return;
     document.querySelectorAll('.pcb-export-menu').forEach((m) => m.remove());

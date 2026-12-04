@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { runTool, toolsFor } = require('../agent-tools.cjs');
-const { officeToolNames, officeToolDefinitions } = require('../office-tools.cjs');
+const { runTool, toolsFor } = require('../src/main/agent-tools.cjs');
+const { officeToolNames, officeToolDefinitions } = require('../src/main/office-tools.cjs');
 
 const call = (name, args) => ({ function: { name, arguments: args } });
 function context(overrides = {}) {
@@ -73,6 +73,6 @@ test('documents and presentations go through the same checks', async () => {
 });
 
 test('every office tool belongs to the office group', () => {
-  const { groupOf } = require('../tool-groups.cjs');
+  const { groupOf } = require('../src/main/tool-groups.cjs');
   for (const name of officeToolNames) assert.equal(groupOf(name), 'office', name);
 });

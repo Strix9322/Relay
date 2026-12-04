@@ -104,10 +104,10 @@
     engineLoading ??= new Promise((resolve, reject) => {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = 'vendor/office/office.css';
+      link.href = '../../vendor/office/office.css';
       document.head.append(link);
       const script = document.createElement('script');
-      script.src = 'vendor/office/office.js';
+      script.src = '../../vendor/office/office.js';
       script.onload = () => (window.relayUniver && window.relayWord ? resolve() : reject(new Error('The editor did not start.')));
       script.onerror = () => reject(new Error('The spreadsheet engine could not be loaded.'));
       document.head.append(script);

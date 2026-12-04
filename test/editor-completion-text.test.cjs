@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { insertionText } = require('../editor-completion-text.cjs');
+const { insertionText } = require('../src/main/editor-completion-text.cjs');
 
 test('a completion contains only the characters missing at the cursor', () => {
   assert.equal(insertionText('if', 'if', ''), '');

@@ -1198,7 +1198,7 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 4px;
 .model-option.locked { cursor: not-allowed; }
 .model-option.locked > :not(.model-lock, .favorite-toggle) { opacity: .4; }
 .model-option.locked:hover { background: transparent; }
-.model-lock { width: 16px; height: 16px; margin-left: auto; flex: none; background: #7d7d7d; mask: url('logos/lock.svg') center / contain no-repeat; }
+.model-lock { width: 16px; height: 16px; margin-left: auto; flex: none; background: #7d7d7d; mask: url('../../logos/lock.svg') center / contain no-repeat; }
 .model-option.locked:hover .model-lock { background: #b8b8b8; }
 .model-option.locked .model-meta { margin-left: auto; }
 .model-option.locked .model-meta + .model-lock { margin-left: 8px; }
@@ -2812,11 +2812,11 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 /* The image generator list: the provider in gray, a lock for what the account cannot use. */
 #image-generator, #image-generator::picker(select) { appearance: base-select; }
 #image-generator { display: inline-flex; align-items: center; gap: 8px; max-width: 320px; }
-#image-generator::picker-icon { width: 14px; height: 14px; margin-left: auto; background: currentColor; mask: url('logos/caret.svg') center / contain no-repeat; content: ''; }
+#image-generator::picker-icon { width: 14px; height: 14px; margin-left: auto; background: currentColor; mask: url('../../logos/caret.svg') center / contain no-repeat; content: ''; }
 #image-generator::picker(select) { position-area: block-end span-inline-start; position-try-fallbacks: block-start span-inline-start; margin-top: 4px; padding: 5px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-2); color: inherit; }
 #image-generator option { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 5px 10px; border-radius: 7px; }
 #image-generator option:hover, #image-generator option:focus-visible { background: var(--surface-hover); outline: none; }
-#image-generator option::checkmark { order: 3; margin-left: auto; content: ''; width: 14px; height: 14px; background: currentColor; mask: url('logos/check.svg') center / contain no-repeat; }
+#image-generator option::checkmark { order: 3; margin-left: auto; content: ''; width: 14px; height: 14px; background: currentColor; mask: url('../../logos/check.svg') center / contain no-repeat; }
 #image-generator option:not(:checked)::checkmark { display: none; }
 #image-generator selectedcontent { white-space: nowrap; }
 #image-generator option .option-detail { color: var(--text-muted); font-size: 12px; font-weight: 400; }

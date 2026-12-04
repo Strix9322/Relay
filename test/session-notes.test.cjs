@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { prepareNote } = require('../session-notes.cjs');
+const { prepareNote } = require('../src/main/session-notes.cjs');
 
 test('a session gets each instruction once, then only what is new or changed', () => {
   const first = prepareNote(['rules', 'web on', false], undefined);

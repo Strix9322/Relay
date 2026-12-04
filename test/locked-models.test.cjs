@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { withLocked } = require('../cli-helpers.cjs');
+const { withLocked } = require('../src/main/cli-helpers.cjs');
 
 test('Models missing from the account stay listed with a lock', () => {
   const day = 86400000;

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const os = require('node:os');
 const path = require('node:path');
-const { chatRoots, outsideChat } = require('../chat-access.cjs');
+const { chatRoots, outsideChat } = require('../src/main/chat-access.cjs');
 
 const home = path.join(os.tmpdir(), 'relay-chat-home');
 const scratch = path.join(home, 'scratch');

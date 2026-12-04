@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { createDownloads, safeFileName, uniquePath, risky } = require('../browser-downloads.cjs');
+const { createDownloads, safeFileName, uniquePath, risky } = require('../src/main/browser-downloads.cjs');
 
 test('file names from a page become safe Windows names', () => {
   assert.equal(safeFileName('..\\..\\evil.txt'), 'evil.txt');

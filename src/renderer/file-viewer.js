@@ -112,7 +112,7 @@
   const xml = (text) => new DOMParser().parseFromString(text, 'application/xml');
   const local = (node, name) => [...node.getElementsByTagNameNS('*', name)];
   async function readXlsx(bytes) {
-    await loadScript('vendor/jszip.min.js');
+    await loadScript('../../vendor/jszip.min.js');
     const zip = await window.JSZip.loadAsync(bytes);
     const read = async (name) => { const file = zip.file(name); return file ? xml(await file.async('string')) : null; };
     const shared = (await read('xl/sharedStrings.xml'));
@@ -145,7 +145,7 @@
     return sheets;
   }
   async function readPptx(bytes) {
-    await loadScript('vendor/jszip.min.js');
+    await loadScript('../../vendor/jszip.min.js');
     const zip = await window.JSZip.loadAsync(bytes);
     const slides = Object.keys(zip.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name)).sort((a, b) => parseInt(a.match(/\d+/)[0], 10) - parseInt(b.match(/\d+/)[0], 10));
     const result = [];
@@ -163,8 +163,8 @@
     // pages near the screen are rendered and the text can be selected. A pen, a highlighter and an eraser draw on the
     // pages (kept for the file); "Add to whiteboard" in the header puts the current page, with the drawing, on the board.
     async pdf(file) {
-      const pdfjs = await import('./vendor/pdf.min.mjs');
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.mjs', document.baseURI).href;
+      const pdfjs = await import('../../vendor/pdf.min.mjs');
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL('../../vendor/pdf.worker.min.mjs', document.baseURI).href;
       const doc = await pdfjs.getDocument({ data: file.bytes.slice(), useSystemFonts: true, isEvalSupported: false }).promise;
       const here = current;
       here?.cleanups.push(() => { void doc.destroy(); });
@@ -426,7 +426,7 @@
       return el('div', { class: 'viewer-stack fill' }, frame, source);
     },
     async docx(file) {
-      await loadScript('vendor/mammoth.browser.min.js');
+      await loadScript('../../vendor/mammoth.browser.min.js');
       const { value } = await window.mammoth.convertToHtml({ arrayBuffer: file.bytes.buffer.slice(file.bytes.byteOffset, file.bytes.byteOffset + file.bytes.byteLength) });
       const paper = el('article', { class: 'viewer-paper' });
       paper.append(sanitize(value));

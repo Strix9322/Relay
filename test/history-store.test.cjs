@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const os = require('node:os');
 const path = require('node:path');
 const fs = require('node:fs');
-const { openStore } = require('../history-store.cjs');
+const { openStore } = require('../src/main/history-store.cjs');
 
 function tempStore() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-history-'));

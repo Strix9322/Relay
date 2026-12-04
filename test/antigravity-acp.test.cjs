@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { groupModels, variantOf, permissionFor } = require('../antigravity-acp.cjs');
+const { groupModels, variantOf, permissionFor } = require('../src/main/antigravity-acp.cjs');
 
 test('Antigravity: variants of a model become reasoning levels', () => {
   const models = groupModels([{ modelId: 'gemini-x-high', name: 'Gemini X (High)' }, { modelId: 'gemini-x-xhigh', name: 'Gemini X (XHigh)' }, { modelId: 'gemini-x-low', name: 'Gemini X (Low)' }, { modelId: 'claude-y', name: 'Claude Y (Thinking)' }]);
@@ -22,7 +22,7 @@ test('Antigravity: what it wants to do goes through the mode rules', () => {
 });
 
 test('Antigravity: plan limits, the 5-hour one first', () => {
-  const { parseUsage } = require('../antigravity-acp.cjs');
+  const { parseUsage } = require('../src/main/antigravity-acp.cjs');
   const list = parseUsage(JSON.stringify({ command: { data: { groups: [{ name: 'Gemini Models', description: 'Gemini X', buckets: [
     { id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.887, reset_time: '2026-12-02T20:13:22Z' },
     { id: 'gemini-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 0.5 }] }] } } }));
@@ -31,13 +31,13 @@ test('Antigravity: plan limits, the 5-hour one first', () => {
 });
 
 test('Antigravity: the model list of the CLI', () => {
-  const { parseModels } = require('../antigravity-acp.cjs');
+  const { parseModels } = require('../src/main/antigravity-acp.cjs');
   assert.deepEqual(parseModels('Fetching available models...\r\ngemini-x-low\tGemini X (Low)\r\n').map((model) => [model.id, model.displayName, model.levels]), [['gemini-x', 'Gemini X', ['low']]]);
   assert.deepEqual(parseModels('Error: authentication required'), []);
 });
 
 test('Antigravity: the cached part belongs to the input', () => {
-  const { inputOf } = require('../antigravity-acp.cjs');
+  const { inputOf } = require('../src/main/antigravity-acp.cjs');
   assert.equal(inputOf({ inputTokens: 143916, cachedReadTokens: 1779200, cachedWriteTokens: 0 }), 1923116);
   assert.equal(inputOf({}), 0);
 });

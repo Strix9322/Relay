@@ -3,8 +3,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { parseClaudeList, parseCodexList, parseAntigravityList } = require('../app-connectors.cjs');
-const { readClaudeMemory, memoryPointer, isMemoryFile } = require('../claude-memory.cjs');
+const { parseClaudeList, parseCodexList, parseAntigravityList } = require('../src/main/app-connectors.cjs');
+const { readClaudeMemory, memoryPointer, isMemoryFile } = require('../src/main/claude-memory.cjs');
 
 test('Claude connectors keep their status; only Relay is left out', () => {
   const items = parseClaudeList([

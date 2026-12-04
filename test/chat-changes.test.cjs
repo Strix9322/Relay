@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { noteFile, ownChanges } = require('../chat-changes.js');
+const { noteFile, ownChanges } = require('../src/renderer/chat-changes.js');
 
 const changes = [{ path: 'knife/bayonet.py' }, { path: 'village.py' }];
 

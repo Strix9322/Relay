@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { readClaudeLimits } = require('../claude-limits.cjs');
+const { readClaudeLimits } = require('../src/main/claude-limits.cjs');
 
 const now = Date.parse('2026-11-28T20:00:00Z');
 const seconds = (hours) => (now + hours * 3600000) / 1000;

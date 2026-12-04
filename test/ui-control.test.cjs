@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
-const { attachUi } = require('../ui-control.cjs');
-const { uiToolDefinitions, panels } = require('../ui-tools.cjs');
+const { attachUi } = require('../src/main/ui-control.cjs');
+const { uiToolDefinitions, panels } = require('../src/main/ui-tools.cjs');
 
 const page = pathToFileURL(__filename).href;
 function fake() {

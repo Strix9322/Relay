@@ -125,14 +125,16 @@ The document editors are bundled in `vendor/office`. Their source lives in `offi
 ## Project layout
 
 ```text
-main.cjs, ai.cjs, ...   main process: windows, AI turns, tools, browser, virtual machine
-*.js, *.css             interface: chat, tabs, editors, settings
-office-build/           source of the document, spreadsheet and presentation editors
-vendor/                 bundled third-party libraries and the built office bundle
-connectors/             MCP connector definitions
-scripts/                generators (light themes, notices, screenshots)
-test/                   unit tests (node --test)
-docs/images/            screenshots used in this file
+src/
+  main/         main process: windows, AI turns, tools, browser, virtual machine (*.cjs)
+    connectors/ MCP connector registry, OAuth and adapters
+  renderer/     the interface: chat, tabs, editors, settings (*.js, *.css, index.html)
+vendor/         bundled third-party libraries and the built office editors
+office-build/   source of the document, spreadsheet and presentation editors
+logos/          provider and app logos
+scripts/        generators (light themes, notices, screenshots)
+test/           unit tests (node --test)
+docs/images/    screenshots used in this file
 ```
 
 ## Safety

@@ -4,7 +4,7 @@
   "description": "A desktop workspace for AI models",
   "private": true,
   "productName": "Relay",
-  "main": "main.cjs",
+  "main": "src/main/main.cjs",
   "scripts": {
     "start": "electron .",
     "test": "node --test \"test/*.test.cjs\"",
@@ -42,16 +42,8 @@
       "output": "dist"
     },
     "files": [
-      "*.cjs",
-      "*.js",
-      "*.css",
-      "*.html",
-      "*.ps1",
-      "*.cs",
-      "*.svg",
-      "*.png",
+      "src/**",
       "logos/**",
-      "connectors/**",
       "vendor/**",
       "LICENSE",
       "THIRD_PARTY_NOTICES.txt",

@@ -5,7 +5,7 @@ const Module = require('node:module');
 // stt.cjs needs Electron's app object only when it is attached, so a stub is enough to load it.
 const originalLoad = Module._load;
 Module._load = function (request, ...rest) { return request === 'electron' ? { app: { getPath: () => require('node:os').tmpdir() } } : originalLoad.call(this, request, ...rest); };
-const { attachStt } = require('../stt.cjs');
+const { attachStt } = require('../src/main/stt.cjs');
 Module._load = originalLoad;
 
 function attach() {

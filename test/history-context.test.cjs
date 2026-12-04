@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { describeHistory, earlierFacts, continuity } = require('../history-context.cjs');
+const { describeHistory, earlierFacts, continuity } = require('../src/main/history-context.cjs');
 
 const usage = { input: 574041, cached: 524160, output: 11530, seconds: 275, steps: 16 };
 

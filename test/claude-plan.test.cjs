@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { claudeTools, planRule, claudeTaskEnv } = require('../cli-agents.cjs');
+const { claudeTools, planRule, claudeTaskEnv } = require('../src/main/cli-agents.cjs');
 
 test('every mode gives Claude the task list', () => {
   for (const mode of ['chat', 'plan', 'review', 'auto']) assert.ok(claudeTools(mode).split(',').includes('TodoWrite'), mode);
@@ -14,7 +14,7 @@ test('the rule asks for a list whenever tools are needed', () => {
 });
 
 test('a list that stands still brings a reminder', () => {
-  const { claudeReminder } = require('../task-list.cjs');
+  const { claudeReminder } = require('../src/main/task-list.cjs');
   const use = (name, input = {}) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } });
   const ask = { type: 'user', message: { content: [{ type: 'text', text: 'build it' }] } };
   const result = { type: 'user', message: { content: [{ type: 'tool_result' }] } };
@@ -31,14 +31,14 @@ test('Claude Code is told to offer TodoWrite', () => {
 });
 
 test('looking through earlier chats is said in words, not as a path', () => {
-  const { cliToolLabel } = require('../cli-agents.cjs');
+  const { cliToolLabel } = require('../src/main/cli-agents.cjs');
   assert.equal(cliToolLabel('Grep', 'C:\\Users\\me\\.claude\\projects'), 'Using Chats · Looking through recent chats');
   assert.equal(cliToolLabel('Read', '~/.claude/projects/x/memory/MEMORY.md'), 'Using Memory · Checking saved notes');
   assert.equal(cliToolLabel('Read', './src/projects/a.js'), 'Using Workspace · Read ./src/projects/a.js');
 });
 
 test('a list left open is handed to the next reply', () => {
-  const { openList, openListNote } = require('../task-list.cjs');
+  const { openList, openListNote } = require('../src/main/task-list.cjs');
   assert.equal(openList([{ content: 'a', status: 'completed' }]), undefined);
   const list = openList([{ content: 'Check', status: 'in_progress' }, { content: '', status: 'pending' }]);
   assert.deepEqual(list, [{ content: 'Check', status: 'in_progress' }]);

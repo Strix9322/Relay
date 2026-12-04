@@ -1,9 +1,9 @@
 'use strict';
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { parseRawToolCalls, removeRawToolMarkup, rawToolMarker } = require('../ai.cjs');
-const { providerCatalog } = require('../providers.cjs');
-const { delegationGuidance } = require('../subagents.cjs');
+const { parseRawToolCalls, removeRawToolMarkup, rawToolMarker } = require('../src/main/ai.cjs');
+const { providerCatalog } = require('../src/main/providers.cjs');
+const { delegationGuidance } = require('../src/main/subagents.cjs');
 
 describe('Raw XML tool call recovery', () => {
   const tools = [

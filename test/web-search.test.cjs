@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { braveSearch, tavilySearch, plain } = require('../web-search.cjs');
+const { braveSearch, tavilySearch, plain } = require('../src/main/web-search.cjs');
 
 function mockFetch(handler) {
   const original = global.fetch;

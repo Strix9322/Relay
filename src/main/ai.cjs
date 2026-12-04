@@ -1222,7 +1222,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         async price({ provider: from, model: name, input, output, cached, cacheWrite }) {
           if (!from || !name) return null;
           if (from === 'local') return 0;
-          const { indexReferencePrices, usageTokenCounts, usageCosts } = require('./usage-cost.js');
+          const { indexReferencePrices, usageTokenCounts, usageCosts } = require('../renderer/usage-cost.js');
           const manual = settings?.usageRates && typeof settings.usageRates === 'object' ? settings.usageRates : {};
           let list = null;
           try { const raw = providers.ids.includes('openrouter') ? await withTimeout(providers.priceList(), 3000) : null; list = raw ? indexReferencePrices(raw) : null; } catch { list = null; }

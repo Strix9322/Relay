@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { connectorEvent, reportWebSearch } = require('../cli-helpers.cjs');
+const { connectorEvent, reportWebSearch } = require('../src/main/cli-helpers.cjs');
 
 test('connector events report the running and the finished state', () => {
   const events = [];

@@ -9,7 +9,7 @@ Module._load = function (request, ...rest) {
   if (request === 'electron') return { app: { getPath: () => require('node:os').tmpdir() }, shell: {}, nativeImage: {} };
   return load.call(this, request, ...rest);
 };
-const { runTool, toolsFor } = require('../agent-tools.cjs');
+const { runTool, toolsFor } = require('../src/main/agent-tools.cjs');
 Module._load = load;
 
 const names = (mode) => toolsFor(mode).map((tool) => tool.function.name);
@@ -117,7 +117,7 @@ test('Computer Use names every kind of action in a call, never "undefined"', asy
 });
 
 test('Chat mode offers Code mode only when asked to, and the offer reaches the page', async () => {
-  const { toolsFor, runTool } = require('../agent-tools.cjs');
+  const { toolsFor, runTool } = require('../src/main/agent-tools.cjs');
   const has = (options) => toolsFor('chat', options).some((tool) => tool.function.name === 'suggest_code_mode');
   assert.ok(has({ codeSuggest: true }));
   assert.ok(!has({}));

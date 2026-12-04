@@ -2,8 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sample, durationOf, createPlayer, check } = require('../design3d-motion.js');
-const { applyScenePatch } = require('../design3d-tools.cjs');
+const { sample, durationOf, createPlayer, check } = require('../src/renderer/design3d-motion.js');
+const { applyScenePatch } = require('../src/main/design3d-tools.cjs');
 
 test('motion keys start from the built pose and ease between times', () => {
   const keys = [{ t: 1, position: [2, 0, 0], ease: 'linear' }, { t: 2, position: [0, 0, 0] }, { t: 2, visible: false }];

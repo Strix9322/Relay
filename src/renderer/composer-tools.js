@@ -104,11 +104,11 @@ document.getElementById('skill-instructions-form').addEventListener('submit', ev
     skillSaveStatus.textContent = 'Could not save instructions.';
   }
 });
-// Real logos for the services that have one (logos/connectors); the others get a glyph (connectorIcon).
+// Real logos for the services that have one (../../logos/connectors); the others get a glyph (connectorIcon).
 const connectorLogos = new Set(['gmail', 'googledrive', 'googlecalendar', 'googlecontacts', 'canva', 'shopify', 'elevenlabs', 'slack', 'notion', 'robloxstudio']);
 function connectorLogo(name) {
   const key = String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
-  return connectorLogos.has(key) ? { src: 'logos/connectors/' + key + '.png', mono: key === 'elevenlabs' } : null;
+  return connectorLogos.has(key) ? { src: '../../logos/connectors/' + key + '.png', mono: key === 'elevenlabs' } : null;
 }
 function connectorMark(name, size = 16) {
   const logo = connectorLogo(name);

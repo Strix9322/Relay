@@ -2,10 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { toolsFor, runTool } = require('../agent-tools.cjs');
-const { design3dToolNames, design3dChatGuidance } = require('../design3d-tools.cjs');
-const { groupOf, groupInfo } = require('../tool-groups.cjs');
-const { panels } = require('../ui-tools.cjs');
+const { toolsFor, runTool } = require('../src/main/agent-tools.cjs');
+const { design3dToolNames, design3dChatGuidance } = require('../src/main/design3d-tools.cjs');
+const { groupOf, groupInfo } = require('../src/main/tool-groups.cjs');
+const { panels } = require('../src/main/ui-tools.cjs');
 
 test('design3d tools are registered in both chat and code modes and grouped under design3d', () => {
   assert.ok(design3dToolNames.includes('design3d_build'));
@@ -68,7 +68,7 @@ test('runTool blocks design3d_build in read-only ask/plan modes while allowing d
 });
 
 test('the scene and patch stay free objects in the tool schema, and the motion format is described', () => {
-  const { design3dToolDefinitions } = require('../design3d-tools.cjs');
+  const { design3dToolDefinitions } = require('../src/main/design3d-tools.cjs');
   for (const [name, description, properties] of design3dToolDefinitions) {
     for (const key of ['scene', 'patch']) if (properties[key]) assert.equal(properties[key].properties, undefined, name + ' ' + key);
     if (name === 'design3d_build' || name === 'design3d_patch') assert.ok(description.includes('sequences:[') && description.length < 2048, name + ' ' + description.length);

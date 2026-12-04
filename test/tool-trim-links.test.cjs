@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { trimText } = require('../tool-trim.cjs');
+const { trimText } = require('../src/main/tool-trim.cjs');
 
 const signed = 'https://storage.googleapis.com/eleven-assets/users/abc/generations/take-1.mp3?X-Goog-Signature=' + 'a1'.repeat(200);
 

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { webSearchQuery } = require('../web-intent.cjs');
+const { webSearchQuery } = require('../src/main/web-intent.cjs');
 
 test('natural-language search phrases still work for models without tools', () => {
   assert.equal(webSearchQuery(['search for gpt pricing']), 'gpt pricing');

@@ -7,8 +7,8 @@ const {
   extractReadableSay,
   readableStream,
   looksLikeRawDesignJson,
-} = require('../json-repair.js');
-const eng = require('../pcb-engine.js');
+} = require('../src/renderer/json-repair.js');
+const eng = require('../src/renderer/pcb-engine.js');
 
 test('parseDesignJson recovers unescaped quotes inside "say" (exact ESP32-S3 screenshot bug)', () => {
   const broken = '{"say": "Designed the ESP32-S3 Environmental Sensor Node on a 50 x 36 mm, 4-layer board with `"autoroute": true` enabled.\\n\\n### Architecture & Key Circuits\\n- Power & USB-C: J1 + U2.", "project": {"title": "ESP32-S3 Env Node", "board": {"width": 50, "height": 36, "layers": 4}, "components": [{"ref": "U1", "value": "ESP32-S3", "footprint": "RF_Module:ESP32-WROOM-32", "x": 25, "y": 18}], "nets": [{"name": "GND", "pins": ["U1.1"]}], "texts": [{"text": "microSD", "layer": "B.SilkS", "x": 18, "y": 14, "size": 0.8}]}, "autoroute": true}';

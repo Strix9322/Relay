@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { closeBrowser } = require('../cookie-import.cjs');
+const { closeBrowser } = require('../src/main/cookie-import.cjs');
 
 const source = { browser: 'Edge', cookies: 'C:/x/Cookies' };
 const noWait = async () => {};

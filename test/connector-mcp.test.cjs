@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 
-const { createMcpClient } = require('../connectors/mcp-transport.cjs');
+const { createMcpClient } = require('../src/main/connectors/mcp-transport.cjs');
 
 test('stdio MCP client initializes, paginates tools/list, calls tools, and enforces timeouts', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-mcp-stdio-'));
