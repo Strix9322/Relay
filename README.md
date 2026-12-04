@@ -31,6 +31,7 @@ Relay is a desktop workspace for AI models. Chat, write code, browse the web, wr
 | **Split view** | Put the chat beside a browser, a code editor or a whiteboard and watch the agent work in them. |
 | **Built-in browser** | Every chat gets its own isolated browser session that the AI can read, click and type in, while you keep using yours. |
 | **Documents, sheets and slides** | Built-in editors for documents, spreadsheets and presentations with familiar office shortcuts, autosave and an AI assistant beside the document. |
+| **HTML presentations** | The AI writes a presentation as an HTML deck (animations, full screen, speaker notes) and turns it into an editable presentation or a .pptx on request; the HTML stays the source. |
 | **Whiteboard, 3D and PCB** | A shared whiteboard the AI can see and draw on, a 3D design studio and a KiCad-style PCB editor. |
 | **Virtual machine** | Optional VirtualBox machine with live screen, mouse and keyboard, which the AI can also drive. |
 | **Subagents and connectors** | Helper agents work in parallel; MCP connectors extend what the AI can reach. |

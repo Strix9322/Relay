@@ -1214,6 +1214,31 @@
       return { ok: true, doc: doc.title, id: doc.id, total_slides: deck.slides.length };
     },
 
+    // An HTML presentation (written by the AI) becomes a real, editable presentation; see html-slides.js.
+    async slide_from_html({ title, html, theme, transition }) {
+      if (typeof html !== 'string' || !html.trim()) throw new Error('Give the HTML of the presentation (html) or the file in the workspace (file).');
+      const parsed = await window.relayHtmlSlides.extract(html);
+      if (!parsed.length) throw new Error('No slides found: put every slide in <section class="slide">.');
+      const doc = await createDocument('slide', title);
+      const deck = doc.editor.getDeck();
+      if (theme) deck.theme = structuredClone(window.relaySlides.themes.find((entry) => entry.name === theme) ?? deck.theme);
+      deck.slides = parsed.slice(0, 100).map((entry) => {
+        const slide = window.relaySlides.newSlide(deck, 'blank');
+        slide.elements = [];
+        slide.background = entry.background;
+        slide.notes = entry.notes;
+        const ids = entry.elements.map((values) => { const item = makeElement(deck, values); slide.elements.push(item); return item.id; });
+        // elements with data-step appear one by one: the first of a step on click, the rest together with it
+        const steps = [...new Set(entry.animations.map((animation) => animation.step))].sort((a, b) => a - b);
+        for (const step of steps) entry.animations.filter((animation) => animation.step === step).forEach((animation, index) => (slide.animations ??= []).push({ el: ids[animation.index], effect: 'fade', start: index === 0 ? 'click' : 'with', dur: 0.5, delay: 0 }));
+        if (transition && transition !== 'none') slide.transition = transition;
+        return slide;
+      });
+      doc.editor.setDeck(deck, 0);
+      markChanged(doc);
+      return { ok: true, doc: doc.title, id: doc.id, total_slides: deck.slides.length };
+    },
+
     async office_open({ path }) {
       throw new Error('Opening happens in the main process: ' + path); // answered by ui-control.cjs (it reads the file, then calls open_bytes)
     },

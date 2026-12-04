@@ -175,7 +175,7 @@ async function runTool(call, context) {
       if (!officeReadingTools.includes(name) && !(name === 'office_history' && args.op === 'list') && ['plan', 'ask'].includes(mode)) return { error: 'Changing a document needs Chat, Review or Auto mode.' };
       const family = name.startsWith('sheet_') ? 'Spreadsheet' : name.startsWith('doc_') ? 'Document' : name.startsWith('slide_') ? 'Presentation' : 'Office';
       const labels = { office_list: 'Listed Documents', office_selection: 'Looked at the Selection', office_look: 'Looked at the Document', office_history: 'Used the Version History', sheet_read: 'Read Cells', sheet_write: 'Wrote Cells', sheet_format: 'Formatted Cells', sheet_edit: 'Edited Sheet', sheet_chart: 'Added Chart', sheet_create: 'Created Spreadsheet',
-        doc_read: 'Read Document', doc_write: 'Wrote Text', doc_edit: 'Edited Document', doc_page: 'Set Up Pages', doc_create: 'Created Document', slide_read: 'Read Slides', slide_add: 'Added Slides', slide_edit: 'Edited Slides', slide_create: 'Created Presentation', office_save: 'Saved File', office_open: 'Opened File' };
+        doc_read: 'Read Document', doc_write: 'Wrote Text', doc_edit: 'Edited Document', doc_page: 'Set Up Pages', doc_create: 'Created Document', slide_read: 'Read Slides', slide_add: 'Added Slides', slide_edit: 'Edited Slides', slide_from_html: 'Built Slides from HTML', slide_create: 'Created Presentation', office_save: 'Saved File', office_open: 'Opened File' };
       const send = (request) => context.tabsUi.office(context.turnId ? { ...request, turnId: context.turnId } : request, { signal });
       // A workspace path for a file: checked to be inside the workspace and of the right type.
       const officePath = async (relative, extensions, mustExist) => {
@@ -205,6 +205,27 @@ async function runTool(call, context) {
         const mime = /\.png$/i.test(file) ? 'png' : /\.webp$/i.test(file) ? 'webp' : 'jpeg';
         const src = 'data:image/' + mime + ';base64,' + data.toString('base64');
         args = name === 'slide_edit' ? { ...args, values: { ...args.values, type: 'image', src, path: undefined } } : { ...args, src, path: undefined };
+      }
+      if (name === 'slide_from_html' && typeof args.file === 'string' && args.file.trim()) {
+        const fsp = require('node:fs').promises;
+        const htmlFile = await officePath(args.file, ['html', 'htm'], true);
+        let html = await fsp.readFile(htmlFile, 'utf8');
+        if (html.length > 3 * 1024 * 1024) return { error: 'The HTML file is larger than 3 MB.' };
+        // pictures next to the page are embedded, so the hidden frame that measures the slides can show them
+        const folder = path.posix.dirname(args.file.replace(/\\/g, '/'));
+        const references = [...new Set([...html.matchAll(/(?:src=["']|url\(["']?)([^"')\s]+\.(?:png|jpe?g|webp|gif))(?=["')\s])/gi)].map((found) => found[1]))].filter((item) => !/^(?:data:|https?:|\/\/)/i.test(item)).slice(0, 60);
+        for (const reference of references) {
+          try {
+            const relative = path.posix.normalize(folder === '.' ? reference : folder + '/' + reference);
+            const imageFile = await officePath(relative, ['png', 'jpg', 'jpeg', 'webp', 'gif'], true);
+            const data = await fsp.readFile(imageFile);
+            if (data.length > 8 * 1024 * 1024) continue;
+            const kind = /\.png$/i.test(imageFile) ? 'png' : /\.webp$/i.test(imageFile) ? 'webp' : /\.gif$/i.test(imageFile) ? 'gif' : 'jpeg';
+            html = html.split(reference).join('data:image/' + kind + ';base64,' + data.toString('base64'));
+          } catch { /* a picture that cannot be read stays as it is */ }
+        }
+        const { file: ignoredFile, ...restArgs } = args;
+        args = { ...restArgs, html };
       }
       let result;
       if (name === 'office_open') {
