@@ -372,6 +372,8 @@
     scheduleKeep(doc);
   });
   titleInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') titleInput.blur(); });
+  // The spreadsheet's formula bar is a one-line field: the wheel does not scroll its text away.
+  document.addEventListener('wheel', (event) => { if (event.target instanceof Element && event.target.closest('[data-u-comp="formula-editor"]')) { event.stopPropagation(); event.preventDefault(); } }, { capture: true, passive: false });
   document.addEventListener('keydown', (event) => {
     if (!event.ctrlKey || event.altKey || event.key.toLowerCase() !== 's' || panel.hidden || !panel.contains(document.activeElement)) return;
     event.preventDefault();

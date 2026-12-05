@@ -420,4 +420,8 @@ body[data-office-theme='light'] .of-dialog-buttons .primary { border-color: #107
 /* the formula editor scrolls with the wheel and keys; its native scrollbar only looked out of place in a one-line box */
 .xl-grid [data-u-comp="formula-bar"] * { scrollbar-width: none; }
 .xl-grid [data-u-comp="formula-bar"] *::-webkit-scrollbar { display: none; }
-.xl-grid [data-u-comp="formula-bar"] [data-u-comp="formula-editor"] canvas { clip-path: inset(0 22px 0 0); transform: translateY(4px); }
+.xl-grid [data-u-comp="formula-bar"] [data-u-comp="formula-editor"] canvas { clip-path: inset(0 22px 0 0); transform: translateY(1px); }
+/* the formula bar is a single-line field: fixed height, no expand arrow, no scrolling */
+.xl-grid [data-u-comp="formula-bar"] { height: 36px !important; min-height: 36px !important; align-items: flex-start; }
+.xl-grid [data-u-comp="formula-bar"] > div:nth-child(2) > div:nth-child(2) { height: 26px !important; max-height: 26px; overflow: hidden; }
+.xl-grid [data-u-comp="formula-bar"] div.univer-w-5[class*="univer-cursor"] { display: none; }
