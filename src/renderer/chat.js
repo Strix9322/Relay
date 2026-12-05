@@ -1874,9 +1874,16 @@ function deliverQueued(turn) {
   if (!hold) void submitPrompt();
 }
 
+// Notes for the model that ride along (hidden) with the user's next message, e.g. a finished quiz. One per key,
+// so solving the same quiz again replaces its earlier result.
+const pendingNotes = new Map();
+window.relayChatNote = (key, text) => { if (text) pendingNotes.set(key, String(text)); else pendingNotes.delete(key); };
+
 async function submitPrompt() {
-  const hiddenContext = hiddenForNext;   // taken at once, so it can never end up on a later message
+  const notes = [...pendingNotes.values()];
+  const hiddenContext = [hiddenForNext, ...notes].filter(Boolean).join('\n\n');   // taken at once, so it can never end up on a later message
   hiddenForNext = '';
+  if (!activeTurn) pendingNotes.clear();
   const silent = silentNext;
   silentNext = false;
   window.setChatTab?.('chat');

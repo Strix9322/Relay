@@ -411,7 +411,10 @@
           return `${i + 1}. ${clip(item.question, 140)} I answered ${pick}; correct: ${letters(new Set(item.answers))} (${clip(item.answers.map((o) => item.options[o]).join('; '), 70)})`;
         }),
       ].join(String.fromCharCode(10));
+      // The result goes to the model with the user's next message, so "i jak?" needs no button.
+      window.relayChatNote?.(wrap.id, 'Quiz result (the user just finished it in the chat): ' + resultText());
       const send = button('Send results to chat', 'paper-plane-tilt', (node) => {
+        window.relayChatNote?.(wrap.id, '');
         if (typeof window.relayChatSend === 'function' && window.relayChatSend('Review my answers', resultText())) {
           node.disabled = true;
           node.replaceChildren(icon('check'), 'Sent');
