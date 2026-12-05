@@ -398,6 +398,8 @@ function createSheetEditor(container, workbookData, options = {}) {
           sheetsFindReplaceEnUS, sheetsNoteEnUS, sheetsHyperLinkEnUS, sheetsDrawingEnUS, sheetsTableEnUS, sheetsThreadCommentEnUS,
           {
             ribbon: { start: 'Home', formulas: 'Formulas', data: 'Data', view: 'View', insert: 'Insert' },
+            // The cell's error note shows a red icon already: the reason needs no trailing "error".
+            'sheets-formula-ui': { error: { divByZero: 'Divide by zero', name: 'Invalid name', value: 'Wrong type of value', num: 'Invalid number', na: 'Value not available', cycle: 'Circular reference', ref: 'Invalid cell reference', calc: 'Calculation failed', null: 'Ranges do not intersect' } },
             relayDrawing: {
               cut: 'Cut',
               copy: 'Copy',
