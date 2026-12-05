@@ -335,11 +335,103 @@ function renderTurnStats() {
     ring.className = 'context-ring';
     ring.style.setProperty('--used', 100 - percent + '%');
     ring.dataset.level = limitLevel(100 - percent);
-    const item = statItem('', `${100 - percent}% left`, `Context window: ${100 - percent}% left. ${compact.format(last.contextTokens)} of ${last.contextWindow ? '' : '~'}${compact.format(windowSize)} tokens in the last prompt. ${autoCompactOn() ? 'Relay compacts it automatically at 85%. ' : ''}Type /compact to free space.`);
+    const item = statItem('', `${100 - percent}% left`, `Context window: ${100 - percent}% left. ${compact.format(last.contextTokens)} of ${last.contextWindow ? '' : '~'}${compact.format(windowSize)} tokens in the last prompt. ${autoCompactOn() ? 'Relay compacts it automatically at ${compact.format(autoCompactLimit(windowSize))} tokens. ' : ''}Type /compact to free space.`);
     item.prepend(ring);
+    item.classList.add('stat-button');
+    item.tabIndex = 0;
+    item.setAttribute('role', 'button');
+    item.setAttribute('aria-haspopup', 'dialog');
+    item.title += ' Click for details.';
+    item.addEventListener('click', () => toggleContextPanel());
+    item.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleContextPanel(); } });
     turnStats.append(item);
   }
   turnStats.hidden = false;
+  renderContextPanel();
+}
+// The context details window: what fills the window and when Relay compacts. Opens from the "% left" figure under the input.
+let contextPanel = null;
+const contextChoices = [['auto', 'Auto (400K)'], [100000, '100K'], [200000, '200K'], [300000, '300K'], [600000, '600K'], ['off', 'Off']];
+function contextBreakdown() {
+  const history = currentHistory();
+  const last = history.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens);
+  if (!last) return null;
+  const used = last.usage.contextTokens;
+  const windowSize = last.usage.contextWindow ?? knownContextWindow(last.usage.provider ?? last.provider, last.usage.model ?? last.model);
+  if (!windowSize) return null;
+  const messages = Math.min(used, modelHistory(history).reduce((sum, message) => sum + estimateTokens(typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? '')), 0));
+  const on = autoCompactOn();
+  const limit = on ? autoCompactLimit(windowSize) : windowSize;
+  return { used, windowSize, messages, other: used - messages, buffer: Math.max(0, windowSize - limit), free: Math.max(0, limit - used), on, estimated: !last.usage.contextWindow };
+}
+function renderContextPanel() {
+  if (!contextPanel || contextPanel.hidden) return;
+  placeContextPanel();
+  const data = contextBreakdown();
+  const head = document.createElement('h3');
+  head.textContent = 'Context';
+  if (!data) { contextPanel.replaceChildren(head, Object.assign(document.createElement('p'), { className: 'results-empty', textContent: 'Send a message to see what fills the context window.' })); return; }
+  const percent = Math.round(100 * data.used / data.windowSize);
+  const summary = document.createElement('div');
+  summary.className = 'ctx-summary';
+  summary.innerHTML = '<b></b><span></span>';
+  summary.firstChild.textContent = percent + '% used';
+  summary.lastChild.textContent = compact.format(data.used) + ' / ' + (data.estimated ? '~' : '') + compact.format(data.windowSize);
+  const segments = [['messages', data.messages], ['other', data.other], ['buffer', data.buffer], ['free', data.free]];
+  const bar = document.createElement('div');
+  bar.className = 'ctx-bar';
+  for (const [name, value] of segments) { const part = document.createElement('i'); part.dataset.part = name; part.style.flexGrow = String(Math.max(value, 0)); bar.append(part); }
+  const setting = document.createElement('label');
+  setting.className = 'ctx-setting';
+  setting.append(Object.assign(document.createElement('span'), { textContent: 'Auto-compact at' }));
+  const select = document.createElement('select');
+  const saved = data.on ? readLocal(autoCompactAtKey, 'auto') : 'off';
+  for (const [value, label] of contextChoices) select.append(Object.assign(document.createElement('option'), { value: String(value), textContent: label, selected: String(value) === String(saved) }));
+  select.addEventListener('change', () => {
+    const value = select.value;
+    writeLocal(autoCompactKey, value !== 'off');
+    if (value !== 'off') writeLocal(autoCompactAtKey, value === 'auto' ? 'auto' : Number(value));
+    renderContextPanel();
+    renderTurnStats();
+  });
+  setting.append(select);
+  const note = Object.assign(document.createElement('p'), { className: 'ctx-note', textContent: 'Lower uses less of your limit. Relay summarizes older messages sooner.' });
+  const list = document.createElement('ul');
+  list.className = 'ctx-list';
+  const row = (part, label, value, hint) => {
+    const item = document.createElement('li');
+    if (part) { const dot = document.createElement('i'); dot.dataset.part = part; item.append(dot); }
+    item.append(Object.assign(document.createElement('span'), { textContent: label, title: hint ?? '' }), Object.assign(document.createElement('b'), { textContent: compact.format(value) }), Object.assign(document.createElement('em'), { textContent: (100 * value / data.windowSize).toFixed(1) + '%' }));
+    return item;
+  };
+  list.append(
+    row('messages', 'Messages (estimate)', data.messages, 'Your messages, replies and tool results, counted from their text'),
+    row('other', 'System prompt, tools and other', data.other, 'What is left of the last prompt: instructions, tool definitions, attachments, memory'),
+  );
+  const rest = document.createElement('ul');
+  rest.className = 'ctx-list ctx-rest';
+  if (data.on) rest.append(row('buffer', 'Autocompact buffer', data.buffer, 'Space after the compaction point that is kept in reserve'));
+  rest.append(row('free', 'Free space', data.free));
+  contextPanel.replaceChildren(head, summary, bar, setting, note, list, rest);
+}
+function toggleContextPanel(force) {
+  if (!contextPanel) {
+    contextPanel = document.createElement('aside');
+    contextPanel.id = 'context-panel';
+    contextPanel.className = 'results-panel context-panel';
+    contextPanel.setAttribute('aria-label', 'Context');
+    contextPanel.hidden = true;
+    document.getElementById('results-panel').closest('main').append(contextPanel);
+    document.addEventListener('mousedown', (event) => { if (!contextPanel.hidden && !contextPanel.contains(event.target) && !event.target.closest?.('.stat-button')) contextPanel.hidden = true; });
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !contextPanel.hidden && !document.querySelector(':popover-open')) contextPanel.hidden = true; });
+  }
+  contextPanel.hidden = force ?? !contextPanel.hidden;
+  renderContextPanel();
+}
+// Under the files panel when that one is open, otherwise at the same place.
+function placeContextPanel() {
+  const files = document.getElementById('results-panel');
+  contextPanel.style.top = files && !files.hidden ? files.offsetTop + files.offsetHeight + 8 + 'px' : '';
 }
 composer.addEventListener('workspace-mode', renderTurnStats);
 renderTurnStats();

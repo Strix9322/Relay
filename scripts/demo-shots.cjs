@@ -231,6 +231,10 @@ app.whenReady().then(async () => {
     await js(win, `const details = document.querySelector('details.work-summary'); if (details) details.open = true`);
     await delay(900);
     await shot(win, 'agent-tools');
+    await js(win, `document.querySelector('.stat-button')?.click()`);
+    await delay(500);
+    await shot(win, 'context');
+    await js(win, `document.getElementById('context-panel').hidden = true`);
     await js(win, `document.getElementById('toggle-browser')?.click()`);
     await delay(2500);
     const splitUrl = `http://127.0.0.1:${server.address().port}/`;
