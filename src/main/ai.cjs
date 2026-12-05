@@ -360,7 +360,22 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       send({ label: (editing ? 'Using Image · Editing Image' : 'Using Image · Generating Image') + (chosen ? ` · ${chosen.name}` : ''), generatedImageId: progressId });
       send({ imageProgress: { id: progressId, generator: generatorId, editing } });
       try {
-        const image = await imageGenerators.generate(generatorId, { ...options, signal, ephemeral: incognito });
+        // A busy provider (HTTP 503, "no capacity", rate limits) is tried twice, then the next available generator takes over.
+        const busy = /\b(?:429|500|502|503|504)\b|no capacity|overloaded|unavailable|try again|temporar/i;
+        const queue = [generatorId, ...(setup.forced ? [] : setup.generators.map((item) => item.id).filter((id) => id !== generatorId && (!editing || imageGenerators.supportsReferences(id))))];
+        let image, lastError;
+        for (const id of queue) {
+          for (let attempt = 0; attempt < 2 && !image; attempt++) {
+            try { image = await imageGenerators.generate(id, { ...options, signal, ephemeral: incognito }); }
+            catch (error) {
+              lastError = error;
+              if (signal.aborted || !busy.test(error.message)) throw error;
+              if (attempt === 0) await new Promise((resolve) => { const timer = setTimeout(resolve, 2500); signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); });
+            }
+          }
+          if (image) break;
+        }
+        if (!image) throw lastError;
         send({ imageDone: { id: progressId, revisedPrompt: image.revisedPrompt, image: { name: image.name, mime: image.mime, data: image.data, cost: image.cost, generated: true } } });
         collected.push({ name: image.name, mime: image.mime, data: image.data, cost: image.cost, generated: true });
         lastGeneratedImage = { data: image.data, mime: image.mime };
