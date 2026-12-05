@@ -428,3 +428,7 @@ body[data-office-theme='light'] .of-dialog-buttons .primary { border-color: #107
 /* With the window zoomed, the editor measures its one line a few pixels taller than the box and scrolls the text up out
    of sight. A taller editor (clipped by the box) never needs to scroll. */
 .xl-grid [data-u-comp="formula-bar"] [data-u-comp="formula-editor"] { height: 40px !important; top: 5.5px !important; }
+/* A cell's error note: one line, the red icon and then the reason (the word "Error" adds nothing) */
+div:has(> div.univer-mb-1\.5.univer-h-5.univer-flex-row) { display: flex; align-items: center; gap: 8px; width: auto !important; max-width: 340px; padding: 6px 10px !important; }
+div.univer-mb-1\.5.univer-h-5.univer-flex-row:has(> svg) { flex: none; margin: 0 !important; font-size: 0 !important; }
+div.univer-mb-1\.5.univer-h-5.univer-flex-row:has(> svg) > svg { width: 16px; height: 16px; font-size: 16px; }
