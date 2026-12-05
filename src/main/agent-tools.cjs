@@ -267,8 +267,9 @@ async function runTool(call, context) {
     }
     if (photoToolNames.includes(name)) {
       if (!context.tabsUi?.photo) return { error: 'The Photo Editor is not available here.' };
-      const reading = ['photo_read', 'photo_look'].includes(name);
-      if (!reading && ['plan', 'ask'].includes(mode)) return { error: 'Editing or exporting a picture needs Chat, Review or Auto mode.' };
+      // Editing the picture changes only the open document (one undo step per batch), so it works in every mode; writing a
+      // file does not.
+      if (name === 'photo_export' && ['plan', 'ask'].includes(mode)) return { error: 'Saving the picture as a file needs Chat, Review or Auto mode. Ask the user to switch, or leave the picture in the editor.' };
       const turn = context.turnId ? { turnId: context.turnId } : {};
       if (name === 'photo_export') {
         const wanted = String(args.path ?? '').trim().replace(/[\\]/g, '/');

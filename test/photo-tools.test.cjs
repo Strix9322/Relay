@@ -80,9 +80,9 @@ test('photo_edit goes to the window with the action and turn id, and reports the
   assert.match(reports[0].label, /Using Photo Editor · Edited \(2 steps\)/);
 });
 
-test('photo_edit and photo_export need a mode that may change things; read and look do not', async () => {
+test('only photo_export needs a mode that may change files; editing the open picture works in every mode', async () => {
   const { context } = makeContext({ context: { mode: 'ask' } });
-  assert.match((await runTool({ function: { name: 'photo_edit', arguments: { steps: [] } } }, context)).error, /Chat, Review or Auto/);
+  assert.doesNotMatch(String((await runTool({ function: { name: 'photo_edit', arguments: { steps: [] } } }, context)).error ?? ''), /Chat, Review or Auto/);
   assert.match((await runTool({ function: { name: 'photo_export', arguments: { path: 'a.png' } } }, context)).error, /Chat, Review or Auto/);
   assert.equal((await runTool({ function: { name: 'photo_read', arguments: {} } }, context)).done.length, 2);
   assert.equal((await runTool({ function: { name: 'photo_look', arguments: {} } }, context)).done.length, 2);
