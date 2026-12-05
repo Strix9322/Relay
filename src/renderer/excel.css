@@ -416,3 +416,7 @@ body[data-office-theme='light'] .of-dialog-buttons .primary { border-color: #107
 
 /* Text the AI is asked about stays marked while the focus is in the AI field. */
 ::highlight(oa-selection) { background-color: rgba(79,140,240,.38); }
+
+/* the formula editor scrolls with the wheel and keys; its native scrollbar only looked out of place in a one-line box */
+.xl-grid [data-u-comp="formula-bar"] * { scrollbar-width: none; }
+.xl-grid [data-u-comp="formula-bar"] *::-webkit-scrollbar { display: none; }
