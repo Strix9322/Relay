@@ -427,4 +427,4 @@ body[data-office-theme='light'] .of-dialog-buttons .primary { border-color: #107
 .xl-grid [data-u-comp="formula-bar"] div.univer-w-5[class*="univer-cursor"] { display: none; }
 /* With the window zoomed, the editor measures its one line a few pixels taller than the box and scrolls the text up out
    of sight. A taller editor (clipped by the box) never needs to scroll. */
-.xl-grid [data-u-comp="formula-bar"] [data-u-comp="formula-editor"] { height: 40px !important; top: 4px !important; }
+.xl-grid [data-u-comp="formula-bar"] [data-u-comp="formula-editor"] { height: 40px !important; top: 5.5px !important; }
