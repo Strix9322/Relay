@@ -149,7 +149,7 @@
 .word-style-box:hover { background: #333; }
 .word-style-box.on { border-color: #adadad; background: #333; }
 .word-gallery .word-select { width: 24px !important; height: 26px; padding: 0; border: 0; }
-.word-menu { position: absolute; z-index: 60; top: 34px; left: 0; display: grid; gap: 1px; min-width: 190px; max-height: 70vh; padding: 4px; overflow: auto; border: 1px solid #484644; border-radius: 6px; background: #292929; box-shadow: 0 8px 22px #000b; }
+.word-menu { position: fixed; z-index: 60; top: 0; left: 0; display: grid; gap: 1px; min-width: 190px; max-height: 70vh; padding: 4px; overflow: auto; border: 1px solid #484644; border-radius: 6px; background: #292929; box-shadow: 0 8px 22px #000b; }
 .word-menu[hidden] { display: none; }
 .word-menu hr { height: 1px; margin: 4px 0; border: 0; background: #484644; }
 .word-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 3px 12px 3px 8px; border: 0; border-radius: 4px; background: transparent; color: #fff; font-size: 14px; text-align: left; white-space: nowrap; cursor: pointer; }

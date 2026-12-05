@@ -291,6 +291,18 @@ export function createWordEditor(container, initial = {}) {
   // ----- The layout of Word on the web: title bar, tabs, one rounded ribbon row, navigation pane -----
   const sep = () => element('span', { class: 'word-sep' });
   const closers = [];
+  // The ribbon row clips what overflows it, so every menu (dropdowns, table grid, symbols) is placed on the window
+  // under its button the moment it opens.
+  const placeMenu = (menu) => {
+    const node = menu.parentElement?.querySelector('.word-button');
+    if (!node || menu.hidden) return;
+    const box = node.getBoundingClientRect();
+    const { width, height } = menu.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(box.left, innerWidth - width - 8)) + 'px';
+    menu.style.top = (box.bottom + 4 + height < innerHeight - 8 ? box.bottom + 4 : Math.max(8, box.top - height - 4)) + 'px';
+  };
+  const menuWatcher = new MutationObserver((records) => { for (const { target } of records) if (target.classList?.contains('word-menu')) placeMenu(target); });
+  menuWatcher.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
   document.addEventListener('pointerdown', (event) => { for (const close of closers) close(event); }, true);
   // A button that opens a small menu under it.
   const dropdown = (name, title, items, label) => {
