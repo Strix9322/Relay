@@ -425,3 +425,6 @@ body[data-office-theme='light'] .of-dialog-buttons .primary { border-color: #107
 .xl-grid [data-u-comp="formula-bar"] { height: 36px !important; min-height: 36px !important; align-items: flex-start; }
 .xl-grid [data-u-comp="formula-bar"] > div:nth-child(2) > div:nth-child(2) { height: 26px !important; max-height: 26px; overflow: hidden; }
 .xl-grid [data-u-comp="formula-bar"] div.univer-w-5[class*="univer-cursor"] { display: none; }
+/* With the window zoomed, the editor measures its one line a few pixels taller than the box and scrolls the text up out
+   of sight. A taller editor (clipped by the box) never needs to scroll. */
+.xl-grid [data-u-comp="formula-bar"] [data-u-comp="formula-editor"] { height: 40px !important; top: 4px !important; }
