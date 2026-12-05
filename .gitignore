@@ -13,3 +13,4 @@ node_modules/
 *.key
 Thumbs.db
 office-build/.tmp-*
+.launcher-asked

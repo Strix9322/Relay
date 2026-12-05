@@ -101,6 +101,8 @@ Pen, highlighter, text, pictures, arrows and a growing set of shapes: rectangle,
 
 ## Run from source
 
+On Windows the quickest way is to double-click **`Relay.cmd`**: it installs the dependencies on the first run, offers to create a desktop shortcut (it asks once) and starts Relay. Or from a terminal:
+
 ```powershell
 npm install
 npm start
