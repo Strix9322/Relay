@@ -188,6 +188,7 @@ contextBridge.exposeInMainWorld('relayWeb', {
 contextBridge.exposeInMainWorld('relayBrowser', {
   bounds: (rect) => ipcRenderer.invoke('browser:bounds', rect),
   open: (url) => ipcRenderer.invoke('browser:open', url),
+  openFile: (file) => ipcRenderer.invoke('browser:openFile', file),
   search: (query) => ipcRenderer.invoke('browser:search', query),
   tabs: (request) => ipcRenderer.invoke('browser:tabs', request),
   session: (request) => ipcRenderer.invoke('browser:session', request),

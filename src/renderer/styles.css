@@ -2999,3 +2999,9 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 .ctx-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: color-mix(in srgb, var(--text) 78%, var(--text-muted)); }
 .ctx-list li b { font-weight: 400; color: var(--text-muted); } .ctx-list li em { font-style: normal; font-weight: 500; text-align: right; color: color-mix(in srgb, var(--text) 85%, var(--text-muted)); }
 body:has(#incognito-toggle:not([hidden])) .context-panel { right: 56px; }
+
+.file-card .file-open { display: inline-flex; align-items: stretch; padding: 0; overflow: hidden; }
+.file-card .file-open-main { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
+.file-card .file-open-more { display: inline-grid; place-items: center; padding: 0 7px; border-left: 1px solid var(--line-strong, var(--line)); font-size: 11px; }
+.file-card .file-open-more[hidden] { display: none; }
+.file-card .file-open-more:hover, .file-card .file-open-main:hover { background: var(--surface-2); }

@@ -472,6 +472,30 @@
     render();
   }
 
+  // The pages of a browser belong to the chat it stood beside: closing it keeps them, and the next browser opened beside
+  // that chat gets them back (also after a restart).
+  const chatBrowsersKey = 'relay-chat-browsers-v1';
+  const chatBrowsers = () => { try { return JSON.parse(localStorage.getItem(chatBrowsersKey) ?? '{}') ?? {}; } catch { return {}; } };
+  const writeChatBrowsers = (map) => { try { localStorage.setItem(chatBrowsersKey, JSON.stringify(map)); } catch { /* not remembered */ } };
+  function keepChatBrowser(tab) {
+    if (String(tab.profile ?? '').startsWith('private:')) return;
+    const convId = tab.ownerConvId ?? model.membersOf(tab).find((entry) => entry !== tab && model.isMain(entry))?.conv?.id;
+    if (!convId) return;
+    const live = loaded.browser === tab.id && window.relayBrowserSession ? window.relayBrowserSession.snapshot() : tab.session;
+    const map = chatBrowsers();
+    if (live?.tabs?.length) map[convId] = { tabs: live.tabs.slice(0, 30), active: live.active ?? 0 }; else delete map[convId];
+    const keys = Object.keys(map);
+    for (const key of keys.slice(0, Math.max(0, keys.length - 60))) delete map[key];
+    writeChatBrowsers(map);
+  }
+  function takeChatBrowser(convId) {
+    const map = chatBrowsers();
+    const saved = map[convId];
+    if (!saved) return { tabs: [], active: 0 };
+    delete map[convId];
+    writeChatBrowsers(map);
+    return saved;
+  }
   function closeTab(id) {
     if (!model.get(id)) return;
     const closing = model.get(id);
@@ -479,6 +503,7 @@
     if (closing.kind === 'office' && window.relayOffice?.doc(closing.docId)?.dirty && !window.confirm('Close "' + labelOf(closing) + '" without saving? Its unsaved changes are kept on this computer, but not in a file.')) return;
     setHome(false);
     rememberClosed(model.get(id));
+    if (closing.kind === 'browser') keepChatBrowser(closing);
     model.remove(id);
     // A document without unsaved work leaves the panel's memory (its file, if any, opens it again).
     if (closing.kind === 'office' && !window.relayOffice?.doc(closing.docId)?.dirty) window.relayOffice?.forget(closing.docId);
@@ -2094,7 +2119,7 @@
       const convId = main.conv?.id;
       let tab = kind === 'whiteboard' ? chatBoardTab(main)
         : (convId ? model.tabs.find((entry) => entry.kind === 'browser' && entry.ownerConvId === convId) : null);
-      tab ??= addTab(kind, { session: { tabs: [], active: 0 }, ...(convId ? { ownerConvId: convId } : {}) });
+      tab ??= addTab(kind, { session: kind === 'browser' && convId ? takeChatBrowser(convId) : { tabs: [], active: 0 }, ...(convId ? { ownerConvId: convId } : {}) });
       if (panel && panel !== tab) model.ungroup(main.id);
       model.detach(tab);
       if (!model.merge(tab.id, main.id).ok) model.setActive(tab.id);
@@ -2106,6 +2131,14 @@
     openKind(kind);
   }
   $('bar-browser')?.addEventListener('click', () => toggleBarPanel('browser'));
+  // Shows the browser beside the open chat (never closes it) and waits until its pages are in place.
+  async function showBrowserBesideChat() {
+    const { panel } = model.layout();
+    if (panel?.kind === 'browser') { if (collapsedPane === panel.id) { collapsedPane = null; apply(); render(); } } else toggleBarPanel('browser');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await binding;
+    return model.layout().panel?.kind === 'browser';
+  }
   $('bar-whiteboard')?.addEventListener('click', () => toggleBarPanel('whiteboard'));
   const sideTaken = () => home || shownMembers().some((tab) => !model.isMain(tab) && tab.kind !== 'browser');
   async function revealEditor(turnId) {
@@ -2149,6 +2182,6 @@
   const officeTab = (docId) => model.tabs.find((tab) => tab.kind === 'office' && tab.docId === docId);
   function documentSaved(docId, { path, name }) { const tab = officeTab(docId); if (tab) { tab.path = path; tab.name = name; render(); } }
   function documentRenamed(docId, title) { const tab = officeTab(docId); if (tab) { tab.name = title; render(); } }
-  window.relayTabs = { revealBrowser, revealEditor, revealOffice, revealDesign3d, openOffice, openOfficeFile, openOfficeBesideCurrent, openDesign3d, toggleAttach, isTurnOnScreen, officeTabForTurn, design3dTabForTurn, documentSaved, documentRenamed, hasEditorChatSplit, show: showKind, prepare: prepareKind, withEditorChat, openBrowser, describe, select: selectTab, home: setHome, model, open: openKind, activate, close: closeTab, reconcile, render, current: () => model.active() };
+  window.relayTabs = { showBrowserBesideChat, revealBrowser, revealEditor, revealOffice, revealDesign3d, openOffice, openOfficeFile, openOfficeBesideCurrent, openDesign3d, toggleAttach, isTurnOnScreen, officeTabForTurn, design3dTabForTurn, documentSaved, documentRenamed, hasEditorChatSplit, show: showKind, prepare: prepareKind, withEditorChat, openBrowser, describe, select: selectTab, home: setHome, model, open: openKind, activate, close: closeTab, reconcile, render, current: () => model.active() };
 })();
 

@@ -20,6 +20,7 @@ const { createPrompts } = require('./browser-prompts.cjs');
 const { setTimeout: delay } = require('node:timers/promises');
 const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
+const { createLocalFiles } = require('./local-files.cjs');
 
 const agentMethods = ['open', 'prepare', 'read', 'follow', 'back', 'search', 'activePage', 'messageTarget', 'sendMessage', 'buttonTarget', 'clickButton', 'fieldTarget', 'typeField', 'privateActive', 'screenshot', 'clickAt', 'typeText', 'pressKey', 'scroll', 'hover', 'drag', 'forward', 'reload', 'tabAction', 'waitFor', 'findText', 'runScript', 'inspect'];
 
@@ -1337,6 +1338,9 @@ function attachBrowser(window, pagePath) {
     current.syncView();
   });
   handle('open', (url) => getSession().open(url));
+  // A local HTML file (from a chat card) opens as a new page of this chat's browser.
+  const localFiles = createLocalFiles(path.join(app.getPath('userData'), 'browser-local-files.json'));
+  handle('openFile', async (file) => getSession().tabAction({ action: 'new', url: await localFiles.urlFor(file) }));
   handle('search', (query) => getSession().search(query));
   // The open tabs of a chat: read them to save them with the chat, switch between live sessions, restore or destroy.
   handle('session', ({ action, sessionId, tabs: saved, active, profile } = {}) => {

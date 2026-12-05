@@ -593,9 +593,43 @@
     boardButton.hidden = false;
     body.replaceChildren(el('div', { class: 'viewer-center' }, el('img', { class: 'viewer-image', alt: name, src })));
   };
-  window.openWorkspaceFile = async (path) => {
+  // Where a file from the chat can be opened. HTML opens in the browser by default; the choice is remembered per kind of file.
+  const openMethods = { browser: { label: 'Browser', icon: 'globe' }, editor: { label: 'Code editor', icon: 'code' }, viewer: { label: 'Preview', icon: 'eye' } };
+  const openWithKey = 'relay.openWith.v1';
+  const extOf = (path) => baseName(path).split('.').at(-1);
+  const openChoices = (path) => {
+    const ext = extOf(path);
+    if (officeKinds[ext]) return [];
+    if (ext === 'html' || ext === 'htm') return ['browser', 'viewer', 'editor'];
+    return window.isViewableFile(path) ? ['viewer', 'editor'] : [];
+  };
+  const rememberedOpen = () => { try { return JSON.parse(localStorage.getItem(openWithKey) ?? '{}') ?? {}; } catch { return {}; } };
+  const preferredOpen = (path) => {
+    const choices = openChoices(path);
+    const saved = rememberedOpen()[extOf(path) === 'htm' ? 'html' : extOf(path)];
+    if (choices.includes(saved)) return saved;
+    if (!choices.length) return null;
+    return choices[0] === 'browser' ? 'browser' : (window.relayTabs?.hasEditorChatSplit?.() ? 'editor' : 'viewer');
+  };
+  const fullPathOf = (path) => {
+    const root = document.getElementById('workspace-root')?.dataset.root ?? '';
+    return /^(?:[a-z]:[\\/]|[\\/])/i.test(path) || !root ? path : root.replace(/[\\/]+$/, '') + (root.includes('\\') ? '\\' : '/') + path;
+  };
+  async function openWith(path, method) {
+    if (method === 'browser') {
+      if (!(await window.relayTabs?.showBrowserBesideChat?.())) throw new Error('The browser panel could not be opened here.');
+      await window.relayBrowser.openFile(fullPathOf(path));
+    } else if (method === 'editor') {
+      if (!window.relayTabs?.hasEditorChatSplit?.()) await window.relayTabs?.show?.('editor');
+      window.hideViewerNow?.();
+      await window.relayEditor?.openFromWindow(fullPathOf(path));
+    } else { await window.openFileViewer(path); }
+  }
+  window.openWorkspaceFile = async (path, method) => {
     try {
       if (await openInOffice(path)) return;
+      const choice = method ?? preferredOpen(path);
+      if (choice && openChoices(path).includes(choice)) { await openWith(path, choice); return; }
       if (await window.relayEditor?.openFromChat(path)) return;
       if (window.isViewableFile(path)) await window.openFileViewer(path);
       else await api.reveal(path);
@@ -646,7 +680,30 @@
       const card = el('button', { type: 'button', class: 'file-card', 'data-kind': info.kind, title: file.path },
         el('span', { class: 'file-tile' }, el('i', { class: 'ph-fill ph-' + info.icon, 'aria-hidden': 'true' })),
         el('span', { class: 'file-text' }, el('strong', { text: name }), el('small', { text: [info.label, Number.isFinite(file.size) && typeof fileSize === 'function' ? fileSize(file.size) : ''].filter(Boolean).join(' · ') })),
-        el('span', { class: 'file-open', text: 'Open' }));
+        el('span', { class: 'file-open' }, el('span', { class: 'file-open-main' }, el('i', { class: 'ph ph-arrow-square-out', 'aria-hidden': 'true' }), 'Open'), el('span', { class: 'file-open-more', title: 'Open with…', role: 'button', 'aria-label': 'Open with…' }, el('i', { class: 'ph ph-caret-down', 'aria-hidden': 'true' }))));
+      const more = card.querySelector('.file-open-more');
+      // The button shows the way this file will open; files with only one way keep a plain Open.
+      const showMethod = () => {
+        const method = preferredOpen(file.path);
+        const choices = openChoices(file.path);
+        card.querySelector('.file-open-main i').className = 'ph ph-' + (openMethods[method]?.icon ?? 'arrow-square-out');
+        card.querySelector('.file-open-main').title = openMethods[method] ? 'Open in ' + openMethods[method].label : 'Open';
+        more.hidden = choices.length < 2;
+      };
+      showMethod();
+      more.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const box = more.getBoundingClientRect();
+        const current = preferredOpen(file.path);
+        const items = openChoices(file.path).map((method) => ({ label: openMethods[method].label + (method === current ? '  ✓' : ''), icon: openMethods[method].icon,
+          run: async () => {
+            const ext = extOf(file.path) === 'htm' ? 'html' : extOf(file.path);
+            try { localStorage.setItem(openWithKey, JSON.stringify({ ...rememberedOpen(), [ext]: method })); } catch { /* not remembered */ }
+            showMethod();
+            await window.openWorkspaceFile(file.path, method);
+          } }));
+        window.openRelayContextMenu?.(items, box.left, box.bottom + 4);
+      });
       card.addEventListener('click', () => { void window.openWorkspaceFile(file.path); });
       wrap.append(card);
     }

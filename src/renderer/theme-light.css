@@ -1009,6 +1009,8 @@
 :root[data-light] .ctx-list li span { color: color-mix(in srgb, var(--text) 78%, var(--text-muted)); }
 :root[data-light] .ctx-list li b { color: var(--text-muted); }
 :root[data-light] .ctx-list li em { color: color-mix(in srgb, var(--text) 85%, var(--text-muted)); }
+:root[data-light] .file-card .file-open-more { border-left: 1px solid var(--line-strong, var(--line)); }
+:root[data-light] .file-card .file-open-more:hover, :root[data-light] .file-card .file-open-main:hover { background: var(--surface-2); }
 /* tabs.css */
 :root[data-light] .titlebar .icon-button#app-menu, :root[data-light] .titlebar .icon-button#tab-overview, :root[data-light] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-light] .titlebar .icon-button#app-menu:hover, :root[data-light] .titlebar .icon-button#tab-overview:hover, :root[data-light] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -2515,6 +2517,8 @@
 :root[data-palette] .ctx-list li span { color: color-mix(in srgb, var(--text) 78%, var(--text-muted)); }
 :root[data-palette] .ctx-list li b { color: var(--text-muted); }
 :root[data-palette] .ctx-list li em { color: color-mix(in srgb, var(--text) 85%, var(--text-muted)); }
+:root[data-palette] .file-card .file-open-more { border-left: 1px solid var(--line-strong, var(--line)); }
+:root[data-palette] .file-card .file-open-more:hover, :root[data-palette] .file-card .file-open-main:hover { background: var(--surface-2); }
 /* tabs.css, dark palettes */
 :root[data-palette] .titlebar .icon-button#app-menu, :root[data-palette] .titlebar .icon-button#tab-overview, :root[data-palette] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-palette] .titlebar .icon-button#app-menu:hover, :root[data-palette] .titlebar .icon-button#tab-overview:hover, :root[data-palette] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
