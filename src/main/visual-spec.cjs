@@ -184,7 +184,7 @@ function buildVisual(args) {
   }
   const dropped = [];
   const questions = cleanQuiz(args.questions, dropped);
-  if (dropped.length) return { error: `quiz question${dropped.length > 1 ? 's' : ''} ${dropped.join(', ')} invalid (needs a question, 2-6 options and a valid answer index). Nothing was shown: fix and call again with all the questions.` };
+  if (dropped.length) return { error: `Nothing was shown: quiz question${dropped.length > 1 ? 's' : ''} ${dropped.join(', ')} ${dropped.length > 1 ? 'are' : 'is'} invalid (each needs a question, 2-6 options and answer = the 0-based index of the correct option). Call show_visual again with ALL the questions fixed. Do not write the quiz as plain text.` };
   if (!questions.length) return { error: 'quiz needs questions, each with a question, 2-6 options and the correct answer index (answer).' };
   return { spec: { kind, title, questions } };
 }
