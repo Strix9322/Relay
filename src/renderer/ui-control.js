@@ -14,7 +14,7 @@
   };
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  api.onRequest(async (id, { panel, action, turnId, tabs, office, design3d }) => {
+  api.onRequest(async (id, { panel, action, turnId, tabs, office, design3d, photo }) => {
     // The open tabs: listed for the AI, or one of them brought on screen.
     if (office) {
       if (!window.relayOfficeApi) return api.respond(id, { error: 'Spreadsheets are not available.' });
@@ -23,6 +23,10 @@
     if (design3d) {
       if (!window.relayDesign3d?.runTool) return api.respond(id, { error: '3D Design Studio is not available.' });
       return api.respond(id, await window.relayDesign3d.runTool(design3d));
+    }
+    if (photo) {
+      if (!window.relayPhoto?.runTool) return api.respond(id, { error: 'The Photo Editor is not available.' });
+      return api.respond(id, await window.relayPhoto.runTool(photo));
     }
     if (tabs) {
       if (!window.relayTabs) return api.respond(id, { error: 'Tabs are not available.' });

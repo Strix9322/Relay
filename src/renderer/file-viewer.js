@@ -594,13 +594,15 @@
     body.replaceChildren(el('div', { class: 'viewer-center' }, el('img', { class: 'viewer-image', alt: name, src })));
   };
   // Where a file from the chat can be opened. HTML opens in the browser by default; the choice is remembered per kind of file.
-  const openMethods = { browser: { label: 'Browser', icon: 'globe' }, editor: { label: 'Code editor', icon: 'code' }, viewer: { label: 'Preview', icon: 'eye' } };
+  const openMethods = { browser: { label: 'Browser', icon: 'globe' }, editor: { label: 'Code editor', icon: 'code' }, viewer: { label: 'Preview', icon: 'eye' }, photo: { label: 'Photo Editor', icon: 'paint-brush' } };
   const openWithKey = 'relay.openWith.v1';
   const extOf = (path) => baseName(path).split('.').at(-1);
   const openChoices = (path) => {
     const ext = extOf(path);
     if (officeKinds[ext]) return [];
     if (ext === 'html' || ext === 'htm') return ['browser', 'viewer', 'editor'];
+    // Pictures the Photo Editor can edit; the preview stays the default.
+    if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].includes(ext) && window.relayPhoto) return ['viewer', 'photo', 'editor'];
     return window.isViewableFile(path) ? ['viewer', 'editor'] : [];
   };
   const rememberedOpen = () => { try { return JSON.parse(localStorage.getItem(openWithKey) ?? '{}') ?? {}; } catch { return {}; } };
@@ -623,6 +625,10 @@
       if (!window.relayTabs?.hasEditorChatSplit?.()) await window.relayTabs?.show?.('editor');
       window.hideViewerNow?.();
       await window.relayEditor?.openFromWindow(fullPathOf(path));
+    } else if (method === 'photo') {
+      window.hideViewerNow?.();
+      await window.relayPhoto.ensureOpen();
+      await window.relayPhoto.openImage(fullPathOf(path));
     } else { await window.openFileViewer(path); }
   }
   window.openWorkspaceFile = async (path, method) => {

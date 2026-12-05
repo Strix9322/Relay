@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..', 'src', 'renderer');
 // excel.css is left out: the sheet editor has its own light mode, which the light themes switch on.
-const sources = ['node_modules/@highlightjs/cdn-assets/styles/github-dark.min.css', 'styles.css', 'tabs.css', 'setup.css', 'word.css', 'design3d.css', 'pcb.css', 'connectors.css'];
+const sources = ['node_modules/@highlightjs/cdn-assets/styles/github-dark.min.css', 'styles.css', 'tabs.css', 'setup.css', 'word.css', 'design3d.css', 'pcb.css', 'photo-editor.css', 'connectors.css'];
 const themes = {
   whiteout: { paper: '#ffffff', ink: '#101114', accent: '#1d5fd6', 'accent-ink': '#ffffff' },
   dune: { paper: '#f4e8d0', ink: '#352513', accent: '#a64b17', 'accent-ink': '#fff6e6' },

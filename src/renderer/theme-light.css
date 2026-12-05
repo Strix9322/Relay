@@ -1499,6 +1499,17 @@
 :root[data-light] .pcb-lib-fields label { color: color-mix(in srgb, var(--tone-ink) 57.8%, var(--tone-paper)); }
 :root[data-light] .pcb-ask-row { color: color-mix(in srgb, var(--tone-ink) 66.9%, var(--tone-paper)); }
 :root[data-light] .pcb-lib-group { color: color-mix(in srgb, var(--tone-ink) 57.8%, var(--tone-paper)); }
+/* photo-editor.css */
+:root[data-light] .photo-stage { background: var(--workspace-bg, color-mix(in srgb, var(--tone-ink) 3.4%, var(--tone-paper))); }
+:root[data-light] .photo-host[data-state] { color: color-mix(in srgb, var(--tone-ink) 57.8%, var(--tone-paper)); }
+:root[data-light] .photo-frame { border: 0; background: var(--workspace-bg, color-mix(in srgb, var(--tone-ink) 3.4%, var(--tone-paper))); }
+:root[data-light] .photo-ask { border: 1px solid var(--line-strong, color-mix(in srgb, var(--tone-ink) 13.5%, var(--tone-paper))); background: var(--surface-2, color-mix(in srgb, var(--tone-ink) 5.3%, var(--tone-paper))); color: color-mix(in srgb, var(--tone-ink) 91%, var(--tone-paper)); box-shadow: 0 12px 34px rgb(40 28 12 / 16.1%); }
+:root[data-light] .photo-ask-title { color: color-mix(in srgb, var(--tone-ink) 66.9%, var(--tone-paper)); }
+:root[data-light] .photo-ask-input { border: 1px solid var(--line, color-mix(in srgb, var(--tone-ink) 9.1%, var(--tone-paper))); background: var(--surface-1, color-mix(in srgb, var(--tone-ink) 3.8%, var(--tone-paper))); color: inherit; }
+:root[data-light] .photo-ask-input:focus { border-color: var(--line-strong, color-mix(in srgb, var(--tone-ink) 28.5%, var(--tone-paper))); outline: none; }
+:root[data-light] .photo-ask-input::placeholder { color: color-mix(in srgb, var(--tone-ink) 57.8%, var(--tone-paper)); }
+:root[data-light] .photo-ask-send { border: 1px solid var(--line, color-mix(in srgb, var(--tone-ink) 9.1%, var(--tone-paper))); background: var(--surface-hover, color-mix(in srgb, var(--tone-ink) 9%, var(--tone-paper))); color: color-mix(in srgb, var(--tone-ink) 91%, var(--tone-paper)); }
+:root[data-light] .photo-ask-send:hover { background: var(--line-strong, color-mix(in srgb, var(--tone-ink) 13.5%, var(--tone-paper))); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 /* connectors.css */
 :root[data-light] .conn-project-tabs { border-bottom: 1px solid var(--line); }
 :root[data-light] .conn-project-tab { border: 0; background: transparent; color: var(--text-muted); }
@@ -3007,6 +3018,17 @@
 :root[data-palette] .pcb-lib-fields label { color: color-mix(in srgb, var(--tone-ink) 57.8%, var(--tone-paper)); }
 :root[data-palette] .pcb-ask-row { color: color-mix(in srgb, var(--tone-ink) 66.9%, var(--tone-paper)); }
 :root[data-palette] .pcb-lib-group { color: color-mix(in srgb, var(--tone-ink) 57.8%, var(--tone-paper)); }
+/* photo-editor.css, dark palettes */
+:root[data-palette] .photo-stage { background: var(--workspace-bg, color-mix(in srgb, var(--tone-ink) 3.4%, var(--tone-paper))); }
+:root[data-palette] .photo-host[data-state] { color: color-mix(in srgb, var(--tone-ink) 57.8%, var(--tone-paper)); }
+:root[data-palette] .photo-frame { border: 0; background: var(--workspace-bg, color-mix(in srgb, var(--tone-ink) 3.4%, var(--tone-paper))); }
+:root[data-palette] .photo-ask { border: 1px solid var(--line-strong, color-mix(in srgb, var(--tone-ink) 13.5%, var(--tone-paper))); background: var(--surface-2, color-mix(in srgb, var(--tone-ink) 5.3%, var(--tone-paper))); color: color-mix(in srgb, var(--tone-ink) 91%, var(--tone-paper)); box-shadow: 0 12px 34px #000b; }
+:root[data-palette] .photo-ask-title { color: color-mix(in srgb, var(--tone-ink) 66.9%, var(--tone-paper)); }
+:root[data-palette] .photo-ask-input { border: 1px solid var(--line, color-mix(in srgb, var(--tone-ink) 9.1%, var(--tone-paper))); background: var(--surface-1, color-mix(in srgb, var(--tone-ink) 3.8%, var(--tone-paper))); color: inherit; }
+:root[data-palette] .photo-ask-input:focus { border-color: var(--line-strong, color-mix(in srgb, var(--tone-ink) 28.5%, var(--tone-paper))); outline: none; }
+:root[data-palette] .photo-ask-input::placeholder { color: color-mix(in srgb, var(--tone-ink) 57.8%, var(--tone-paper)); }
+:root[data-palette] .photo-ask-send { border: 1px solid var(--line, color-mix(in srgb, var(--tone-ink) 9.1%, var(--tone-paper))); background: var(--surface-hover, color-mix(in srgb, var(--tone-ink) 9%, var(--tone-paper))); color: color-mix(in srgb, var(--tone-ink) 91%, var(--tone-paper)); }
+:root[data-palette] .photo-ask-send:hover { background: var(--line-strong, color-mix(in srgb, var(--tone-ink) 13.5%, var(--tone-paper))); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 /* connectors.css, dark palettes */
 :root[data-palette] .conn-project-tabs { border-bottom: 1px solid var(--line); }
 :root[data-palette] .conn-project-tab { border: 0; background: transparent; color: var(--text-muted); }

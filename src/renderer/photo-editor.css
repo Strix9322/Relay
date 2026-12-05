@@ -1,0 +1,21 @@
+/* Photo Editor: the editor (miniPaint in an iframe, dressed by photo-theme.js) and the small prompt of its right-click menu. */
+body[data-home] #photo-panel { pointer-events: none; }
+.photo-stage { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; background: var(--workspace-bg, #121316); }
+.photo-host { position: absolute; inset: 0; }
+.photo-host[data-state] { display: grid; place-items: center; color: #8b8b94; font-size: 12.5px; }
+.photo-host[hidden] { display: none !important; }
+.photo-host[data-state='loading']::after { content: 'Loading the Photo Editor…'; }
+.photo-host[data-state='failed']::after { content: 'The Photo Editor could not be started.'; }
+.photo-host[data-state] .photo-frame { visibility: hidden; position: absolute; inset: 0; }
+.photo-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--workspace-bg, #121316); }
+
+/* The prompt that opens at the click point. */
+.photo-ask { position: fixed; inset: auto; margin: 0; width: min(340px, calc(100vw - 16px)); padding: 10px; border: 1px solid var(--line-strong, #3a3a3a); border-radius: 10px; background: var(--surface-2, #1b1c20); color: #e4e4e7; box-shadow: 0 12px 34px #000b; }
+.photo-ask:popover-open { display: grid; gap: 7px; }
+.photo-ask-title { color: #a1a1aa; font-size: 11.5px; font-weight: 600; }
+.photo-ask-row { display: flex; gap: 6px; }
+.photo-ask-input { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 9px; border: 1px solid var(--line, #2a2a2e); border-radius: 7px; background: var(--surface-1, #141518); color: inherit; font: inherit; font-size: 13px; }
+.photo-ask-input:focus { border-color: var(--line-strong, #55555e); outline: none; }
+.photo-ask-input::placeholder { color: #8b8b94; }
+.photo-ask-send { display: grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0; border: 1px solid var(--line, #2a2a2e); border-radius: 7px; background: var(--surface-hover, #272830); color: #e4e4e7; font-size: 15px; cursor: pointer; }
+.photo-ask-send:hover { background: var(--line-strong, #3a3a3a); color: #fff; }

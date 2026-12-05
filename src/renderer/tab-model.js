@@ -4,7 +4,7 @@
 // A group shows two different views and can contain at most one conversation.
 
 const mainKinds = ['chat', 'code'];
-const panelKinds = ['browser', 'whiteboard', 'vm', 'editor', 'design3d', 'pcb'];
+const panelKinds = ['browser', 'whiteboard', 'vm', 'editor', 'design3d', 'pcb', 'photo'];
 const soloKinds = [];
 
 function createTabModel() {

@@ -38,6 +38,10 @@ const parts = [...found].sort(([a], [b]) => a.localeCompare(b)).map(([id, { dir,
   return [id, 'License: ' + license, source && 'Source: ' + source, ...files.map((name) => '\n' + fs.readFileSync(path.join(dir, name), 'utf8').trim())].filter(Boolean).join('\n');
 });
 for (const name of ['jszip', 'mammoth', 'pdfjs']) parts.push(name + ' (vendor)\n\n' + fs.readFileSync(path.join(root, 'vendor', name + '.LICENSE'), 'utf8').trim());
+// The Photo Editor's engine (vendor/photo-editor), with the licences of what its bundle contains.
+parts.push('miniPaint@4.14.3 (vendor/photo-editor)\nLicense: MIT\nSource: https://github.com/viliusle/miniPaint\n\n'
+  + fs.readFileSync(path.join(root, 'vendor', 'photo-editor', 'MIT-LICENSE.txt'), 'utf8').trim()
+  + '\n\nBundled in it:\n' + fs.readFileSync(path.join(root, 'vendor', 'photo-editor', 'dist', 'bundle.js.LICENSE.txt'), 'utf8').trim());
 fs.writeFileSync(path.join(root, 'THIRD_PARTY_NOTICES.txt'), 'Relay includes the following third-party software. Electron and Chromium licenses are installed with the app.\n\n' + parts.join('\n\n' + '-'.repeat(72) + '\n\n') + '\n');
 console.log(found.size + ' packages, without a license file: ' + missing.length);
 for (const id of missing) console.log('  ' + id);

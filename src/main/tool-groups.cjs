@@ -13,6 +13,7 @@ const groupInfo = {
   relay_panel: 'open and close Relay panels (terminal, browser, whiteboard, 3D Design, machine)',
   office: 'spreadsheets, documents and presentations: create, read, write and format Excel, Word and PowerPoint files',
   design3d: 'interactive 3D Design viewer: build, edit, read and visually inspect 3D PBR models (GLB/STL/OBJ)',
+  photo: 'Photo Editor: edit, retouch and compose pictures with layers, text, shapes, adjustments and AI edits',
 };
 const groupNames = Object.keys(groupInfo);
 
@@ -27,6 +28,7 @@ function groupOf(name) {
   if (name === 'relay_panel') return 'relay_panel';
   if (/^(?:sheet|doc|slide|office)_/.test(name)) return 'office';
   if (name.startsWith('design3d_')) return 'design3d';
+  if (name.startsWith('photo_')) return 'photo';
   return undefined;
 }
 

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; img-src 'self' data: blob:; media-src blob:; frame-src blob: relay-widget:; worker-src 'self' blob:; connect-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; img-src 'self' data: blob:; media-src blob:; frame-src 'self' blob: relay-widget:; worker-src 'self' blob:; connect-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
     <title>Relay</title>
     <link rel="stylesheet" href="../../node_modules/@phosphor-icons/web/src/regular/style.css">
     <link rel="stylesheet" href="../../node_modules/@phosphor-icons/web/src/fill/style.css">
@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="excel.css">
     <link rel="stylesheet" href="design3d.css">
     <link rel="stylesheet" href="pcb.css">
+    <link rel="stylesheet" href="photo-editor.css">
     <link rel="stylesheet" href="connectors.css">
     <link rel="stylesheet" href="theme-light.css">
     <script src="../../node_modules/@xterm/xterm/lib/xterm.js" defer></script>
@@ -81,6 +82,9 @@
     <script src="pcb-engine.js" defer></script>
     <script src="pcb-3d.js" defer></script>
     <script src="pcb-studio.js" defer></script>
+    <script src="photo-theme.js" defer></script>
+    <script src="photo-ops.js" defer></script>
+    <script src="photo-editor.js" defer></script>
     <script src="tab-model.js" defer></script>
     <script src="connectors-ui.js" defer></script>
     <script src="tabs.js" defer></script>
@@ -105,6 +109,7 @@
           <button type="button" id="toggle-office" aria-controls="office-panel" aria-expanded="false" hidden>Office</button>
           <button type="button" id="toggle-design3d" aria-controls="design3d-panel" aria-expanded="false" hidden>3D Design</button>
           <button type="button" id="toggle-pcb" aria-controls="pcb-panel" aria-expanded="false" hidden>PCB Design</button>
+          <button type="button" id="toggle-photo" aria-controls="photo-panel" aria-expanded="false" hidden>Photo Editor</button>
           <button type="button" id="toggle-vm" class="icon-button" aria-label="Virtual machine" aria-controls="vm-panel" aria-expanded="false" aria-pressed="false" title="Virtual machine (Linux)"><i class="ph ph-desktop-tower" aria-hidden="true"></i></button>
           <button type="button" id="whiteboard-mode" class="icon-button" aria-label="Whiteboard" title="Whiteboard" aria-pressed="false"><i class="ph ph-chalkboard-simple" aria-hidden="true"></i></button>
         </div>
@@ -349,6 +354,7 @@
       </section>
       <section id="design3d-panel" class="design3d-panel" aria-label="3D Design Studio" hidden></section>
       <section id="pcb-panel" class="design3d-panel pcb-panel" aria-label="PCB Design" hidden></section>
+      <section id="photo-panel" class="design3d-panel photo-panel" aria-label="Photo Editor" hidden></section>
       <section id="browser-panel" class="browser-panel" aria-label="Chromium browser" hidden>
         <div id="browser-splitter" class="splitter browser-splitter" role="separator" aria-label="Resize browser" aria-controls="browser-panel" aria-orientation="vertical" tabindex="0"></div>
         <header class="browser-tabs-bar">

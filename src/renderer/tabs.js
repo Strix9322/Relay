@@ -37,6 +37,7 @@
     office: { icon: 'table', label: 'Spreadsheet', handle: 'toggle-office' },
     design3d: { icon: 'cube', label: '3D Design', handle: 'toggle-design3d' },
     pcb: { icon: 'cpu', label: 'PCB Design', handle: 'toggle-pcb' },
+    photo: { icon: 'paint-brush', label: 'Photo Editor', handle: 'toggle-photo' },
   };
   const docLabels = { sheet: 'Spreadsheet', doc: 'Document', slide: 'Presentation' };
   const docIcons = { sheet: 'table', doc: 'file-text', slide: 'presentation-chart' };
@@ -48,6 +49,7 @@
     office: () => $('toggle-office').getAttribute('aria-expanded') === 'true',
     design3d: () => $('toggle-design3d')?.getAttribute('aria-expanded') === 'true',
     pcb: () => $('toggle-pcb')?.getAttribute('aria-expanded') === 'true',
+    photo: () => $('toggle-photo')?.getAttribute('aria-expanded') === 'true',
   };
   const say = (text) => window.showToast?.(text, { key: 'tabs', kind: 'info', duration: 4000 });
   const icon = (name, extra = '') => { const node = document.createElement('i'); node.className = `ph ph-${name} ${extra}`.trim(); node.setAttribute('aria-hidden', 'true'); return node; };
@@ -136,6 +138,7 @@
     if (tab.kind === 'office') { void window.relayOffice?.show(tab); return; }
     if (tab.kind === 'design3d') { void window.relayDesign3d?.show(tab); return; }
     if (tab.kind === 'pcb') { void window.relayPcb?.show(tab); return; }
+    if (tab.kind === 'photo') { void window.relayPhoto?.show(tab); return; }
     if (tab.kind === 'whiteboard') {
       if (loaded.whiteboard === tab.id) return;
       loaded.whiteboard = tab.id;
@@ -171,7 +174,7 @@
       if (main && !showConversation(main)) return false;
       const panels = visible.filter((tab) => !model.isMain(tab));
       const wanted = new Set(panels.map((tab) => tab.kind));
-      const resizablePair = visible.length === 2 && (!main || ['editor', 'pcb'].includes(panels[0]?.kind));
+      const resizablePair = visible.length === 2 && (!main || ['editor', 'pcb', 'photo'].includes(panels[0]?.kind));
       if (resizablePair && main) window.hideViewerNow?.();
       workspace.toggleAttribute('data-panel-pair', resizablePair);
       splitDivider.hidden = !resizablePair;
@@ -404,7 +407,7 @@
       activate(addTab(kind).id);
       return;
     }
-    if (kind === 'design3d' || kind === 'pcb') {
+    if (kind === 'design3d' || kind === 'pcb' || kind === 'photo') {
       // A window of its own; its "Attach" button puts it beside a conversation.
       activate(addTab(kind, { designId: crypto.randomUUID() }).id);
       return;
@@ -579,6 +582,7 @@
   watcher.observe($('toggle-office'), { attributes: true, attributeFilter: ['aria-expanded'] });
   if ($('toggle-design3d')) watcher.observe($('toggle-design3d'), { attributes: true, attributeFilter: ['aria-expanded'] });
   if ($('toggle-pcb')) watcher.observe($('toggle-pcb'), { attributes: true, attributeFilter: ['aria-expanded'] });
+  if ($('toggle-photo')) watcher.observe($('toggle-photo'), { attributes: true, attributeFilter: ['aria-expanded'] });
   watcher.observe(document.body, { attributes: true, attributeFilter: ['data-board'] });
 
   // A conversation chosen elsewhere (the chat list, New chat, branching) is shown by the tab on screen.
@@ -745,6 +749,7 @@
     { heading: 'Designs', icon: 'pencil-simple' },
     { label: '3D Design', icon: 'cube', run: () => openKind('design3d') },
     { label: 'PCB Design', icon: 'cpu', run: () => openKind('pcb') },
+    { label: 'Photo Editor', icon: 'paint-brush', run: () => openKind('photo') },
     { label: 'Whiteboard', icon: 'chalkboard-simple', run: () => openKind('whiteboard') },
     { heading: 'Tools', icon: 'wrench' },
     { label: 'Browser', icon: 'globe', run: () => openKind('browser') },
@@ -1548,6 +1553,7 @@
         { label: 'Ungroup', icon: 'columns', run: () => { model.ungroup(tab.id); apply(); render(); } },
       ] : []),
       '-',
+      ...(!grouped && tab.designId && ['design3d', 'pcb', 'photo'].includes(tab.kind) ? [{ label: 'Attach beside a chat', icon: 'push-pin', run: () => toggleAttach(tab.kind, tab.designId) }] : []),
       ...(tab.kind === 'browser' ? [{ label: 'Reload tab', icon: 'arrow-clockwise', disabled: !onScreen, run: () => click('browser-reload') }] : []),
       ...(renamable(tab) ? [{ label: 'Rename', icon: 'pencil-simple', run: () => startRename(tab) }] : []),
       { label: tab.pinned ? 'Unpin tab' : 'Pin tab', icon: 'push-pin', run: () => setPinned(tab, !tab.pinned) },

@@ -15,6 +15,7 @@ const { vmToolDefinitions } = require('./vm-tools.cjs');
 const { uiToolDefinitions } = require('./ui-tools.cjs');
 const { officeToolDefinitions } = require('./office-tools.cjs');
 const { design3dToolDefinitions } = require('./design3d-tools.cjs');
+const { photoToolDefinitions } = require('./photo-tools.cjs');
 const { computerTool } = require('./computer-tools.cjs');
 const { delegationTool, workerBuild, workerFiles, workerWeb } = require('./subagents.cjs');
 const workerMode = Boolean(process.env.RELAY_WORKER_TOOLS);
@@ -26,7 +27,7 @@ const available = (name) => workerMode ? name === 'permission' || workerTools.in
   : name === 'update_tasks' ? process.env.RELAY_TASKS === '1'
   : name === 'suggest_code_mode' ? process.env.RELAY_CODE_SUGGEST === '1'
   : name === computerTool[0] ? process.env.RELAY_COMPUTER === '1'
-  : name === whiteboardTool.name || name === whiteboardDrawTool.name ? Boolean(boardTurnId) : name.startsWith('vm_') ? process.env.RELAY_VM === '1' : name === 'relay_panel' ? process.env.RELAY_UI === '1' : /^(?:sheet|doc|slide|office)_/.test(name) ? process.env.RELAY_OFFICE === '1' : name.startsWith('design3d_') ? process.env.RELAY_DESIGN3D === '1' : !limited;
+  : name === whiteboardTool.name || name === whiteboardDrawTool.name ? Boolean(boardTurnId) : name.startsWith('vm_') ? process.env.RELAY_VM === '1' : name === 'relay_panel' ? process.env.RELAY_UI === '1' : /^(?:sheet|doc|slide|office)_/.test(name) ? process.env.RELAY_OFFICE === '1' : (name.startsWith('design3d_') || name.startsWith('photo_')) ? process.env.RELAY_DESIGN3D === '1' : !limited;
 
 const integer = { type: 'integer' };
 let imageConfig = null;
@@ -77,6 +78,7 @@ const tools = [
   ...(process.env.RELAY_UI === '1' ? uiToolDefinitions : []),
   ...(process.env.RELAY_OFFICE === '1' ? officeToolDefinitions : []),
   ...(process.env.RELAY_DESIGN3D === '1' ? design3dToolDefinitions : []),
+  ...(process.env.RELAY_DESIGN3D === '1' ? photoToolDefinitions : []),
   computerTool,
   ...(boardTurnId ? [[whiteboardTool.name, whiteboardTool.description, whiteboardTool.parameters.properties, whiteboardTool.parameters.required],
     [whiteboardDrawTool.name, whiteboardDrawTool.description, whiteboardDrawTool.parameters.properties, whiteboardDrawTool.parameters.required]] : []),
