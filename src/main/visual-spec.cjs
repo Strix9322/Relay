@@ -92,15 +92,15 @@ function cleanSlides(input) {
 // Models sometimes write "null" where there is nothing to say.
 const optionalText = (value, max) => { const clean = longText(value, max); return /^(null|undefined)$/i.test(clean) ? '' : clean; };
 
-function cleanQuiz(input) {
+function cleanQuiz(input, dropped = []) {
   const questions = [];
-  for (const raw of (Array.isArray(input) ? input : []).slice(0, 30)) {
-    if (!raw || typeof raw !== 'object') continue;
+  for (const [position, raw] of (Array.isArray(input) ? input : []).slice(0, 30).entries()) {
+    if (!raw || typeof raw !== 'object') { dropped.push(position + 1); continue; }
     const options = (Array.isArray(raw.options) ? raw.options : []).slice(0, 6).map((option) => text(String(option ?? ''), 220)).filter(Boolean);
     const answers = (Array.isArray(raw.answers) ? raw.answers : Number.isInteger(raw.answer) ? [raw.answer] : [])
       .filter((index) => Number.isInteger(index) && index >= 0 && index < options.length);
     const question = text(raw.question, 400);
-    if (!question || options.length < 2 || !answers.length) continue;
+    if (!question || options.length < 2 || !answers.length) { dropped.push(position + 1); continue; }
     questions.push({ question, options, answers: [...new Set(answers)], explanation: optionalText(raw.explanation, 600) });
   }
   return questions;
@@ -182,7 +182,9 @@ function buildVisual(args) {
     if (slides.length < 1) return { error: 'slides needs at least one slide with a title, bullets, text or chart.' };
     return { spec: { kind, title: title || slides[0].title, slides } };
   }
-  const questions = cleanQuiz(args.questions);
+  const dropped = [];
+  const questions = cleanQuiz(args.questions, dropped);
+  if (dropped.length) return { error: `quiz question${dropped.length > 1 ? 's' : ''} ${dropped.join(', ')} invalid (needs a question, 2-6 options and a valid answer index). Nothing was shown: fix and call again with all the questions.` };
   if (!questions.length) return { error: 'quiz needs questions, each with a question, 2-6 options and the correct answer index (answer).' };
   return { spec: { kind, title, questions } };
 }
