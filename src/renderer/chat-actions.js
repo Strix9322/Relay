@@ -370,7 +370,14 @@ function renderContextPanel() {
   const data = contextBreakdown();
   const head = document.createElement('h3');
   head.textContent = 'Context';
-  if (!data) { contextPanel.replaceChildren(head, Object.assign(document.createElement('p'), { className: 'results-empty', textContent: 'Send a message to see what fills the context window.' })); return; }
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'icon-button results-close';
+  close.title = 'Hide';
+  close.setAttribute('aria-label', 'Hide context');
+  close.innerHTML = '<i class="ph ph-x" aria-hidden="true"></i>';
+  close.addEventListener('click', () => { contextPanel.hidden = true; });
+  if (!data) { contextPanel.replaceChildren(close, head, Object.assign(document.createElement('p'), { className: 'results-empty', textContent: 'Send a message to see what fills the context window.' })); return; }
   const percent = Math.round(100 * data.used / data.windowSize);
   const summary = document.createElement('div');
   summary.className = 'ctx-summary';
@@ -411,7 +418,7 @@ function renderContextPanel() {
   rest.className = 'ctx-list ctx-rest';
   if (data.on) rest.append(row('buffer', 'Autocompact buffer', data.buffer, 'Space after the compaction point that is kept in reserve'));
   rest.append(row('free', 'Free space', data.free));
-  contextPanel.replaceChildren(head, summary, bar, setting, list, rest);
+  contextPanel.replaceChildren(close, head, summary, bar, setting, list, rest);
 }
 function toggleContextPanel(force) {
   if (!contextPanel) {
