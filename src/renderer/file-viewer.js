@@ -700,7 +700,6 @@
             const ext = extOf(file.path) === 'htm' ? 'html' : extOf(file.path);
             try { localStorage.setItem(openWithKey, JSON.stringify({ ...rememberedOpen(), [ext]: method })); } catch { /* not remembered */ }
             showMethod();
-            await window.openWorkspaceFile(file.path, method);
           } }));
         window.openRelayContextMenu?.(items, box.left, box.bottom + 4);
       });
