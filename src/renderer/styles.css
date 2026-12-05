@@ -1907,8 +1907,8 @@ main:has(.chat-log:not([hidden])) { padding-bottom: 0; }
 
 .chat-message.assistant:has(.visual-stack) { width: 100%; }
 
-.quiz-controls { margin-left: auto; display: flex; gap: 4px; align-self: center; }
-.quiz-nav { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: #e4e4e7; font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.quiz-controls { margin-left: auto; display: flex; gap: 4px; align-self: center; flex: none; }
+.quiz-nav { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: #e4e4e7; font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; white-space: nowrap; flex: none; }
 .quiz-nav:hover:not(:disabled) { background: var(--surface-2); border-color: #8b8b93; }
 .quiz-nav:disabled { color: #5f5f68; border-color: var(--line); cursor: default; }
 .visual-card > header:has(.quiz-controls) { align-items: center; padding-block: 12px; }
