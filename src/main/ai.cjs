@@ -1606,6 +1606,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     const lazyEarly = settings?.lazyTools !== false && canCallTools;
     const loadedGroups = new Set(lazyEarly ? cleanGroups(settings?.toolGroups) : []);
     if (lazyEarly && design3dNote) loadedGroups.add('design3d');
+    // A quiz or test asked for by name needs show_visual at once: weaker models do not think to call load_tools first.
+    if (lazyEarly && /quiz|przetestuj|odpytaj|flashcard|fiszk|egzamin/iu.test(latestPrompt)) loadedGroups.add('canvas');
     const preloadedGroups = [...loadedGroups];
     // DeepSeek Flash searches and reads pages on its own servers (deepseek_web_search / deepseek_read_url), so Relay's
     // search_web and fetch_url are not offered to it. Only when web access needs no approval (the server cannot ask).
