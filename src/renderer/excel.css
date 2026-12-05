@@ -420,3 +420,4 @@ body[data-office-theme='light'] .of-dialog-buttons .primary { border-color: #107
 /* the formula editor scrolls with the wheel and keys; its native scrollbar only looked out of place in a one-line box */
 .xl-grid [data-u-comp="formula-bar"] * { scrollbar-width: none; }
 .xl-grid [data-u-comp="formula-bar"] *::-webkit-scrollbar { display: none; }
+.xl-grid [data-u-comp="formula-bar"] [data-u-comp="formula-editor"] canvas { clip-path: inset(0 22px 0 0); }
