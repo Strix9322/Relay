@@ -395,7 +395,6 @@ function renderContextPanel() {
     renderTurnStats();
   });
   setting.append(select);
-  const note = Object.assign(document.createElement('p'), { className: 'ctx-note', textContent: 'Lower uses less of your limit. Relay summarizes older messages sooner.' });
   const list = document.createElement('ul');
   list.className = 'ctx-list';
   const row = (part, label, value, hint) => {
@@ -412,7 +411,7 @@ function renderContextPanel() {
   rest.className = 'ctx-list ctx-rest';
   if (data.on) rest.append(row('buffer', 'Autocompact buffer', data.buffer, 'Space after the compaction point that is kept in reserve'));
   rest.append(row('free', 'Free space', data.free));
-  contextPanel.replaceChildren(head, summary, bar, setting, note, list, rest);
+  contextPanel.replaceChildren(head, summary, bar, setting, list, rest);
 }
 function toggleContextPanel(force) {
   if (!contextPanel) {
