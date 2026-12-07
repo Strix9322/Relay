@@ -25,7 +25,7 @@ const sleep = (ms, signal) => new Promise((resolve) => {
 
 function summary(item) {
   return { id: item.id, name: item.name, command: item.command, cwd: item.cwd, status: item.status, exitCode: item.exitCode,
-    started: item.started, urls: [...item.urls], total: item.total };
+    started: item.started, urls: [...item.urls], total: item.total, turn: item.turn, wake: item.wake, seen: item.seen };
 }
 
 function kill(item) {
@@ -34,7 +34,8 @@ function kill(item) {
   else { try { process.kill(-item.child.pid, 'SIGTERM'); } catch { item.child.kill('SIGTERM'); } }
 }
 
-function start({ command, name, cwd, cleanup }) {
+// turn: the reply that started it. wake: that chat is called again with the output when it finishes (command-wait.js).
+function start({ command, name, cwd, cleanup, turn, wake = false }) {
   if (typeof command !== 'string' || !command.trim() || command.length > 2000 || command.includes('\0')) throw new Error('Enter a command up to 2000 characters.');
   if ([...table.values()].filter((item) => item.status === 'running').length >= maxProcesses) {
     throw new Error(`At most ${maxProcesses} background processes can run at once. Stop one first.`);
@@ -44,7 +45,7 @@ function start({ command, name, cwd, cleanup }) {
     cwd, windowsHide: true, detached: !windows, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', TERM: 'dumb' },
   });
   const item = { id, name: String(name || command).slice(0, 60), command, cwd, child, status: 'running', exitCode: null,
-    started: Date.now(), output: '', total: 0, urls: new Set() };
+    started: Date.now(), output: '', total: 0, urls: new Set(), turn, wake, seen: false };
   table.set(id, item);
   const append = (chunk) => {
     const text = chunk.toString('utf8').replace(ansi, '').replace(/\r(?!\n)/g, '\n');
@@ -70,6 +71,12 @@ function start({ command, name, cwd, cleanup }) {
   });
   emit();
   return summary(item);
+}
+
+// The AI has read the end of this command itself: it needs no wake-up for it.
+function markSeen(id) {
+  const item = table.get(id);
+  if (item && item.status !== 'running') item.seen = true;
 }
 
 const outputListeners = new Set();
@@ -138,4 +145,4 @@ function attachProcesses(contents, pagePath, getWorkspace) {
   contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => { if (isMainFrame && !isSameDocument) stopAll(); });
 }
 
-module.exports = { attachProcesses, start, output, stop, list, summary: summary };
+module.exports = { attachProcesses, start, output, stop, list, markSeen, summary: summary };

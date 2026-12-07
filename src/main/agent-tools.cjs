@@ -66,7 +66,7 @@ const imageTool = tool('generate_image', 'Create an image (illustration, photo, 
 const commandTool = tool('run_command', `Run a ${shellName} command or script on the computer (tests, builds, git, powershell/python/node/bash scripts, system commands). Output is truncated to the start and end. In Auto mode, commands and scripts run automatically without asking for user approval. Avoid interactive commands; for servers and watchers use start_process instead.`, { command: string, timeout_seconds: integer }, ['command']);
 
 const processTools = [
-  tool('start_process', 'Start a long-running command in the background (dev server, file watcher, test watcher) and return immediately with its id and first output. Use run_command for anything that finishes on its own. URLs the process prints (for example http://localhost:5173) are listed so you can open them with browser_open.', { command: string, name: string }, ['command']),
+  tool('start_process', 'Start a long-running command in the background (dev server, file watcher, test watcher) and return immediately with its id and first output. Use run_command for anything that finishes quickly. For a command that finishes but takes long (download, build, long test run) set wait: true, then end your reply: Relay calls you again with its output when it finishes, so never poll it. Give it a short name saying what it does. URLs the process prints (for example http://localhost:5173) are listed so you can open them with browser_open.', { command: string, name: string, wait: boolean }, ['command']),
   tool('process_output', 'Read recent output of a background process. Pass since (the total from a previous result) to get only new output, and wait_seconds (max 30) to wait for it.', { id: string, since: integer, wait_seconds: integer }, ['id']),
   tool('stop_process', 'Stop a background process started with start_process.', { id: string }, ['id']),
   tool('list_processes', 'List background processes with their status and detected URLs.', {}, []),
@@ -1097,6 +1097,7 @@ async function runTool(call, context) {
       if (name === 'process_output') {
         const result = await processes.output(String(args.id ?? ''), { since: Number.isSafeInteger(args.since) ? args.since : undefined,
           wait: Number.isSafeInteger(args.wait_seconds) ? Math.min(args.wait_seconds, 30) : 0, signal });
+        processes.markSeen(result.id);
       report({ label: `Using Shell · Read Output · ${result.name}` });
         return { id: result.id, status: result.status, exit_code: result.exitCode, urls: result.urls, total: result.total, output: result.text };
       }
@@ -1111,11 +1112,13 @@ async function runTool(call, context) {
       if (commandMode !== 'auto' && !await approve({ title: 'Approve background process', subject: root,
         description: `Start this ${shellName} command in the background? It keeps running until stopped.`, preview: command })) return { denied: true };
       signal?.throwIfAborted();
-      const started = processes.start({ command, name: args.name, cwd: root });
+      const started = processes.start({ command, name: args.name, cwd: root, turn: context.turnId, wake: args.wait === true });
       report({ label: 'Using Shell · Started ' + started.name });
       // Give servers a moment to print their address or fail fast.
       const first = await processes.output(started.id, { since: 0, wait: 4, tail: 4000, signal });
-      return { id: started.id, status: first.status, exit_code: first.exitCode, urls: first.urls, total: first.total, output: first.text };
+      processes.markSeen(started.id);
+      return { id: started.id, status: first.status, exit_code: first.exitCode, urls: first.urls, total: first.total, output: first.text,
+        ...(args.wait === true && first.status === 'running' && { note: 'Relay will call you again with the output when this finishes. End your reply now and do not poll it.' }) };
     }
 
     if (name === 'run_command') {
