@@ -23,6 +23,7 @@
     columns.get(tab.id)?.root.remove();
     const root = pane.cloneNode(true);
     root.removeAttribute('style');
+    root.removeAttribute('id');
     delete root.dataset.splitSide;
     root.classList.add('chat-column');
     root.querySelector('#chat-log')?.replaceChildren();
@@ -49,26 +50,23 @@
     if (current && current.conv === currentConversation) snapshot(current);
   }
 
+  // The columns fill the whole workspace right of the sidebar. The working view is taken out of the page's grid, so a
+  // panel that opens, closes or floats cannot squeeze it or leave the columns measured for another width.
+  const sidebar = workspace.querySelector(':scope > aside');
+  const PLACED = ['position', 'left', 'top', 'width', 'height', 'margin', 'borderLeft'];
   function place() {
     if (!tabs.length) return;
-    pane.style.margin = '';
-    pane.style.borderLeft = '';
-    // Layout positions (offset*), which a tab-switch animation does not move.
-    const cell = { left: pane.offsetLeft, top: pane.offsetTop, width: pane.offsetWidth, height: pane.offsetHeight };
-    const width = cell.width / tabs.length;
+    const left = sidebar && sidebar.offsetWidth ? sidebar.offsetLeft + sidebar.offsetWidth : 0;
+    const area = { width: workspace.clientWidth - left, height: workspace.clientHeight };
+    const width = area.width / tabs.length;
     tabs.forEach((tab, index) => {
       const x = Math.round(index * width);
-      const w = Math.round((index + 1) * width) - x;
-      const divider = index ? '1px solid var(--line-strong)' : '';
-      if (tab.id === focusedId) {
-        pane.style.margin = `0 ${Math.max(0, cell.width - x - w)}px 0 ${x}px`;
-        pane.style.borderLeft = divider;
-        return;
-      }
-      const column = columns.get(tab.id);
-      if (column) Object.assign(column.root.style, { left: cell.left + x + 'px', top: cell.top + 'px', width: w + 'px', height: cell.height + 'px', borderLeft: divider });
+      const box = { left: left + x + 'px', top: '0px', width: Math.round((index + 1) * width) - x + 'px', height: area.height + 'px', borderLeft: index ? '1px solid var(--line-strong)' : '' };
+      if (tab.id === focusedId) Object.assign(pane.style, box, { position: 'absolute', margin: '0' });
+      else if (columns.has(tab.id)) Object.assign(columns.get(tab.id).root.style, box);
     });
   }
+  const unplace = () => { for (const name of PLACED) pane.style[name] = ''; };
 
   // The chat's own message elements go into its column.
   function fill(column) {
@@ -113,12 +111,13 @@
     columns.clear();
     layer.replaceChildren();
     layer.hidden = true;
-    pane.style.margin = '';
-    pane.style.borderLeft = '';
+    unplace();
     delete workspace.dataset.chatGrid;
     window.dispatchEvent(new Event('resize'));
   }
 
-  new ResizeObserver(() => place()).observe(workspace);
+  const resized = new ResizeObserver(() => place());
+  resized.observe(workspace);
+  if (sidebar) resized.observe(sidebar);
   window.relayChatGrid = { show, hide, leaving };
 })();

@@ -1223,7 +1223,7 @@
 :root[data-light] .tab-sound { border: 0; background: transparent; color: var(--accent, hsl(216 85% 43%)); }
 :root[data-light] .tab-sound[data-state='muted'] { color: var(--muted, color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper))); }
 :root[data-light] .tab-sound-bars b { background: currentColor; }
-:root[data-light] .workspace[data-chat-grid] > [data-float] { border: 1px solid var(--line-strong) !important; background: var(--workspace-bg, color-mix(in srgb, var(--tone-ink) 3.4%, var(--tone-paper))); box-shadow: 0 24px 70px rgb(40 28 12 / 12.1%); }
+:root[data-light] body [data-float]:not([hidden]) { border: 1px solid var(--line-strong) !important; background: var(--workspace-bg, color-mix(in srgb, var(--tone-ink) 3.4%, var(--tone-paper))); box-shadow: 0 24px 70px rgb(40 28 12 / 12.1%) !important; }
 /* setup.css */
 :root[data-light] #setup-view { border: 0; background: color-mix(in srgb, var(--tone-ink) 4.2%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 91.2%, var(--tone-paper)); }
 :root[data-light] #setup-view::backdrop { background: color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)); }
@@ -2779,7 +2779,7 @@
 :root[data-palette] .tab-sound { border: 0; background: transparent; color: var(--accent, rgb(110 168 254)); }
 :root[data-palette] .tab-sound[data-state='muted'] { color: var(--muted, color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper))); }
 :root[data-palette] .tab-sound-bars b { background: currentColor; }
-:root[data-palette] .workspace[data-chat-grid] > [data-float] { border: 1px solid var(--line-strong) !important; background: var(--workspace-bg, color-mix(in srgb, var(--tone-ink) 3.4%, var(--tone-paper))); box-shadow: 0 24px 70px rgba(0, 0, 0, .55); }
+:root[data-palette] body [data-float]:not([hidden]) { border: 1px solid var(--line-strong) !important; background: var(--workspace-bg, color-mix(in srgb, var(--tone-ink) 3.4%, var(--tone-paper))); box-shadow: 0 24px 70px rgba(0, 0, 0, .55) !important; }
 /* setup.css, dark palettes */
 :root[data-palette] #setup-view { border: 0; background: color-mix(in srgb, var(--tone-ink) 4.2%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 91.2%, var(--tone-paper)); }
 :root[data-palette] #setup-view::backdrop { background: color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)); }

@@ -182,6 +182,9 @@
       const chats = visible.filter(model.isMain);
       for (const kind of Object.keys(panelOpen)) delete panelElement(kind).dataset.float;
       if (chats.length > 1) for (const panel of panels) panelElement(panel.kind).dataset.float = '';
+      // The terminal is no tab, but over several chats it floats like the other tools.
+      const terminal = $('terminal-panel');
+      if (terminal) { if (chats.length > 1) terminal.dataset.float = ''; else delete terminal.dataset.float; }
       const wanted = new Set(panels.map((tab) => tab.kind));
       const resizablePair = visible.length === 2 && chats.length < 2 && (!main || ['editor', 'pcb', 'photo'].includes(panels[0]?.kind));
       if (resizablePair && main) window.hideViewerNow?.();
