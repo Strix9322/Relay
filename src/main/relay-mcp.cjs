@@ -9,6 +9,8 @@ const boardTurnId = process.env.RELAY_WHITEBOARD_TURN;
 const searchTurnId = process.env.RELAY_SEARCH_TURN;
 const turnId = process.env.RELAY_TURN;
 const limited = process.env.RELAY_MCP_LIMITED === '1';
+const compactSchemas = process.env.RELAY_MCP_COMPACT === '1';
+const hidePermission = process.env.RELAY_MCP_NO_PERMISSION === '1';
 const { whiteboardTool, whiteboardDrawTool } = require('./whiteboard-bridge.cjs');
 const { visualParameters } = require('./visual-spec.cjs');
 const { vmToolDefinitions } = require('./vm-tools.cjs');
@@ -23,10 +25,12 @@ const workerTools = workerMode ? JSON.parse(process.env.RELAY_WORKER_TOOLS).filt
 const available = (name) => workerMode ? name === 'permission' || workerTools.includes(name)
   : name === delegationTool.function.name ? process.env.RELAY_DELEGATES === '1'
   : externalTools.some(tool => tool.name === name) ? Boolean(mcpTurnId) : ['search_web', 'fetch_url'].includes(name) ? Boolean(searchTurnId)
+  : name === 'show_visual' || name === 'show_image' || name === 'ask_user' ? true
   : name === 'show_video' ? process.env.RELAY_VIDEO === '1'
   : name === 'update_tasks' ? process.env.RELAY_TASKS === '1'
   : name === 'suggest_code_mode' ? process.env.RELAY_CODE_SUGGEST === '1'
   : name === computerTool[0] ? process.env.RELAY_COMPUTER === '1'
+  : name === 'permission' ? !hidePermission && !limited
   : name === whiteboardTool.name || name === whiteboardDrawTool.name ? Boolean(boardTurnId) : name.startsWith('vm_') ? process.env.RELAY_VM === '1' : name === 'relay_panel' ? process.env.RELAY_UI === '1' : /^(?:sheet|doc|slide|office)_/.test(name) ? process.env.RELAY_OFFICE === '1' : (name.startsWith('design3d_') || name.startsWith('photo_')) ? process.env.RELAY_DESIGN3D === '1' : !limited;
 
 const integer = { type: 'integer' };
@@ -34,11 +38,36 @@ let imageConfig = null;
 try { imageConfig = process.env.RELAY_IMAGE_TOOL ? JSON.parse(process.env.RELAY_IMAGE_TOOL) : null; } catch { imageConfig = null; }
 const string = { type: 'string' };
 const definition = ({ name, description, parameters }) => [name, description, parameters.properties, parameters.required];
+function compactSchemaNode(node, depth = 0) {
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) return node.map((item) => compactSchemaNode(item, depth));
+  const out = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'description' && typeof value === 'string') {
+      if (depth >= 1) continue;
+      const limit = 85;
+      out[key] = value.length > limit ? value.slice(0, limit - 1).trimEnd() + '…' : value;
+    } else {
+      const nextDepth = key === 'properties' || key === 'items' ? depth + 1 : depth;
+      out[key] = compactSchemaNode(value, nextDepth);
+    }
+  }
+  return out;
+}
+function finalizeTool([name, description, properties, required]) {
+  const cleanDesc = compactSchemas && typeof description === 'string' && description.length > 175
+    ? description.slice(0, 174).trimEnd() + '…'
+    : description;
+  const cleanProps = compactSchemas ? compactSchemaNode(properties, 0) : properties;
+  return { name, description: cleanDesc, inputSchema: { type: 'object', properties: cleanProps, required } };
+}
 const tools = [
   ...(workerMode ? require('./agent-tools.cjs').toolsFor('auto', { commandMode: 'auto' }).filter(tool => [...workerFiles, ...workerBuild].includes(tool.function.name)).map(tool => definition(tool.function)) : []),
   definition(delegationTool.function),
   ...(process.env.RELAY_CODE_SUGGEST === '1' ? [definition(require('./agent-tools.cjs').codeSuggestTool)] : []),
   ...(process.env.RELAY_TASKS === '1' ? require('./agent-tools.cjs').toolsFor('auto').filter(tool => tool.function.name === 'update_tasks').map(tool => definition(tool.function)) : []),
+  ['ask_user', 'Ask the user 1 to 5 short clarifying questions (2 to 4 choices each) above the input box when genuinely unsure and a user preference changes the outcome. The user can skip all questions; if skipped, proceed with sensible defaults.', { questions: { type: 'array', items: { type: 'object', properties: { question: string, options: { type: 'array', items: { type: 'object', properties: { label: string, description: string }, required: ['label'] } }, multi_select: { type: 'boolean' } }, required: ['question', 'options'] } } }, ['questions']],
+  ['show_visual', 'Interactive in-chat visual: chart, slides, quiz (scored, ONLY when asked for a quiz/test), html (self-contained HTML+CSS+SVG), layers, flow, tree, timeline, or table.', visualParameters.properties, visualParameters.required],
   ['show_image', 'Display an existing PNG, JPEG or WebP file from the selected workspace directly in the reply. Use a relative path.', { path: string }, ['path']],
   ['show_video', 'Attach an existing MP4 (H.264) or WebM video up to 60 MB from the selected workspace so the user can play it in the reply. Use a relative path.', { path: string }, ['path']],
   ['search_web', 'Search the public web for source links and excerpts. Cite relevant results in the reply. Supply a public query without private data or secrets.', { query: string }, ['query']],
@@ -62,6 +91,7 @@ const tools = [
   ['browser_find_text', 'Find where text appears on the current page; scrolls the first match into view and returns centre coordinates to click, hover or drag.', { text: string }, ['text']],
   ['browser_inspect', "Read the developer-tools data of the page open in the Relay browser panel (read-only). what: page (properties: URL, title, language, meta tags, headings, forms, scripts, timing, cookie names and flags), element (details of the first match of a CSS selector: attributes, text, position, computed styles; index picks another match), html (the HTML of a selector, default the whole page), console (messages and errors; selector filters by level or text), network (requests with status; selector filters by URL text, type, status or \"failed\"), storage (localStorage and sessionStorage keys and values; credentials and cookie values are never shown). Prefer this to browser_run_script for reading.", { what: { type: 'string', enum: ['page', 'element', 'html', 'console', 'network', 'storage'] }, selector: string, index: integer, limit: integer }, ['what']],
   ['browser_run_script', 'Run JavaScript in the current page and return its JSON result (the body may use await and return a value). For state the other tools cannot reach. Never read credentials or private data.', { script: string }, ['script']],
+  ['browser_extension', 'Manage Relay browser extensions (built-in dark mode, custom CSS/JS extensions, or unpacked Chrome extensions). action: list, create (name, description, matches, css, js), update (id, ...), toggle (id e.g. "dark-mode", enabled), remove (id), load_unpacked (path). Applies live.', { action: { type: 'string', enum: ['list', 'create', 'update', 'toggle', 'remove', 'load_unpacked'] }, id: string, name: string, description: string, matches: { type: 'array', items: string }, css: string, js: string, enabled: { type: 'boolean' }, path: string }, ['action']],
   ['browser_type_text', 'Type text with the keyboard into the focused element in the Relay browser panel.', { text: string }, ['text']],
   ['browser_press_key', 'Press a key (Enter, Tab, Escape, Backspace, arrows, PageDown…) with optional modifiers.', { key: string, modifiers: { type: 'array', items: string } }, ['key']],
   ...(process.env.RELAY_AUTO_MEMORY === '1' ? [['remember_fact', 'Save one short fact to the user\'s long-term memory: when they ask you to remember something, or state a lasting preference or fact about themselves or their project. One self-contained sentence, never secrets.', { text: string }, ['text']],
@@ -73,12 +103,11 @@ const tools = [
     ['stop_process', 'Stop a background process.', { id: string }, ['id']],
     ['list_processes', 'List background processes with status and detected URLs.', {}, []],
   ] : []),
-  ['show_visual', 'Show the user something visual, drawn by Relay inside the chat. kind chart (bar, line, area, pie, doughnut, scatter); slides (a presentation they can click through and present full screen); quiz (interactive scored questions: ONLY when the user explicitly asks for a quiz or a test; examples and exercises are plain text); html (any other visual: periodic table, map, illustration, infographic, mockup, custom layout; HTML, CSS and inline SVG shown in the chat without a frame); layers (a stack: operating system layers, OSI model, architecture tiers); flow (flowchart, process, architecture or dependency diagram from nodes and edges); tree (hierarchy, mind map, taxonomy, folder structure); timeline; table (comparison or specs). Use it whenever the user asks for a graphic, diagram, schema, chart, presentation, quiz or comparison, or when something is clearer as a picture. Pass the data only: Relay does the design and layout. Afterwards add at most a sentence or two; do not repeat the content in text.', visualParameters.properties, visualParameters.required],
   ...(process.env.RELAY_VM === '1' ? vmToolDefinitions('auto') : []),
   ...(process.env.RELAY_UI === '1' ? uiToolDefinitions : []),
   ...(process.env.RELAY_OFFICE === '1' ? officeToolDefinitions : []),
   ...(process.env.RELAY_DESIGN3D === '1' ? design3dToolDefinitions : []),
-  ...(process.env.RELAY_DESIGN3D === '1' ? photoToolDefinitions : []),
+  ...(process.env.RELAY_DESIGN3D === '1' && process.env.RELAY_PHOTO === '1' ? photoToolDefinitions : []),
   computerTool,
   ...(boardTurnId ? [[whiteboardTool.name, whiteboardTool.description, whiteboardTool.parameters.properties, whiteboardTool.parameters.required],
     [whiteboardDrawTool.name, whiteboardDrawTool.description, whiteboardDrawTool.parameters.properties, whiteboardDrawTool.parameters.required]] : []),
@@ -90,7 +119,7 @@ const tools = [
       generator: { type: 'string', enum: imageConfig.generators.map((item) => item.id),
         description: 'Optional. ' + imageConfig.generators.map((item) => `${item.id} = ${item.name}${item.id === imageConfig.defaultGenerator ? ' (default)' : ''}`).join('; ') + '. Omit for the default; pick another only when the user names it.' } }, ['prompt']]] : []),
 ].filter(([name]) => available(name))
-  .map(([name, description, properties, required]) => ({ name, description, inputSchema: { type: 'object', properties, required } }));
+  .map(finalizeTool);
 
 function reply(id, result) {
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
@@ -138,8 +167,9 @@ async function handle(message) {
         const decision = result?.behavior ? result : { behavior: 'deny', message: result?.error ?? 'Relay could not decide.' };
         return reply(id, { content: [{ type: 'text', text: JSON.stringify(decision) }] });
       }
-      const { image, image_mime: mimeType, ...rest } = result ?? {};
-      const text = JSON.stringify(rest).slice(0, 24000);
+      const { image, image_mime: mimeType, officeDoc: _officeDoc, ...rest } = result ?? {};
+      let text = JSON.stringify(rest);
+      if (text.length > 20000) text = JSON.stringify({ truncated: true, preview: text.slice(0, 19500) + '…' });
       const content = [{ type: 'text', text }];
       if (image) content.unshift({ type: 'image', data: image, mimeType: mimeType ?? 'image/jpeg' });
       return reply(id, { content, isError: Boolean(result?.error) });

@@ -52,6 +52,7 @@ const photoToolDefinitions = [
 const photoToolNames = photoToolDefinitions.map(([name]) => name);
 
 const photoChatGuidance = [
+  "NEVER use the Photo Editor to look at or check a picture, render or screenshot (your own 3D renders, charts, outputs): look at the file yourself with view_image (or your own image reading tool). The editor is only for editing or designing a picture the user asked for.",
   "PHOTO EDITOR: Relay has a layered, Photoshop-like Photo Editor (photo_read, photo_edit, photo_look, photo_export). Use it whenever the user wants to edit, retouch, compose, design or annotate a picture (posters, thumbnails, banners, collages, photo fixes, text on images, mockups).",
   "Work like a careful designer, in checked steps: (1) photo_read when a document is already open; (2) one photo_edit batch for a coherent group of changes (background, images, shapes, text); (3) ALWAYS photo_look after a layout batch: its guides (on by default) draw a coordinate grid and each layer's box on the picture) and compare with the request: alignment, margins, contrast, legibility, nothing cut off or overlapping by mistake; (4) fix with another photo_edit (update_layer to move or resize, never rebuild what is fine); (5) photo_export only when the user wants a file.",
   "Do not compute positions by hand when an operation can do it: use align (to the canvas, to a layer or to each other, with a margin) and distribute (equal gaps) on layers you already made, update_layer align_x/align_y to put one layer in the canvas, and fit_text (or text with max_width) so text fits its box. They work on the visible pixels, so results are exact. Every step that makes a layer returns its bbox (the real pixel box) and text steps return the real rendered size: use those numbers for the next steps.",
@@ -59,12 +60,13 @@ const photoChatGuidance = [
   "Keep things on separate, well-named layers (Background, Photo, Title, Subtitle, Logo ...) so they stay editable. Centre text with x = canvas width / 2 and align \"center\" (or align). Leave safe margins (about 5 % of the width). Text over a photo needs contrast of at least 3:1.",
   "For changes that need real image understanding (remove an object, change the sky, retouch skin, restyle, extend), use ai_edit with a precise instruction, on a region when the change is local; ai_generate makes new picture content; remove_background cuts out the subject. Prefer the plain operations (adjust, crop, text, shapes) when they can do the job: they are exact and instant.",
   "If a step fails, read the error, fix only that step and continue; never repeat a whole batch that partly succeeded.",
-  'PHOTO EDITOR: Relay has a layered, Photoshop-like Photo Editor (photo_read, photo_edit, photo_look, photo_export). Use it whenever the user wants to edit, retouch, compose, design or annotate a picture (posters, thumbnails, banners, collages, photo fixes, text on images, mockups).',
-  'Work like a careful designer, in checked steps: (1) photo_read when a document is already open; (2) one photo_edit batch for a coherent group of changes (build the layout: background, images, shapes, text) using exact pixel coordinates you computed from the canvas size; (3) photo_look and compare with the request: alignment, margins, contrast, legibility, nothing cut off or overlapping by mistake; (4) fix with another photo_edit (update_layer to move or resize, never rebuild what is fine); (5) photo_export only when the user wants a file.',
-  'Keep things on separate, well-named layers (Background, Photo, Title, Subtitle, Logo …) so they stay editable. Centre text by giving x = canvas width / 2 with align "center". Leave safe margins (about 5 % of the width). Text over a photo needs contrast: a shadow, a stroke, or a semi-transparent shape under it.',
-  'For changes that need real image understanding (remove an object, change the sky, retouch skin, restyle, extend), use ai_edit with a precise instruction, on a region when the change is local; ai_generate makes new picture content; remove_background cuts out the subject. Prefer the plain operations (adjust, crop, text, shapes) when they can do the job: they are exact and instant.',
-  'If a step fails, read the error, fix only that step and continue; never repeat a whole batch that partly succeeded.',
 ].join('\n');
+
+// The Photo Editor is offered only when the user asked, in their own words, to edit or design a picture (or wrote from
+// inside the editor). Without this, agents opened it just to look at their own renders.
+const photoAsk = /photo ?edit|photoshop|edytor\p{L}* (?:zdj|graf|obraz)|retusz|obr[oó]bk|obr[oó]bić|plakat|poster|miniatur|thumbnail|bann?er|kola[zż]|collage|(?:usu[nń]|wytnij|zamień|zmień|remove|change) (?:the )?(?:t[łl]o|background)|(?:edytuj|przer[oó]b|popraw|wyretuszuj|przytnij|wykadruj|rozja[sś]nij|przyciemnij|edit|retouch|crop) (?:\S+ ){0,3}?(?:zdj[eę]|obraz|grafik|fotk|fotograf|photo|picture|image)|(?:dodaj|wstaw|add) (?:\S+ ){0,3}?(?:napis|tekst|text|caption) (?:na|do|to|on) (?:\S+ ){0,2}?(?:zdj|obraz|grafik|photo|picture|image)|working in the Photo Editor/iu;
+const photoRequested = (texts) => texts.some((text) => typeof text === 'string' && photoAsk.test(text));
+const photoRefusal = 'The user did not ask for the Photo Editor, so it stays closed. To check a picture or render yourself use view_image (or your own image reading tool); to show it to the user use show_image.';
 
 // The file formats photo_export writes: { ext, format, mime } for a path, or { error } for one that is not an image path.
 function photoExportFormat(file) {
@@ -94,4 +96,4 @@ function photoLabel(name, result) {
   return 'Edited' + (count ? ' (' + count + (count === 1 ? ' step)' : ' steps)') : '');
 }
 
-module.exports = { photoToolDefinitions, photoToolNames, photoChatGuidance, photoExportFormat, sniffImage, photoLabel };
+module.exports = { photoRequested, photoRefusal, photoToolDefinitions, photoToolNames, photoChatGuidance, photoExportFormat, sniffImage, photoLabel };

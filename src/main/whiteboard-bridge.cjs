@@ -27,8 +27,8 @@ const whiteboardDrawTool = {
     + 'Coordinates are board units (the viewport tells which are on screen; keep new things inside it unless asked otherwise). mode add puts new things on the board; replace clears the board and puts the new things; remove deletes items by ids; clear empties the board. '
     + 'objects are editable shapes the user can move and resize: line, arrow, rect, ellipse, diamond, triangle, rounded, pill, hexagon, parallelogram, cylinder, cloud, star, bubble (x1,y1,x2,y2 = the box or the ends), text (x,y,text,size), pen (points as [[x,y],…], a freehand stroke or polygon). Optional: color and fill as #rrggbb, width 1-20, dash. '
     + 'latex (x,y = top-left, text, size, color) typesets mathematics: text is one LaTeX formula (\\\\log_{3} 243, \\\\sqrt[3]{5}), or ordinary text with formulas between $…$ (several lines allowed). Use it for every formula or maths exercise instead of plain text; the result gives each formula’s box, so place the next ones clear of it. '
-    + 'pictures puts real photos from the web on the board: each has a caption (short label, drawn under the picture) and a query (precise English search) or a url (direct link to a JPEG, PNG or WebP file); optional x, y (top-left) and width. Without x and y they are laid out in rows in the visible area. Pictures found once are remembered, so asking for them again is instant. '
-    + 'svg is for a detailed picture: SVG markup placed as one picture at x,y with the given width (it cannot be edited as separate shapes). Everything is one undo step for the user.',
+    + 'pictures puts images on the board: pass path (local PNG/JPEG/WebP file in the workspace), source ("last_generated" for the last generated image or "attachment" for the user\'s attached image), url (direct http(s) link), or query (web photo search); optional caption, x, y (top-left) and width. Without x and y they are laid out in rows in the visible area. '
+    + 'svg is for vector drawings: self-contained SVG markup placed as one picture at x,y with the given width (never put file:// or external <image href> inside svg; use pictures instead). Everything is one undo step for the user.',
   parameters: {
     type: 'object',
     properties: {
@@ -38,7 +38,7 @@ const whiteboardDrawTool = {
         x1: number, y1: number, x2: number, y2: number, x: number, y: number, text: { type: 'string' }, size: number,
         points: { type: 'array', items: { type: 'array', items: number } }, color: { type: 'string' }, fill: { type: 'string' }, width: number, dash: { type: 'boolean' },
       }, required: ['type'] } },
-      pictures: { type: 'array', maxItems: 8, items: { type: 'object', properties: { query: { type: 'string' }, url: { type: 'string' }, caption: { type: 'string' }, x: number, y: number, width: number }, required: ['caption'] } },
+      pictures: { type: 'array', maxItems: 8, items: { type: 'object', properties: { path: { type: 'string' }, source: { type: 'string', enum: ['last_generated', 'attachment'] }, query: { type: 'string' }, url: { type: 'string' }, caption: { type: 'string' }, x: number, y: number, width: number } } },
       svg: { type: 'string' }, x: number, y: number, width: number,
       ids: { type: 'array', items: { type: 'string' } },
     },

@@ -408,6 +408,7 @@ function deleteConversation(conversation) {
     selectConversation(next ?? { title: defaultTitle, updatedAt: Date.now(), mode });
   }
   conversations.splice(conversations.indexOf(conversation), 1);
+  historyImagesNeedPrune = true;
   renderConversations();
   saveConversations();
 }
@@ -429,7 +430,21 @@ window.relayHistoryImages = {
   },
 };
 let imageSaveQueue = Promise.resolve();
+let historyImagesNeedPrune = false;
+const savedConvMeta = new Map();
+const dirtyConversations = new WeakSet();
 const assistantMessagesByRow = new WeakMap();
+async function putHistoryImages(sources) {
+  if (!sources?.size) return;
+  const db = await openImageDatabase();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('images', 'readwrite');
+    const store = tx.objectStore('images');
+    for (const [key, data] of sources) store.put(data, key);
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error);
+  });
+}
 async function syncHistoryImages(records, sources) {
   const db = await openImageDatabase();
   const refs = new Set(records.flatMap(record => [...record.messages, ...record.chatMessages].flatMap(message => [...(message.imageIds || []), ...(message.generatedImages || []).map(image => image.id)])));
@@ -446,12 +461,23 @@ async function syncHistoryImages(records, sources) {
     tx.onabort = () => reject(tx.error);
   });
 }
-function persistHistory(records, sources = new Map()) {
+function persistHistoryDelta({ upsert, order, sources, pruneImages, fullRecords }) {
   imageSaveQueue = imageSaveQueue.then(async () => {
-    await syncHistoryImages(records, sources);
-    if (!window.relayHistory) { if (historyEnabled()) writeLocal(historyKey, records); return; }
-    if (historyEnabled() && records.length) await window.relayHistory.save(records);
-    else await window.relayHistory.clear();
+    if (pruneImages) {
+      await syncHistoryImages(fullRecords ?? buildConversationRecords().records, sources);
+    } else if (sources?.size) {
+      await putHistoryImages(sources);
+    }
+    if (!window.relayHistory) {
+      if (historyEnabled()) writeLocal(historyKey, fullRecords ?? buildConversationRecords().records);
+      return;
+    }
+    if (historyEnabled() && order.length) {
+      if (typeof window.relayHistory.saveDelta === 'function') await window.relayHistory.saveDelta({ upsert, order });
+      else await window.relayHistory.save(fullRecords ?? buildConversationRecords().records);
+    } else {
+      await window.relayHistory.clear();
+    }
     try { localStorage.removeItem(historyKey); } catch { /* the legacy copy is optional */ }
   }).catch(() => setChatStatus('Could not save this conversation and its images on this device.'));
   return imageSaveQueue;
@@ -502,8 +528,36 @@ function recordGeneratedImages(message, images) {
   }
 }
 
-function buildConversationRecords() {
-  const sources = new Map();
+function convMetaKey(entry, active) {
+  const msgs = active ? messages : entry.messages ?? [];
+  const cMsgs = active ? chatMessages : entry.chatMessages ?? [];
+  const lastM = msgs.at(-1);
+  const lastC = cMsgs.at(-1);
+  return [
+    entry.updatedAt || 0,
+    entry.title || '',
+    (active ? composer.dataset.mode : entry.mode) || '',
+    (active ? agentMode.value : entry.codeMode) || '',
+    entry.project || '',
+    entry.boardId || '',
+    entry.assignedModel?.model || '',
+    entry.resultsPanelOpen ?? '',
+    entry.contextPanelOpen ?? '',
+    msgs.length,
+    lastM?.content?.length ?? 0,
+    cMsgs.length,
+    lastC?.content?.length ?? 0,
+    entry.todos?.length ?? 0,
+    entry.browser?.tabs?.length ?? 0,
+    entry.browser?.active ?? '',
+    entry.usedTools?.length ?? 0,
+    entry.edited ? 1 : 0,
+    entry.changedFiles?.length ?? 0,
+    entry.agents ? entry.agents.size : (entry.subagents?.length ?? 0),
+  ].join('|');
+}
+
+function serializeConversationEntry(entry, active, sources) {
   const transcript = (history) => {
     const recent = history.slice(-400);
     const lastBoardRead = recent.findLast(message => message.boardObservation);
@@ -532,47 +586,115 @@ function buildConversationRecords() {
       };
     });
   };
-  const records = [currentConversation, ...conversations.filter((entry) => entry !== currentConversation)
-    .toSorted((a, b) => b.updatedAt - a.updatedAt)].filter((entry) => !entry.incognito).slice(0, 300).map((entry) => {
-    const active = entry === currentConversation;
-    const savedMessages = transcript(active ? messages : entry.messages ?? []);
-    const savedChatMessages = transcript(active ? chatMessages : entry.chatMessages ?? []);
-    let savedMode = active ? composer.dataset.mode : entry.mode;
-    if (savedMode === 'code' && !savedMessages.length && savedChatMessages.length) savedMode = 'chat';
-    else if (savedMode === 'chat' && !savedChatMessages.length && savedMessages.length) savedMode = 'code';
-    return {
-      id: entry.id ??= crypto.randomUUID(),
-      browser: entry.browser,
-      assignedModel: entry.assignedModel,
-      edited: entry.edited, changedFiles: entry.changedFiles, changesBase: entry.changesBase,
-      title: entry.title, project: entry.project, updatedAt: entry.updatedAt, boardId: entry.boardId, todos: entry.todos, codeDeclined: entry.codeDeclined,
-      subagents: entry.agents ? [...entry.agents.values()].slice(-20) : entry.subagents,
-      mode: savedMode,
-      codeMode: active ? agentMode.value : entry.codeMode,
-      messages: savedMessages,
-      chatMessages: savedChatMessages,
-    };
-  });
-  // Empty chats (such as the fresh one opened at launch) are not worth keeping.
-  for (let index = records.length - 1; index >= 0; index--) {
-    if (!records[index].messages.length && !records[index].chatMessages.length) records.splice(index, 1);
-  }
+  const savedMessages = transcript(active ? messages : entry.messages ?? []);
+  const savedChatMessages = transcript(active ? chatMessages : entry.chatMessages ?? []);
+  let savedMode = active ? composer.dataset.mode : entry.mode;
+  if (savedMode === 'code' && !savedMessages.length && savedChatMessages.length) savedMode = 'chat';
+  else if (savedMode === 'chat' && !savedChatMessages.length && savedMessages.length) savedMode = 'code';
+  return {
+    id: entry.id ??= crypto.randomUUID(),
+    browser: entry.browser,
+    assignedModel: entry.assignedModel,
+    edited: entry.edited, changedFiles: entry.changedFiles, changesBase: entry.changesBase,
+    title: entry.title, project: entry.project, updatedAt: entry.updatedAt, boardId: entry.boardId, todos: entry.todos, codeDeclined: entry.codeDeclined,
+    subagents: entry.agents ? [...entry.agents.values()].slice(-20) : entry.subagents,
+    mode: savedMode,
+    codeMode: active ? agentMode.value : entry.codeMode,
+    ...(entry.resultsPanelOpen !== undefined && { resultsPanelOpen: entry.resultsPanelOpen }),
+    ...(entry.contextPanelOpen && { contextPanelOpen: true }),
+    ...(entry.usedTools?.length && { usedTools: entry.usedTools }),
+    messages: savedMessages,
+    chatMessages: savedChatMessages,
+  };
+}
+
+function orderedStorableConversations() {
+  return [currentConversation, ...conversations.filter((entry) => entry !== currentConversation)
+    .toSorted((a, b) => b.updatedAt - a.updatedAt)]
+    .filter((entry) => !entry.incognito)
+    .filter((entry) => {
+      const active = entry === currentConversation;
+      const m = active ? messages : entry.messages ?? [];
+      const c = active ? chatMessages : entry.chatMessages ?? [];
+      return m.length > 0 || c.length > 0;
+    })
+    .slice(0, 300);
+}
+
+function buildConversationRecords() {
+  const sources = new Map();
+  const records = orderedStorableConversations().map((entry) => serializeConversationEntry(entry, entry === currentConversation, sources));
   return { records, sources };
+}
+
+function buildConversationDelta() {
+  const sources = new Map();
+  const list = orderedStorableConversations();
+  const order = [];
+  const upsert = [];
+  for (const entry of list) {
+    const active = entry === currentConversation;
+    const id = entry.id ??= crypto.randomUUID();
+    order.push(id);
+    const meta = convMetaKey(entry, active);
+    if (active || entry.turn || dirtyConversations.has(entry) || savedConvMeta.get(id) !== meta) {
+      upsert.push(serializeConversationEntry(entry, active, sources));
+      savedConvMeta.set(id, meta);
+      dirtyConversations.delete(entry);
+    }
+  }
+  const keep = new Set(order);
+  for (const id of savedConvMeta.keys()) if (!keep.has(id)) savedConvMeta.delete(id);
+  return { upsert, order, sources };
+}
+
+let saveTimer = 0;
+let saveWaiters = [];
+function flushSaveConversations() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  const waiters = saveWaiters;
+  saveWaiters = [];
+  if (!historyEnabled()) {
+    for (const resolve of waiters) resolve();
+    return Promise.resolve();
+  }
+  const pruneImages = historyImagesNeedPrune;
+  historyImagesNeedPrune = false;
+  const delta = buildConversationDelta();
+  const fullRecords = (pruneImages || !window.relayHistory || typeof window.relayHistory.saveDelta !== 'function')
+    ? buildConversationRecords().records : null;
+  const job = persistHistoryDelta({ ...delta, pruneImages, fullRecords });
+  job.finally(() => { for (const resolve of waiters) resolve(); });
+  return job;
 }
 
 function saveConversations() {
   if (!historyEnabled()) return Promise.resolve();
-  const { records, sources } = buildConversationRecords();
-  return persistHistory(records, sources);
+  dirtyConversations.add(currentConversation);
+  return new Promise((resolve) => {
+    saveWaiters.push(resolve);
+    if (!saveTimer) saveTimer = setTimeout(flushSaveConversations, 450);
+  });
 }
 
+let unloadedSaveDone = false;
 function saveConversationsSync() {
-  if (!historyEnabled() || !window.relayHistory?.saveSync) return;
+  if (unloadedSaveDone || !historyEnabled()) return;
+  unloadedSaveDone = true;
+  clearTimeout(saveTimer);
+  saveTimer = 0;
   try {
-    const { records } = buildConversationRecords();
-    if (records.length) window.relayHistory.saveSync(records);
+    if (typeof window.relayHistory?.saveDeltaSync === 'function') {
+      const { upsert, order } = buildConversationDelta();
+      if (order.length) window.relayHistory.saveDeltaSync({ upsert, order });
+    } else if (typeof window.relayHistory?.saveSync === 'function') {
+      const { records } = buildConversationRecords();
+      if (records.length) window.relayHistory.saveSync(records);
+    }
   } catch { /* best-effort synchronous flush on unload */ }
 }
+window.addEventListener('pageshow', () => { unloadedSaveDone = false; });
 window.addEventListener('pagehide', saveConversationsSync);
 window.addEventListener('beforeunload', saveConversationsSync);
 
@@ -615,6 +737,7 @@ function selectConversation(conversation) {
     drafts: { ...drafts }, attachments: [...attachedFiles], codeMode: agentMode.value,
     mode: composer.dataset.mode,
   });
+  dirtyConversations.add(leaving);
   activeTurn = null;
   currentConversation = conversation;
   if ((leaving.incognito || !hasMessages(leaving)) && conversations.includes(leaving)) conversations.splice(conversations.indexOf(leaving), 1);
@@ -730,6 +853,9 @@ function updateComposer() {
   codeModeButton.disabled = generating;
   newChat.disabled = false;
   incognitoToggle.disabled = generating;
+  const toolsBar = document.getElementById('chat-tools-bar');
+  const chatStarted = !chatLog.hidden || chatMessages.length > 0 || generating || Boolean(toolsBar && !toolsBar.hidden);
+  incognitoToggle.hidden = composer.dataset.mode !== 'chat' || chatStarted;
 }
 
 function setWorkspaceMode(mode, animate = true) {
@@ -925,13 +1051,79 @@ function appendCompactDivider(note, scope = composer.dataset.mode) {
   syncChatScrollPosition();
 }
 
+const compactingByConv = new Map(); // conversation -> { token, startedAt }
+let compactBannerToken = 0;
+let compactBannerTimer = null;
+
+function syncCompactingBanner() {
+  const banner = document.getElementById('compact-banner');
+  if (!banner) return;
+  const entry = currentConversation ? compactingByConv.get(currentConversation) : null;
+  if (!entry) {
+    if (compactBannerTimer) { clearInterval(compactBannerTimer); compactBannerTimer = null; }
+    banner.hidden = true;
+    return;
+  }
+  let strong = banner.querySelector('.limit-banner-text strong');
+  if (!strong) {
+    const spinner = document.createElement('span');
+    spinner.className = 'compact-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    const copy = document.createElement('div');
+    copy.className = 'limit-banner-text';
+    strong = document.createElement('strong');
+    copy.append(strong);
+    banner.replaceChildren(spinner, copy);
+  }
+  const update = () => {
+    const active = currentConversation ? compactingByConv.get(currentConversation) : null;
+    if (!active) {
+      if (compactBannerTimer) { clearInterval(compactBannerTimer); compactBannerTimer = null; }
+      banner.hidden = true;
+      return;
+    }
+    strong.textContent = 'Compacting for ' + formatWorkDuration(performance.now() - active.startedAt);
+  };
+  update();
+  banner.hidden = false;
+  if (!compactBannerTimer) compactBannerTimer = setInterval(update, 250);
+}
+
+function showCompactingBanner({ owner = currentConversation } = {}) {
+  if (!owner) return () => {};
+  const token = ++compactBannerToken;
+  compactingByConv.set(owner, { token, startedAt: performance.now() });
+  syncCompactingBanner();
+  let closed = false;
+  return () => {
+    if (closed) return;
+    closed = true;
+    if (compactingByConv.get(owner)?.token === token) compactingByConv.delete(owner);
+    syncCompactingBanner();
+  };
+}
+document.addEventListener('relay:conversation', syncCompactingBanner);
+
+// Local models, when asked for in Settings: once the window is half full, older messages are summarised right after a
+// reply (while it is being read) instead of making a later message wait.
+let betweenCompaction = null;
+function compactBetweenMessages(owner) {
+  if (betweenCompaction || owner !== currentConversation || activeTurn || selectedProvider !== 'local' || !settingsControls['local-compact-live']?.checked) return;
+  const history = composer.dataset.mode === 'chat' ? chatMessages : messages;
+  const usage = history.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens)?.usage;
+  if (!usage?.contextWindow || usage.contextTokens < usage.contextWindow / 2) return;
+  betweenCompaction = compactContext({ auto: true }).finally(() => { betweenCompaction = null; });
+}
+
 async function compactContext({ auto = false, focus = '' } = {}) {
   // Auto-compaction runs inside the turn that is about to be sent, so only a manual one waits for it.
   if ((activeTurn && !auto) || compacting) {
     if (!auto) setChatStatus('Wait for the current reply to finish.');
     return false;
   }
-  const history = composer.dataset.mode === 'chat' ? chatMessages : messages;
+  const owner = currentConversation;
+  const scope = composer.dataset.mode;
+  const history = scope === 'chat' ? chatMessages : messages;
   const live = modelHistory(history);
   if (live.length < 4) {
     if (!auto) setChatStatus('Nothing to compact yet: the conversation is still short.');
@@ -940,9 +1132,10 @@ async function compactContext({ auto = false, focus = '' } = {}) {
   const model = selectedModel;
   const provider = selectedProvider;
   if (!model) return false;
-  const mode = composer.dataset.mode === 'chat' ? 'chat' : agentMode.value;
+  const mode = scope === 'chat' ? 'chat' : agentMode.value;
   compacting = true;
-  setChatStatus(auto ? 'Context is almost full. Compacting before sending…' : 'Compacting context…');
+  setChatStatus('');
+  const hideCompacting = showCompactingBanner({ owner });
   try {
     const summary = await aiService.summarize({
       provider, model, mode, focus,
@@ -950,23 +1143,30 @@ async function compactContext({ auto = false, focus = '' } = {}) {
         ({ role, content: String(promptText || content || ''), label, model: usedModel, provider: usedProvider, usage, webEvidence })),
     });
     if (!summary || summary.length < 40) throw new Error('The model returned no summary.');
-    const last = history.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens);
+    // The user may have opened another chat meanwhile: the summary belongs to the one it was made from.
+    const target = owner === currentConversation ? (scope === 'chat' ? chatMessages : messages) : (owner[scope === 'chat' ? 'chatMessages' : 'messages'] ??= []);
+    const last = target.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens);
     const before = last?.usage.contextTokens ?? live.reduce((sum, message) => sum + estimateTokens(message.content), 0);
     const after = estimateTokens(summary) + 40;
     const note = `~${compact.format(before)} → ~${compact.format(after)} tokens`;
-    history.push({ role: 'assistant', content: summary, compact: true, compactNote: note, label: 'Context summary' });
+    target.push({ role: 'assistant', content: summary, compact: true, compactNote: note, label: 'Context summary' });
     // The ring and counters follow the new, smaller context until the next reply measures it for real.
     if (last) last.usage = { ...last.usage, contextTokens: after };
-    appendCompactDivider(note);
-    currentConversation.updatedAt = Date.now();
+    hideCompacting();
+    if (owner === currentConversation) appendCompactDivider(note, scope);
+    owner.updatedAt = Date.now();
     saveConversations();
-    renderTurnStats();
-    setChatStatus(auto ? '' : `Context compacted: ${note}.`);
+    if (owner === currentConversation) {
+      renderTurnStats();
+      setChatStatus(auto ? '' : `Context compacted: ${note}.`);
+    }
     return true;
   } catch (error) {
-    setChatStatus((auto ? 'Could not compact automatically: ' : 'Could not compact: ') + aiError(error));
+    hideCompacting();
+    if (owner === currentConversation) setChatStatus((auto ? 'Could not compact automatically: ' : 'Could not compact: ') + aiError(error));
     return false;
   } finally {
+    hideCompacting();
     compacting = false;
   }
 }
@@ -1106,7 +1306,7 @@ function updateWorkStatus(turn, finished = false) {
   turn.workStatus.toggleAttribute('data-working', !finished);
   const elapsed = formatWorkDuration(performance.now() - turn.startedAt);
   turn.workDots.hidden = finished;
-  turn.workTime.textContent = (finished ? 'Worked for ' : 'Working for ') + elapsed;
+  turn.workTime.textContent = (finished ? 'Worked for ' : `${turn.workLabel || 'Working'} for `) + elapsed;
 }
 
 function showGeneratedImages(row, images) {
@@ -1244,6 +1444,9 @@ function showChatVideos(row, videos, owner) {
 aiService.onChatProgress((id, delta) => {
   const turn = turns.get(id);
   if (!turn?.response) return;
+  turn.workLabel = null;
+  turn.hideCompactingBanner?.();
+  turn.hideCompactingBanner = null;
   turn.workDots.dataset.phase = 'writing';
   turn.reply += delta;
   if (!turn.stopRequested && turn === activeTurn) setChatStatus('');
@@ -1372,6 +1575,246 @@ aiService.onApproval((turnId, action) => {
   if (turn !== activeTurn && turn.owner) window.showToast(`${turn.owner.title}: waiting for your approval`, { key: 'approval-' + turn.id, kind: 'info', duration: 6000 });
 });
 
+// Interactive clarifying questions asked by the AI above the composer (1-5 questions, 2-4 choices each, skippable).
+const questionDock = document.getElementById('question-dock');
+
+function collectQuestionAnswers(qState) {
+  const answers = {};
+  qState.questions.forEach((q, idx) => {
+    const picked = [...qState.selections[idx]];
+    const other = qState.custom[idx].trim();
+    if (other) picked.push(other);
+    if (picked.length) answers[q.question] = q.multi_select ? picked : picked[0];
+  });
+  return answers;
+}
+
+function resolveQuestion(turn = activeTurn, skipped = false) {
+  const pending = turn?.question;
+  if (!pending) return;
+  turn.question = null;
+  const answers = skipped ? {} : collectQuestionAnswers(pending);
+  const allSkipped = skipped || Object.keys(answers).length === 0;
+  renderQuestionDock();
+  aiService.answerQuestion?.(pending.id, allSkipped ? { skipped: true, answers: {} } : { skipped: false, answers });
+}
+
+function renderQuestionDock() {
+  if (!questionDock) return;
+  const turn = activeTurn;
+  const state = turn?.question;
+  if (!state || !state.questions?.length) {
+    questionDock.hidden = true;
+    questionDock.replaceChildren();
+    return;
+  }
+  const total = state.questions.length;
+  const idx = Math.max(0, Math.min(total - 1, state.index));
+  state.index = idx;
+  const q = state.questions[idx];
+  const sel = state.selections[idx];
+
+  const head = document.createElement('div');
+  head.className = 'question-head';
+  const title = document.createElement('strong');
+  title.className = 'question-title';
+  title.textContent = q.question;
+  head.append(title);
+
+  if (total > 1) {
+    const pager = document.createElement('div');
+    pager.className = 'question-pager';
+    const prev = document.createElement('button');
+    prev.type = 'button';
+    prev.className = 'icon-button';
+    prev.disabled = idx === 0;
+    prev.title = prev.ariaLabel = 'Previous question';
+    prev.innerHTML = '<i class="ph ph-caret-left" aria-hidden="true"></i>';
+    prev.addEventListener('click', () => { state.index = Math.max(0, idx - 1); renderQuestionDock(); });
+    const count = document.createElement('span');
+    count.className = 'question-count';
+    count.textContent = `${idx + 1} / ${total}`;
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'icon-button';
+    next.disabled = idx >= total - 1;
+    next.title = next.ariaLabel = 'Next question';
+    next.innerHTML = '<i class="ph ph-caret-right" aria-hidden="true"></i>';
+    next.addEventListener('click', () => { state.index = Math.min(total - 1, idx + 1); renderQuestionDock(); });
+    pager.append(prev, count, next);
+    head.append(pager);
+  }
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'icon-button question-close';
+  closeBtn.title = closeBtn.ariaLabel = 'Dismiss (Esc)';
+  closeBtn.innerHTML = '<i class="ph ph-x" aria-hidden="true"></i>';
+  closeBtn.addEventListener('click', () => resolveQuestion(turn, true));
+  head.append(closeBtn);
+
+  const list = document.createElement('div');
+  list.className = 'question-options';
+  list.setAttribute('role', q.multi_select ? 'group' : 'radiogroup');
+  q.options.forEach((opt, optIdx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'question-option';
+    const isSelected = sel.has(opt.label);
+    btn.setAttribute('role', q.multi_select ? 'checkbox' : 'radio');
+    btn.setAttribute('aria-checked', String(isSelected));
+    const num = document.createElement('span');
+    num.className = 'question-num';
+    num.textContent = String(optIdx + 1);
+    const body = document.createElement('span');
+    body.className = 'question-opt-text';
+    const lbl = document.createElement('span');
+    lbl.className = 'question-opt-label';
+    lbl.textContent = opt.label;
+    body.append(lbl);
+    if (opt.description) {
+      const desc = document.createElement('small');
+      desc.className = 'question-opt-desc';
+      desc.textContent = opt.description;
+      body.append(desc);
+    }
+    const check = document.createElement('i');
+    check.className = 'ph ph-check question-check';
+    check.setAttribute('aria-hidden', 'true');
+    btn.append(num, body, check);
+    btn.addEventListener('click', () => {
+      if (q.multi_select) {
+        if (sel.has(opt.label)) sel.delete(opt.label); else sel.add(opt.label);
+        renderQuestionDock();
+        return;
+      }
+      sel.clear();
+      sel.add(opt.label);
+      state.custom[idx] = '';
+      if (total === 1) {
+        resolveQuestion(turn, false);
+      } else if (idx < total - 1) {
+        state.index = idx + 1;
+        renderQuestionDock();
+      } else {
+        renderQuestionDock();
+      }
+    });
+    list.append(btn);
+  });
+
+  const otherWrap = document.createElement('div');
+  otherWrap.className = 'question-other';
+  const otherInput = document.createElement('input');
+  otherInput.type = 'text';
+  otherInput.className = 'question-other-input';
+  otherInput.placeholder = 'Or type your own answer…';
+  otherInput.value = state.custom[idx];
+  otherInput.addEventListener('input', () => {
+    state.custom[idx] = otherInput.value;
+    if (!q.multi_select && otherInput.value.trim()) {
+      sel.clear();
+      list.querySelectorAll('.question-option').forEach((el) => el.setAttribute('aria-checked', 'false'));
+    }
+    updateFooterButtons();
+  });
+  otherInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.preventDefault(); resolveQuestion(turn, true); }
+    else if (event.key === 'Enter' && otherInput.value.trim()) {
+      event.preventDefault();
+      if (idx < total - 1) { state.index = idx + 1; renderQuestionDock(); }
+      else resolveQuestion(turn, false);
+    }
+  });
+  otherWrap.append(otherInput);
+
+  const foot = document.createElement('div');
+  foot.className = 'question-foot';
+  const skipBtn = document.createElement('button');
+  skipBtn.type = 'button';
+  skipBtn.className = 'question-skip';
+  skipBtn.textContent = total > 1 ? 'Skip' : 'Skip';
+  skipBtn.addEventListener('click', () => {
+    sel.clear();
+    state.custom[idx] = '';
+    if (total > 1 && idx < total - 1) {
+      state.index = idx + 1;
+      renderQuestionDock();
+    } else if (total > 1 && Object.keys(collectQuestionAnswers(state)).length > 0) {
+      resolveQuestion(turn, false);
+    } else {
+      resolveQuestion(turn, true);
+    }
+  });
+  foot.append(skipBtn);
+
+  if (total > 1) {
+    const skipAllBtn = document.createElement('button');
+    skipAllBtn.type = 'button';
+    skipAllBtn.className = 'question-skip';
+    skipAllBtn.textContent = 'Skip all';
+    skipAllBtn.addEventListener('click', () => resolveQuestion(turn, true));
+    foot.append(skipAllBtn);
+  }
+
+  const submitBtn = document.createElement('button');
+  submitBtn.type = 'button';
+  submitBtn.className = 'action-button primary small question-submit';
+  const updateFooterButtons = () => {
+    const hasAny = Object.keys(collectQuestionAnswers(state)).length > 0;
+    const isLast = idx === total - 1;
+    submitBtn.textContent = !isLast && q.multi_select ? 'Next' : 'Submit';
+    submitBtn.hidden = total === 1 && !q.multi_select && !state.custom[idx].trim();
+    submitBtn.disabled = !hasAny && isLast;
+  };
+  submitBtn.addEventListener('click', () => {
+    if (idx < total - 1 && q.multi_select) { state.index = idx + 1; renderQuestionDock(); }
+    else resolveQuestion(turn, false);
+  });
+  updateFooterButtons();
+  foot.append(submitBtn);
+
+  questionDock.replaceChildren(head, list, otherWrap, foot);
+  questionDock.hidden = false;
+}
+
+document.addEventListener('keydown', (event) => {
+  const state = activeTurn?.question;
+  if (!state || !questionDock || questionDock.hidden) return;
+  const tag = document.activeElement?.tagName;
+  if (event.key === 'Escape' && tag !== 'TEXTAREA') {
+    event.preventDefault();
+    resolveQuestion(activeTurn, true);
+    return;
+  }
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || event.ctrlKey || event.metaKey || event.altKey) return;
+  const num = Number(event.key);
+  if (num >= 1 && num <= 4) {
+    const opts = questionDock.querySelectorAll('.question-option');
+    if (opts[num - 1]) { event.preventDefault(); opts[num - 1].click(); }
+  }
+});
+
+document.addEventListener('relay:conversation', () => renderQuestionDock());
+
+aiService.onQuestion?.((turnId, payload) => {
+  const turn = turns.get(turnId);
+  if (!turn || turn.stopRequested || !Array.isArray(payload?.questions) || !payload.questions.length) {
+    aiService.answerQuestion?.(payload?.id, { skipped: true, answers: {} });
+    return;
+  }
+  if (turn.question) resolveQuestion(turn, true);
+  turn.question = {
+    id: payload.id,
+    questions: payload.questions,
+    index: 0,
+    selections: payload.questions.map(() => new Set()),
+    custom: payload.questions.map(() => ''),
+  };
+  if (turn === activeTurn) renderQuestionDock();
+  else if (turn.owner) window.showToast(`${turn.owner.title}: waiting for your answer`, { key: 'question-' + turn.id, kind: 'info', duration: 6000 });
+});
+
 function beginImageProgress(card, verb = 'Creating image') {
   clearInterval(card.timer);
   delete card.dataset.done;
@@ -1448,6 +1891,37 @@ aiService.onTool((id, action) => {
     window.relayChatChanges.noteFile(turn.owner, action.workspaceEdit.path);
     turn.owner.edited = true;
     turn.wroteFiles = true;
+    window.relayChatTools?.setActive(turn.owner, 'editor', { key: 'editor', kind: 'editor', name: 'Code Editor' });
+  }
+  if (turn.owner && window.relayChatTools) {
+    const lbl = String(action.label ?? '');
+    if (action.officeDoc) {
+      const d = action.officeDoc;
+      const docKind = d.kind || 'doc';
+      const docKey = 'office:' + docKind;
+      window.relayChatTools.setActive(turn.owner, docKey, { key: docKey, kind: 'office', docKind, docId: d.id, path: d.path, name: d.title || d.name || 'Document' });
+    } else if (action.design3d) {
+      const g = action.design3d;
+      window.relayChatTools.setActive(turn.owner, 'design3d', { key: 'design3d', kind: 'design3d', designId: g.id, name: g.title || '3D Design' });
+    } else if (/^Using Browser\b/i.test(lbl)) {
+      window.relayChatTools.setActive(turn.owner, 'browser', { key: 'browser', kind: 'browser', name: 'Browser' });
+    } else if (/^Using Whiteboard\b/i.test(lbl)) {
+      window.relayChatTools.setActive(turn.owner, 'whiteboard', { key: 'whiteboard', kind: 'whiteboard', name: 'Whiteboard' });
+    } else if (/^Using Spreadsheet\b/i.test(lbl)) {
+      window.relayChatTools.setActive(turn.owner, 'office:sheet');
+    } else if (/^Using Document\b/i.test(lbl)) {
+      window.relayChatTools.setActive(turn.owner, 'office:doc');
+    } else if (/^Using Presentation\b/i.test(lbl)) {
+      window.relayChatTools.setActive(turn.owner, 'office:slide');
+    } else if (/^Using 3D Design\b/i.test(lbl)) {
+      window.relayChatTools.setActive(turn.owner, 'design3d');
+    } else if (/^Using Photo\b/i.test(lbl)) {
+      window.relayChatTools.setActive(turn.owner, 'photo');
+    } else if (/^Using VM\b/i.test(lbl)) {
+      window.relayChatTools.setActive(turn.owner, 'vm', { key: 'vm', kind: 'vm', name: 'Virtual Machine' });
+    } else if (/^Using Code Editor\b/i.test(lbl)) {
+      window.relayChatTools.setActive(turn.owner, 'editor', { key: 'editor', kind: 'editor', name: 'Code Editor' });
+    }
   }
   if (action.widget && window.relayWidgets) {
     (turn.widgets ??= []).push(window.relayWidgets.stored(action.widget));
@@ -1502,6 +1976,17 @@ aiService.onTool((id, action) => {
     if (removed) showToast(action.label, { kind: 'info', key: 'memory-saved' });
   }
   const activity = showActivity(turn);
+  if (action.compacting) {
+    turn.workLabel = 'Compacting';
+    turn.workDots.dataset.phase = 'thinking';
+    updateWorkStatus(turn);
+    setActivityLine(turn, 'Compacting…', false);
+    if (!turn.hideCompactingBanner) turn.hideCompactingBanner = showCompactingBanner({ owner: turn.owner });
+    return;
+  }
+  turn.workLabel = null;
+  turn.hideCompactingBanner?.();
+  turn.hideCompactingBanner = null;
   turn.workDots.dataset.phase = action.thinking || action.thinkingText ? 'thinking' : 'tools';
   if (action.thinking || action.thinkingText) {
     let block = activity.querySelector('[data-thinking-step]');
@@ -1521,6 +2006,16 @@ aiService.onTool((id, action) => {
       summary.append(label, caret);
       const text = document.createElement('div');
       text.className = 'thinking-text';
+      text.dataset.follow = '1';
+      text.addEventListener('scroll', () => {
+        text.dataset.follow = (text.scrollHeight - text.scrollTop - text.clientHeight <= 24) ? '1' : '0';
+      }, { passive: true });
+      text.addEventListener('wheel', (event) => {
+        if (event.deltaY < 0) text.dataset.follow = '0';
+      }, { passive: true });
+      block.addEventListener('toggle', () => {
+        if (block.open && text.dataset.follow !== '0') text.scrollTop = text.scrollHeight;
+      });
       block.append(summary, text);
       activity.prepend(block);
       turn.thinkingTitle = 'Thinking';
@@ -1528,11 +2023,21 @@ aiService.onTool((id, action) => {
     }
     if (action.thinkingText) {
       const text = block.querySelector('.thinking-text');
-      const joined = text.textContent + action.thinkingText;
-      // The "[Activity] heading" line some models start with is bookkeeping, not thinking.
-      text.textContent = joined.replace(/^\s*\[Activity\][^\n]*\n?/i, '').slice(-60000);
-      block.dataset.hasText = text.textContent.trim() ? 'true' : 'false';
-      if (visible && block.open) text.scrollTop = text.scrollHeight;
+      const prevTop = text.scrollTop;
+      const shouldFollow = text.dataset.follow !== '0' && (text.scrollHeight - prevTop - text.clientHeight <= 24);
+      const current = text.textContent;
+      const next = (current + action.thinkingText).replace(/^\s*\[Activity\][^\n]*\n?/i, '').slice(-60000);
+      if (next.startsWith(current)) {
+        const delta = next.slice(current.length);
+        if (delta) text.append(document.createTextNode(delta));
+      } else {
+        text.textContent = next;
+      }
+      block.dataset.hasText = next.trim() ? 'true' : 'false';
+      if (visible && block.open) {
+        if (shouldFollow) text.scrollTop = text.scrollHeight;
+        else text.scrollTop = prevTop;
+      }
     }
     return;
   }
@@ -1786,6 +2291,7 @@ async function queueMessage() {
   if (!text) return;
   const item = { token: crypto.randomUUID(), text, typed, files, replyTo: replyTarget, handed: false, delivered: false, row: null, message: null };
   (turn.queue ??= []).push(item);
+  if (turn.owner) { turn.owner.updatedAt = Date.now(); renderConversations(); }
   promptField.value = '';
   setReplyTarget();
   clearAttachments();
@@ -1909,6 +2415,10 @@ async function submitPrompt() {
   if (picture && !picture.improve) { closeComposerTools(); void window.relayImageMode.submit(text); return; }
   const parsed = /^[/$]/.test(text) ? resolveComposerInput(text) : { text };
   if (!parsed || !model) return;
+  if (window.relayCurrentLimitHit?.(provider, model)) {
+    window.relayRevealLimitBanner?.();
+    return;
+  }
   closeComposerTools();
 
   const mode = composer.dataset.mode === 'chat' ? 'chat' : agentMode.value;
@@ -1938,6 +2448,7 @@ async function submitPrompt() {
 
   function restoreDraft(message) {
     turn.releaseTasks?.();
+    if (turn.previousUpdatedAt) owner.updatedAt = turn.previousUpdatedAt;   // nothing was added after all
     turn.user?.row.remove();
     turn.response?.row.remove();
     if (!shown()) {
@@ -1956,6 +2467,8 @@ async function submitPrompt() {
   }
 
   try {
+    // A summary being made between messages is finished first, so this message follows it.
+    if (betweenCompaction) await betweenCompaction;
     if (autoCompactOn() && contextNearlyFull(history)) await compactContext({ auto: true });
     await hydrateImages(history);
     const messageText = parsed.key ? await window.relayAgents.resolve(parsed.key) + '\n\n' + parsed.text : parsed.text;
@@ -1974,6 +2487,9 @@ async function submitPrompt() {
     followChatBottom = true;
     turn.user = appendMessage('user', typedText, files);
     if (silent) turn.user.row.dataset.silent = '';
+    // The lists sort by the last edit: a chat moves to the top when it is written to, not only when the answer ends.
+    turn.previousUpdatedAt = owner.updatedAt;
+    owner.updatedAt = Date.now();
     renderConversations();
     turn.response = appendMessage('assistant', '');
     turn.releaseTasks = window.carryTasks?.(owner, turn.response.row);
@@ -2045,12 +2561,14 @@ async function submitPrompt() {
       cached: result.cachedTokens ?? null, cacheWrite: result.cacheWriteTokens ?? null, at: Date.now(), steps: result.steps ?? 0, generationMs: result.generationMs || performance.now() - turn.startedAt,
       contextTokens: result.contextTokens || (result.inputTokens ?? 0) + (result.outputTokens ?? 0),
       contextWindow: result.contextWindow ?? null, provider, model, whole: true,
+      ...(result.compacted && { compacted: true }),
       ...(result.subagentUsage?.length && { sub: result.subagentUsage.map((entry) => ({ provider: entry.provider, model: entry.model, input: entry.inputTokens ?? 0, output: entry.outputTokens ?? 0, cached: entry.cachedTokens ?? null, cacheWrite: entry.cacheWriteTokens ?? null })) }),
     } : null;
     if (usage) showMessageUsage(turn.response.row, usage);
     if (!turn.effects && (result.error || (result.cancelled && !reply && !turn.sendNext))) {
       if (result.toolLog?.length) owner.pendingToolLog = [...(owner.pendingToolLog ?? []), ...result.toolLog].slice(-60);
       restoreDraft(result.error || '');
+      if (typeof refreshLimitRing === 'function') void refreshLimitRing();
       return;
     }
 
@@ -2086,9 +2604,12 @@ async function submitPrompt() {
     }
     owner.updatedAt = Date.now();
     if (mode !== 'chat' && shown()) owner.project = document.getElementById('workspace-root').dataset.project;
-    if (owner.title === defaultTitle) {
+    // A chat still named after the first words of its first message (a failed or stopped first try) is named now.
+    const opening = target.find((message) => message.role === 'user');
+    const openingText = opening?.promptText || opening?.content || text;
+    if (owner.title === defaultTitle || owner.title === tidyTitle(openingText)) {
       // Provisional title from the first line, then a model-written one (unless the user renames it).
-      const provisional = tidyTitle(text) || defaultTitle;
+      const provisional = tidyTitle(openingText) || defaultTitle;
       owner.title = provisional;
       if (shown()) setChatTitle(provisional);
       const conversation = owner;
@@ -2102,7 +2623,7 @@ async function submitPrompt() {
           saveConversations();
           return true;
         };
-        const attempt = () => aiService.title({ provider, model, mode, prompt: text, think: settings.thinking }).then((title) => (title ? apply(title) : false)).catch(() => false);
+        const attempt = () => aiService.title({ provider, model, mode, prompt: openingText, think: settings.thinking }).then((title) => (title ? apply(title) : false)).catch(() => false);
         void attempt().then((done) => { if (!done) setTimeout(() => { void attempt(); }, 6000); });
       }
     }
@@ -2132,13 +2653,17 @@ async function submitPrompt() {
     clearTimeout(turn.renderTimer);
     for (const card of turn.response?.row.querySelectorAll('.image-progress') || []) clearInterval(card.timer);
     clearInterval(turn.workTimer);
+    turn.hideCompactingBanner?.();
+    turn.hideCompactingBanner = null;
     if (turn.workStatus) updateWorkStatus(turn, true);
     finishActivity(turn);
     foldActivity(turn);
     if (typeof refreshLimitRing === 'function') void refreshLimitRing();
     const refocus = document.activeElement === stopMessage;
     resolveApproval(false, turn);
+    resolveQuestion(turn, true);
     turns.delete(turn.id);
+    if (![...turns.values()].some((other) => other.owner === owner)) window.relayChatTools?.clearActive(owner);
     if (turn.codeRestart) {
       // Layout change and resend happen in one task, so the page moves once instead of jumping several times.
       setTimeout(() => {
@@ -2150,6 +2675,7 @@ async function submitPrompt() {
     } else if (turn.continueInCode && !turn.stopRequested) setTimeout(() => { void window.relayCodeSuggest.proceed(owner); }, 0);
     if (turn.wroteFiles) window.noteChatChanges?.(turn, true);
     if (owner.turn === turn) owner.turn = null;
+    if (!turn.stopRequested && turn.reply) setTimeout(() => compactBetweenMessages(owner), 0);
     if (shown()) {
       activeTurn = null;
       window.settleTasks?.();
@@ -2177,6 +2703,7 @@ function stopActiveTurn() {
   if (!activeTurn || activeTurn.stopRequested) return;
   activeTurn.stopRequested = true;
   resolveApproval(false);
+  resolveQuestion(activeTurn, true);
   stopMessage.disabled = true;
   setChatStatus('');
   if (activeTurn.imageRetry) aiService.cancelImageRetry(activeTurn.id);
@@ -2191,7 +2718,15 @@ promptField.addEventListener('keydown', (event) => {
 modelPicker.addEventListener('change', () => {
   updateComposer();
   if (activeTurn && activeTurn.model !== undefined && (selectedModel !== activeTurn.model || selectedProvider !== activeTurn.provider)) {
-    window.showToast('The new model is used from your next message. The current answer finishes with ' + activeTurn.model + '.', { key: 'model-change', kind: 'info', duration: 5000 });
+    const activeLabel = typeof modelDisplay === 'function' ? modelDisplay(activeTurn.model, activeTurn.provider).label : activeTurn.model;
+    const chip = document.createElement('span');
+    chip.className = 'toast-model-chip';
+    if (typeof modelMark === 'function') chip.append(modelMark(activeTurn.model, activeTurn.provider, 14));
+    chip.append(document.createTextNode(activeLabel));
+    window.showToast('The new model is used from your next message. The current answer finishes with ' + activeLabel + '.', {
+      key: 'model-change', kind: 'info', duration: 5000,
+      parts: ['The new model is used from your next message. The current answer finishes with ', chip, '.'],
+    });
   }
 });
 // The Plan / Ask / Review / Auto selector takes effect immediately when the model works through
@@ -2215,7 +2750,10 @@ function loadStoredConversations() {
   if (!historyEnabled()) return [];
   let stored = [];
   try { stored = window.relayHistory?.load() ?? []; } catch { stored = []; }
-  if (stored.length) return stored;
+  if (stored.length) {
+    for (const entry of stored) if (entry?.id) savedConvMeta.set(entry.id, convMetaKey(entry, false));
+    return stored;
+  }
   const legacy = readLocal(historyKey, []);
   if (legacy.length) for (const entry of legacy) entry.id ??= crypto.randomUUID();
   return legacy;
@@ -2241,8 +2779,11 @@ composer.addEventListener('workspace-mode', () => { if (typeof renderResultsPane
 // title, and (for Claude Code and Codex) leaves no session file. It disappears when you leave it.
 function updateIncognitoUi() {
   const chatMode = composer.dataset.mode === 'chat';
+  const toolsBar = document.getElementById('chat-tools-bar');
+  const hasUsedTools = Boolean(toolsBar && !toolsBar.hidden);
+  const started = !chatLog.hidden || chatMessages.length > 0 || Boolean(activeTurn) || hasUsedTools;
   const on = chatMode && currentConversation.incognito === true;
-  incognitoToggle.hidden = !chatMode;
+  incognitoToggle.hidden = !chatMode || started;
   if (on !== incognitoActive) {
     incognitoActive = on;
     incognitoToggle.classList.remove('pop');
@@ -2288,4 +2829,7 @@ incognitoToggle.addEventListener('click', () => {
   promptField.focus();
 });
 composer.addEventListener('workspace-mode', updateIncognitoUi);
+new MutationObserver(updateIncognitoUi).observe(chatLog, { attributes: true, attributeFilter: ['hidden'] });
+const chatToolsBarEl = document.getElementById('chat-tools-bar');
+if (chatToolsBarEl) new MutationObserver(updateIncognitoUi).observe(chatToolsBarEl, { attributes: true, attributeFilter: ['hidden'] });
 updateIncognitoUi();

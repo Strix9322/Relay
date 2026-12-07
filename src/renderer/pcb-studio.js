@@ -1571,7 +1571,10 @@
   function thinking(turn, text) {
     if (!turn.thinkingBlock) { turn.thinkingBlock = el('details', { class: 'thinking-block', 'data-has-text': 'false', 'data-thinking-step': '' }, el('summary', {}, el('span', {}, 'Thinking'), ph('caret-down')), el('div', { class: 'thinking-text' })); showActivity(turn).prepend(turn.thinkingBlock); }
     const box = turn.thinkingBlock.querySelector('.thinking-text');
-    box.textContent += text; turn.thinkingBlock.dataset.hasText = 'true'; box.scrollTop = box.scrollHeight;
+    const prevTop = box.scrollTop;
+    const follow = box.scrollHeight - prevTop - box.clientHeight <= 24;
+    box.append(document.createTextNode(text)); turn.thinkingBlock.dataset.hasText = 'true';
+    box.scrollTop = follow ? box.scrollHeight : prevTop;
     if (!turn.wrote) setActivityLine(turn, 'Thinking…', false);
   }
   // A step of the running answer: shown now and kept with the reply.

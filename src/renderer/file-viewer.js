@@ -541,6 +541,7 @@
       if (!browserPanel.hidden && typeof window.hideBrowserNow === 'function') { window.hideBrowserNow(); swap = true; }
       if (document.body.dataset.board === 'on' && typeof window.hideBoardNow === 'function') { window.hideBoardNow(); swap = true; }
       if (window.hideVmNow?.()) swap = true;
+      if (window.hideOfficeNow?.()) swap = true;
       closing = false;
       applyWidth();
       document.body.dataset.viewer = 'on';

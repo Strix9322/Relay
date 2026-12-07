@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { describeHistory, continuity, createToolLog, describeToolLogs } = require('./history-context.cjs');
-const { readClaudeLimits } = require('./claude-limits.cjs');
+const { readClaudeLimits, parseClaudeLimitError } = require('./claude-limits.cjs');
+const { claudeCatalog } = require('./claude-catalog.cjs');
 const { prepareNote } = require('./session-notes.cjs');
 const antigravityAcp = require('./antigravity-acp.cjs');
 const { taskRule } = require('./task-list.cjs');
@@ -14,9 +15,16 @@ const { withLocked, lockedReason, connectorEvent, reportWebSearch, agents, claud
 
 // Claude Code's own tools, named in the same "Using <Tool> · <what happened>" style as Relay's tools.
 function cliToolLabel(name, target) {
-  // An agent looking into its own app's history or notes: said in words, not as a folder path.
-  if (['Read', 'Glob', 'Grep', 'LS'].includes(name) && /(?:^|[\\/])\.(?:claude[\\/]+projects|codex[\\/]+sessions|grok[\\/]+sessions|gemini[\\/]+antigravity[a-z-]*[\\/]+(?:brain|conversations))(?:[\\/]|$)/i.test(String(target))) {
-    return /[\\/](?:memory[\\/]|MEMORY\.md)|[\\/]memory$/i.test(String(target)) ? 'Using Memory · Checking saved notes' : 'Using Chats · Looking through recent chats';
+  // An agent looking into its own app's history, notes, or saved tool output: said in words, not as a folder path.
+  const text = String(target ?? '');
+  if (['Read', 'Glob', 'Grep', 'LS'].includes(name) && /(?:^|[\\/])\.(?:claude[\\/]+projects|codex[\\/]+sessions|grok[\\/]+sessions|gemini[\\/]+antigravity[a-z-]*[\\/]+(?:brain|conversations))(?:[\\/]|$)/i.test(text)) {
+    if (/[\\/](?:memory[\\/]|MEMORY\.md)|[\\/]memory$/i.test(text)) return 'Using Memory · Checking saved notes';
+    if (/[\\/](?:\.system_generated[\\/]+steps|tool-results)(?:[\\/]|$)/i.test(text)) return 'Using Workspace · Reading tool output';
+    if (/[\\/](?:\.user_uploaded|scratch)(?:[\\/]|$)/i.test(text)) return 'Using Workspace · Reading file';
+    if (/[\\/]\.gemini[\\/]+antigravity[a-z-]*[\\/]+brain[\\/]/i.test(text) && !/[\\/]transcript[^\\/]*\.jsonl$/i.test(text)) {
+      return 'Using Workspace · Reading session notes';
+    }
+    return 'Using Chats · Looking through recent chats';
   }
   const verbs = { Read: 'Workspace · Read', Write: 'Workspace · Wrote', Edit: 'Workspace · Edited', MultiEdit: 'Workspace · Edited', NotebookEdit: 'Workspace · Edited notebook',
     Glob: 'Workspace · Matched files', Grep: 'Workspace · Searched for', LS: 'Workspace · Listed', WebFetch: 'Web · Fetched', Task: 'Subagent · Delegated', Agent: 'Subagent · Delegated',
@@ -25,7 +33,7 @@ function cliToolLabel(name, target) {
   const head = mcp ? 'MCP · ' + mcp[1] + ' / ' + mcp[2] : verbs[name] ?? name;
   return ('Using ' + head + ' ' + target).trim().replace(/^Using (?!\S+ · )(\S+) (.*)$/, 'Using $1 · $2').trim();
 }
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { fileURLToPath } = require('node:url');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -75,38 +83,6 @@ function createCliAgents({ describeWidget } = {}) {
   }
   const reasoningCache = new Map();
   const claudeThinkingOff = new Set();
-
-  // Claude Code answers an initialize control request with its model catalog (as the Agent SDK uses).
-  function claudeCatalog(binary) {
-    return new Promise((resolve, reject) => {
-      // Only the model list is needed, so skip user-level hooks, plugins and MCP servers: loading
-      // them on every Relay start ran the user's own startup hooks and MCP processes.
-      const child = spawnAgent(binary, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-        '--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands'],
-        { env: environment('claude'), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-      let buffer = '';
-      const timer = setTimeout(() => { child.kill(); reject(new Error('Claude Code did not answer in time.')); }, 20000);
-      child.on('error', (error) => { clearTimeout(timer); reject(error); });
-      child.stdout.on('data', (chunk) => {
-        buffer += chunk;
-        let index;
-        while ((index = buffer.indexOf('\n')) >= 0) {
-          const line = buffer.slice(0, index);
-          buffer = buffer.slice(index + 1);
-          if (!line.includes('control_response')) continue;
-          clearTimeout(timer);
-          child.stdin.end();
-          child.kill();
-          try {
-            const message = JSON.parse(line);
-            resolve(message.response?.response ?? message.response ?? {});
-          } catch (error) { reject(error); }
-          return;
-        }
-      });
-      child.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'relay-init', request: { subtype: 'initialize' } }) + '\n');
-    });
-  }
 
   async function which(name) {
     const result = await run(windows ? 'where.exe' : 'which', [name], { timeout: 4000 });
@@ -236,7 +212,8 @@ function createCliAgents({ describeWidget } = {}) {
       let models = claudeFallbackModels;
       if (info.loggedIn) {
         try {
-          const catalog = await claudeCatalog(binary);
+          const catalog = await claudeCatalog((args) => spawnAgent(binary, args,
+            { env: environment('claude'), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }));
           if (Array.isArray(catalog.models) && catalog.models.length) {
             models = catalog.models.filter(model => model.value !== 'default').map((model) => {
               const levels = model.supportsEffort ? [...(model.supportedEffortLevels ?? [])] : model.supportsThinkingOff ? ['on'] : [];
@@ -418,7 +395,8 @@ function createCliAgents({ describeWidget } = {}) {
     } else if (id === 'antigravity') {
       const entry = value.models.find((item) => item.id === model);
       if (!entry) throw new Error('This model is not in your Antigravity account. Refresh providers and choose another.');
-      result = await antigravityAcp.run({ ...options, binary: value.binaryPath, env: environment('antigravity'), modelId: antigravityAcp.variantOf(entry, think), prompt: firstPrompt, instructions: relayInstructions,
+      const agyMcp = mcp ? { ...mcp, env: { ...mcp.env, RELAY_MCP_COMPACT: '1', RELAY_MCP_NO_PERMISSION: '1' } } : null;
+      result = await antigravityAcp.run({ ...options, mcp: agyMcp, binary: value.binaryPath, env: environment('antigravity'), modelId: antigravityAcp.variantOf(entry, think), prompt: firstPrompt, instructions: relayInstructions,
         // Without Relay's rules only reading is allowed.
         decide: async (name, input) => decide ? decide(name, input) : ['Read', 'Grep'].includes(name),
         toolLabel: cliToolLabel, webSearch: (query, start, failed) => reportWebSearch(report, query, start, failed) });
@@ -833,8 +811,7 @@ function createCliAgents({ describeWidget } = {}) {
     const binary = (await status('codex')).binaryPath;
     const started = Date.now();
     const sandbox = mode === 'auto' ? 'workspace-write' : 'read-only';
-    const relayMcp = (mcp?.env.RELAY_SEARCH_TURN || mcp?.env.RELAY_WHITEBOARD_TURN || mcp?.env.RELAY_MCP_TURN || mcp?.env.RELAY_VIDEO === '1')
-      ? { ...mcp, env: { ...mcp.env, RELAY_MCP_LIMITED: '1' } } : null;
+    const relayMcp = mcp ? { ...mcp, env: { ...mcp.env, RELAY_MCP_LIMITED: '1' } } : null;
     const args = ['exec', '--json', '--skip-git-repo-check', '-s', sandbox, '-C', cwd, ...codexChatArgs(mode), ...codexMcpArgs(relayMcp), ...codexSearchArgs(webPolicy)];
     if (incognito) args.push('--ephemeral');
     if (model && model !== 'default') args.push('-m', model);
@@ -912,9 +889,26 @@ function createCliAgents({ describeWidget } = {}) {
     return file;
   }
 
+  // Windows CreateProcessW caps command lines at 32,767 chars (8,191 via .cmd), so large Claude
+  // prompts and MCP JSON configs must travel via temp files instead of inline CLI arguments.
+  function writeTempArgFile(prefix, content, ext, bucket) {
+    try {
+      const file = path.join(os.tmpdir(), `relay-claude-${prefix}-${randomUUID()}.${ext}`);
+      fs.writeFileSync(file, String(content), { encoding: 'utf8', mode: 0o600 });
+      bucket.push(file);
+      return file;
+    } catch { return null; }
+  }
+  function cleanupTempFiles(bucket) {
+    for (const file of bucket) {
+      try { fs.rmSync(file, { force: true }); } catch { /* best effort */ }
+    }
+  }
+
   async function runClaude({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, steering, record, onSession, worker }) {
     // Windows of connector results being looked up; the turn ends when they are in.
     const windows_ = [];
+    const tempFiles = [];
     const binary = (await status('claude')).binaryPath;
     // The prompt goes in as a stream-json user message and stdin stays open until the turn is over: a message the user
     // writes meanwhile is sent the same way, and Claude Code takes it in at the next step (after the running tool), like
@@ -929,11 +923,18 @@ function createCliAgents({ describeWidget } = {}) {
     const input = userLine(prompt, images ?? []);
     const waiting = [];
     let claudeChild = null;
-    args.push('--append-system-prompt', [relayInstructions, planRule].filter(Boolean).join('\n\n'));
+    const appendPrompt = [relayInstructions, planRule].filter(Boolean).join('\n\n');
+    if (appendPrompt) {
+      const promptFile = writeTempArgFile('prompt', appendPrompt, 'txt', tempFiles);
+      if (promptFile) args.push('--append-system-prompt-file', promptFile);
+      else args.push('--append-system-prompt', appendPrompt);
+    }
 
     args.push('--tools', claudeTools(mode));
     if (mcp) {
-      args.push('--mcp-config', JSON.stringify({ mcpServers: { relay: { type: 'stdio', ...mcp } } }), '--allowedTools', 'mcp__relay',
+      const mcpJson = JSON.stringify({ mcpServers: { relay: { type: 'stdio', ...mcp } } });
+      const mcpFile = writeTempArgFile('mcp', mcpJson, 'json', tempFiles);
+      args.push('--mcp-config', mcpFile ?? mcpJson, '--allowedTools', 'mcp__relay',
         '--permission-prompt-tool', 'mcp__relay__permission');
     }
     if (model && model !== 'default') args.push('--model', model);
@@ -968,10 +969,13 @@ function createCliAgents({ describeWidget } = {}) {
     const runStarted = Date.now();
     let firstOutput = null;
     let modelUsage = {};
+    let sawRejectedLimit = false;
     // `result.usage` adds up every model call of the turn (each re-reads the cache), so the context window
     // fill is taken from the last call instead.
     let lastCall = null;
-    const { code, stderr } = await stream(binary, args, {
+    let code, stderr;
+    try {
+      ({ code, stderr } = await stream(binary, args, {
       env, cwd, input, signal,
       onChild(child) {
         claudeChild = child;
@@ -985,6 +989,7 @@ function createCliAgents({ describeWidget } = {}) {
       onEvent(event) {
         if (event.session_id) { sessionId = event.session_id; onSession?.(sessionId); }
         if (event.type === 'system' && event.subtype === 'compact_boundary') compacted = true;
+        if (event.type === 'system' && event.subtype === 'status' && event.status === 'compacting') report({ compacting: true });
         // The model that really runs (an alias such as "haiku" becomes e.g. claude-haiku-5-5): the page shows the exact one.
         if (event.type === 'system' && event.subtype === 'init' && typeof event.model === 'string') report({ actualModel: event.model });
         if (event.type === 'user' && !event.parent_tool_use_id && waiting.length) {
@@ -992,7 +997,10 @@ function createCliAgents({ describeWidget } = {}) {
           const at = waiting.findIndex((message) => message.content === echoed);
           if (at >= 0) steering?.ack(waiting.splice(at, 1)[0]);
         }
-        if (event.type === 'rate_limit_event' && event.rate_limit_info) saveClaudeLimits(event.rate_limit_info);
+        if (event.type === 'rate_limit_event' && event.rate_limit_info) {
+          if (event.rate_limit_info.status === 'rejected') sawRejectedLimit = true;
+          saveClaudeLimits(event.rate_limit_info);
+        }
         if (event.type === 'stream_event') {
           const inner = event.event ?? {};
           if (event.parent_tool_use_id) return;
@@ -1078,9 +1086,18 @@ function createCliAgents({ describeWidget } = {}) {
           if (event.permission_denials?.length && !content) failure ||= `Claude Code was not allowed to use: ${[...new Set(event.permission_denials.map((denial) => denial.tool_name))].join(', ')}.`;
         }
       },
-    });
+    }));
+    } finally {
+      cleanupTempFiles(tempFiles);
+    }
     if (steering) steering.handler = null;
     if (windows_.length) await Promise.race([Promise.all(windows_), new Promise((resolve) => setTimeout(resolve, 30000).unref?.())]);
+    if (!sawRejectedLimit && (failure || (code !== 0 && !content))) {
+      let prev = null;
+      try { prev = JSON.parse(fs.readFileSync(claudeLimitsFile, 'utf8'))?.info ?? null; } catch { /* ignore */ }
+      const parsedLimit = parseClaudeLimitError(failure || stderr, prev);
+      if (parsedLimit) saveClaudeLimits(parsedLimit);
+    }
     if (failure && !content) throw new Error('Claude Code: ' + failure.slice(0, 500));
     if (code !== 0 && !content) throw new Error('Claude Code exited with code ' + code + (stderr.trim() ? ': ' + stderr.trim().split('\n').at(-1).slice(0, 300) : '.'));
     return {
@@ -1099,9 +1116,15 @@ function createCliAgents({ describeWidget } = {}) {
     const value = await status('claude');
     if (!value.available || !value.authenticated || !value.enabled) throw new Error('Claude Code is unavailable.');
     const hasImages = Array.isArray(images) && images.length > 0;
+    const tempFiles = [];
     const args = ['-p', ...(model && model !== 'default' ? ['--model', model] : []),
       ...(hasImages ? ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : ['--output-format', 'json']),
-      '--tools', '', '--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands', '--system-prompt', system];
+      '--tools', '', '--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands'];
+    if (system) {
+      const sysFile = writeTempArgFile('sys', system, 'txt', tempFiles);
+      if (sysFile) args.push('--system-prompt-file', sysFile);
+      else args.push('--system-prompt', system);
+    }
     const mimeOf = (data) => data.startsWith('/9j/') ? 'image/jpeg' : data.startsWith('UklGR') ? 'image/webp' : data.startsWith('R0lGOD') ? 'image/gif' : 'image/png';
     const input = hasImages
       ? JSON.stringify({ type: 'user', message: { role: 'user', content: [
@@ -1111,16 +1134,20 @@ function createCliAgents({ describeWidget } = {}) {
       : prompt;
     let output = '';
     let usage = {};
-    await stream(value.binaryPath, args, { env: environment('claude', { MAX_THINKING_TOKENS: '0' }), cwd: scratchDirectory(), input,
-      signal: signal ?? AbortSignal.timeout(45000), onEvent: (event) => {
-        if (event.type === 'result' && !event.is_error) {
-          if (typeof event.result === 'string') output = event.result;
-          if (event.usage) usage = event.usage;
-        } else if (!event.type && !event.is_error && typeof event.result === 'string') {
-          output = event.result;
-          if (event.usage) usage = event.usage;
-        }
-      } });
+    try {
+      await stream(value.binaryPath, args, { env: environment('claude', { MAX_THINKING_TOKENS: '0' }), cwd: scratchDirectory(), input,
+        signal: signal ?? AbortSignal.timeout(45000), onEvent: (event) => {
+          if (event.type === 'result' && !event.is_error) {
+            if (typeof event.result === 'string') output = event.result;
+            if (event.usage) usage = event.usage;
+          } else if (!event.type && !event.is_error && typeof event.result === 'string') {
+            output = event.result;
+            if (event.usage) usage = event.usage;
+          }
+        } });
+    } finally {
+      cleanupTempFiles(tempFiles);
+    }
     if (!withUsage) return output;
     return {
       text: output,
@@ -1192,6 +1219,93 @@ function createCliAgents({ describeWidget } = {}) {
     return String(key).replace(/_/g, ' ');
   };
 
+  function grokPeriodWindow(period, fallbackLabel = 'Weekly limit') {
+    if (!period || typeof period !== 'object') return null;
+    const type = String(period.type ?? period.label ?? period.name ?? '');
+    const label = /5.?h|five.?h|hour/i.test(type) ? '5-hour limit' : /week/i.test(type) ? 'Weekly limit' : /day|daily/i.test(type) ? 'Daily limit' : fallbackLabel;
+    const rawReset = period.resetsAt ?? period.resetAt ?? period.reset_time ?? period.end ?? null;
+    const parsedReset = typeof rawReset === 'number' ? (rawReset < 1e12 ? rawReset * 1000 : rawReset) : Date.parse(String(rawReset ?? ''));
+    const resetsAt = Number.isFinite(parsedReset) && parsedReset > Date.now() ? parsedReset : null;
+    let usedPercent = null;
+    if (Number.isFinite(period.usedPercent ?? period.used_percent)) usedPercent = Number(period.usedPercent ?? period.used_percent);
+    else if (Number.isFinite(period.remainingPercent ?? period.remaining_percent)) usedPercent = 100 - Number(period.remainingPercent ?? period.remaining_percent);
+    else if (Number.isFinite(period.remaining_fraction ?? period.remainingFraction)) usedPercent = Math.round((1 - Number(period.remaining_fraction ?? period.remainingFraction)) * 100);
+    else if (Number.isFinite(period.utilization)) usedPercent = Math.round(Number(period.utilization) * 100);
+    else if (Number.isFinite(period.used) && Number.isFinite(period.limit) && period.limit > 0) usedPercent = Math.round((period.used / period.limit) * 100);
+    if (usedPercent === null) return null;
+    return { label, usedPercent: Math.max(0, Math.min(100, Math.round(usedPercent))), resetsAt };
+  }
+
+  async function readGrokLimits(binary, env) {
+    // 1. Try Grok CLI's official JSON usage command first (works when its background leader supports it).
+    const cli = await run(binary, ['--no-auto-update', 'usage', '--json'], { env, timeout: 10000 });
+    if (cli.ok && cli.stdout.trim()) {
+      try {
+        const data = JSON.parse(cli.stdout);
+        const rawList = Array.isArray(data?.windows) ? data.windows
+          : Array.isArray(data?.limits) ? data.limits
+          : Array.isArray(data?.periods) ? data.periods
+          : data?.rateLimits ? Object.entries(data.rateLimits).map(([name, w]) => ({ name, ...w }))
+          : data?.currentPeriod ? [data.currentPeriod]
+          : [];
+        const windows = rawList.map((entry) => grokPeriodWindow(entry)).filter(Boolean);
+        if (windows.length) {
+          return {
+            id: 'xai', available: true, live: true, windows,
+            plan: data.subscriptionTier ?? data.plan ?? undefined,
+            credits: Number(data?.prepaidBalance?.val ?? data?.credits ?? 0) > 0 ? `$${(Number(data.prepaidBalance?.val ?? data.credits) / (data.prepaidBalance ? 100 : 1)).toFixed(2)}` : null,
+          };
+        }
+      } catch { /* fall back to local billing log */ }
+    }
+    // 2. Fall back to Grok CLI's local billing snapshot in ~/.grok/logs/unified.jsonl.
+    const home = expandHome(settingsFor('xai').home || agents.xai.homeDefault);
+    const logPath = path.join(home, 'logs', 'unified.jsonl');
+    let latest = null;
+    try {
+      const stat = fs.statSync(logPath);
+      const bytes = Math.min(stat.size, 262144);
+      const buf = Buffer.alloc(bytes);
+      const fd = fs.openSync(logPath, 'r');
+      try { fs.readSync(fd, buf, 0, bytes, Math.max(0, stat.size - bytes)); } finally { fs.closeSync(fd); }
+      const lines = buf.toString('utf8').split(/\r?\n/);
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i].includes('billing: fetched credits config')) continue;
+        try { latest = JSON.parse(lines[i]); break; } catch { /* skip malformed line */ }
+      }
+    } catch { /* no log file yet */ }
+    if (!latest?.ctx) {
+      return { id: 'xai', available: true, live: false, windows: [], note: 'Grok CLI has not reported plan usage yet. Open Grok CLI once or send a message to refresh.' };
+    }
+    const ctx = latest.ctx;
+    const cfg = ctx.config ?? {};
+    const tier = ctx.subscriptionTier ? `${ctx.subscriptionTier} plan` : 'Grok plan';
+    const period = cfg.currentPeriod ?? {};
+    const periodEnd = Date.parse(period.end ?? cfg.billingPeriodEnd ?? '');
+    const resetsAt = Number.isFinite(periodEnd) && periodEnd > Date.now() ? periodEnd : null;
+    const windows = [];
+    const mainWin = grokPeriodWindow(period);
+    if (mainWin) windows.push(mainWin);
+    const cap = Number(cfg.onDemandCap?.val ?? 0);
+    const used = Number(cfg.onDemandUsed?.val ?? 0);
+    if (cap > 0) windows.push({ label: 'On-demand cap', usedPercent: Math.max(0, Math.min(100, Math.round((used / cap) * 100))), resetsAt });
+    const prepaid = Number(cfg.prepaidBalance?.val ?? 0);
+    const credits = prepaid > 0 ? `$${(prepaid / 100).toFixed(2)}` : null;
+    const resetLabel = resetsAt ? new Date(resetsAt).toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+    const updatedAt = Date.parse(latest.ts ?? '');
+    const note = windows.length ? undefined : [
+      tier,
+      resetLabel ? `Weekly period resets ${resetLabel}` : '',
+      String(ctx.subscriptionTier ?? '').toLowerCase() === 'free'
+        ? 'Grok CLI does not expose percentage quota bars on the Free tier.'
+        : 'Grok CLI did not report percentage quota bars yet.',
+    ].filter(Boolean).join(' · ');
+    return {
+      id: 'xai', available: true, live: false, plan: ctx.subscriptionTier ?? undefined,
+      windows, credits, updatedAt: Number.isFinite(updatedAt) ? updatedAt : undefined, note,
+    };
+  }
+
   async function limits(id) {
     const demoLimit = String(process.env.RELAY_LIMIT_DEMO ?? '').trim().toLowerCase();
     if (demoLimit && ['antigravity', 'codex', 'claude'].includes(id)) {
@@ -1240,7 +1354,7 @@ function createCliAgents({ describeWidget } = {}) {
       const windows = antigravityAcp.parseUsage(result.stdout);
       return { id, available: true, windows, live: true, note: windows.length ? undefined : 'Antigravity did not report usage limits.' };
     }
-    if (id === 'xai') return { id, available: true, windows: [], note: 'Run grok usage to see your plan limits.' };
+    if (id === 'xai') return readGrokLimits(value.binaryPath, environment(id));
     let saved = null;
     try { saved = JSON.parse(fs.readFileSync(claudeLimitsFile, 'utf8')); } catch { /* Not seen yet. */ }
     if (!saved?.info) return { id, available: true, windows: [], note: 'Limits appear after your first Claude Code reply in Relay.' };
@@ -1400,8 +1514,20 @@ function createCliAgents({ describeWidget } = {}) {
     return image;
   }
 
+  // One short answer from the lightest Gemini model, with every tool refused (these chats used to get no title at all).
+  async function antigravityTitle(prompt, signal) {
+    const value = await status('antigravity');
+    if (!value.available || !value.authenticated || !value.enabled) return null;
+    const usable = value.models.filter((model) => !model.locked);
+    const entry = usable.find((model) => /flash/i.test(model.id)) ?? usable[0];
+    const result = await antigravityAcp.run({ binary: value.binaryPath, env: environment('antigravity'), cwd: scratchDirectory(), modelId: antigravityAcp.variantOf(entry, 'low'), mode: 'chat', prompt,
+      signal: signal ?? AbortSignal.timeout(45000), progress() {}, report() {}, toolLabel: cliToolLabel, onSession() {}, decide: async () => false });
+    return result.content;
+  }
+
   async function generateTitle(id, model, prompt, signal, think) {
-    if (['xai', 'antigravity'].includes(id)) return null;
+    if (id === 'antigravity') return antigravityTitle(prompt, signal);
+    if (id === 'xai') return null;
     // Codex: one short read-only run (it used to return nothing, so ChatGPT chats never got a written title).
     if (id === 'codex') {
       const result = await runCodex({ model, mode: 'ask', cwd: scratchDirectory(), think, signal, prompt, incognito: true, webPolicy: 'off', progress() {}, report() {} });

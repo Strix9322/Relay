@@ -42,6 +42,7 @@ const browserTools = [
   tool('browser_find_text', 'Find where text appears on the current page. Scrolls the first match into view and returns centre coordinates you can click, hover or drag.', { text: string }, ['text']),
   tool('browser_inspect', "Read the developer-tools data of the page open in the Relay browser panel (read-only). what: page (properties: URL, title, language, meta tags, headings, forms, scripts, timing, cookie names and flags), element (details of the first match of a CSS selector: attributes, text, position, computed styles; index picks another match), html (the HTML of a selector, default the whole page), console (messages and errors; selector filters by level or text), network (requests with status; selector filters by URL text, type, status or \"failed\"), storage (localStorage and sessionStorage keys and values; credentials and cookie values are never shown). Prefer this to browser_run_script for reading.", { what: { type: 'string', enum: ['page', 'element', 'html', 'console', 'network', 'storage'] }, selector: string, index: integer, limit: integer }, ['what']),
   tool('browser_run_script', 'Run JavaScript in the current page and return its JSON result, for inspecting or changing page state the other tools cannot reach (for example reading a canvas, a table or element positions). The script body may use await and return a value. Never use it to read credentials or private data.', { script: string }, ['script']),
+  tool('browser_extension', 'Manage Relay browser extensions (including built-in dark mode, custom CSS/JS extensions, and unpacked Chrome extension folders). action: list (show installed extensions and dark mode state), create (create and install a new CSS/JS extension with name, description, matches like ["*"] or ["bryk.pl"], css, js), update (edit an extension by id), toggle (enable/disable by id, e.g. id "dark-mode"), remove (delete by id), or load_unpacked (install an unpacked Chrome extension folder containing manifest.json from path). Changes apply live to open pages.', { action: { type: 'string', enum: ['list', 'create', 'update', 'toggle', 'remove', 'load_unpacked'] }, id: string, name: string, description: string, matches: { type: 'array', items: string }, css: string, js: string, enabled: { type: 'boolean' }, path: string }, ['action']),
   tool('browser_type_text', 'Type text with the keyboard into whatever is focused in the browser panel (click a field first with browser_click_at). Never type passwords or private data.', { text: string }, ['text']),
   tool('browser_press_key', 'Press a key in the browser panel: Enter, Tab, Escape, Backspace, Delete, Space, ArrowUp/Down/Left/Right, PageUp, PageDown, Home, End or one letter/digit; optional modifiers like ["control"].', { key: string, modifiers: { type: 'array', items: string } }, ['key']),
   tool('browser_scroll', 'Scroll the page (or the scrollable area under x,y) by amount pixels; negative scrolls up.', { amount: integer, x: integer, y: integer }, ['amount']),
@@ -93,7 +94,7 @@ const { officeToolDefinitions, officeToolNames, readingTools: officeReadingTools
 const officeToolsFor = () => officeToolDefinitions.map(([name, description, properties, required]) => tool(name, description, properties, required));
 const { design3dToolDefinitions, design3dToolNames } = require('./design3d-tools.cjs');
 const design3dToolsFor = () => design3dToolDefinitions.map(([name, description, properties, required]) => tool(name, description, properties, required));
-const { photoToolDefinitions, photoToolNames, photoExportFormat, sniffImage, photoLabel } = require('./photo-tools.cjs');
+const { photoToolDefinitions, photoToolNames, photoExportFormat, sniffImage, photoLabel, photoRefusal } = require('./photo-tools.cjs');
 const photoToolsFor = () => photoToolDefinitions.map(([name, description, properties, required]) => tool(name, description, properties, required));
 const { computerTool } = require('./computer-tools.cjs');
 const computerToolsFor = (mode, computer) => computer && ['chat', 'auto', 'review'].includes(mode) ? [tool(...computerTool)] : [];
@@ -103,27 +104,101 @@ const codeSuggestTool = { name: 'suggest_code_mode', description: 'Ask the user 
   parameters: { type: 'object', properties: { reason: { type: 'string', description: 'A few words in English (shown in the app) on why Code mode fits, such as "Editing a document".' } }, required: ['reason'] } };
 const codeSuggestRule = 'Chat mode is for conversation. When the request is real work (creating or editing documents or files, programming, running things, a longer multi-step job), call suggest_code_mode before doing any of it and do what its result says. Judge by what the user means, not by single words; answer questions and explanations normally.';
 
-function toolsFor(mode, { codeSuggest = false, whiteboardDraw = false, images = false, generators, defaultGenerator, autoMemory = false, commandMode = mode, whiteboard = false, vm = false, ui = false, office = false, design3d = false, computer = false } = {}) {
+const lightToolDescriptions = {
+  list_files: 'List files and folders in a workspace directory.',
+  find_files: 'Find workspace files matching a glob pattern.',
+  search_files: 'Search text or regex across workspace files.',
+  read_file: 'Read lines from a workspace text file.',
+  write_file: 'Create or overwrite a workspace text file.',
+  replace_text: 'Replace an exact text block in a workspace file.',
+  make_directory: 'Create a directory in the workspace.',
+  run_command: 'Run a shell command in the workspace.',
+  search_web: 'Search the public web for links and snippets.',
+  fetch_url: 'Read plain text from a public http(s) URL.',
+};
+const compactLightTool = (spec) => {
+  const short = lightToolDescriptions[spec.function.name];
+  return short ? { ...spec, function: { ...spec.function, description: short } } : spec;
+};
+
+function toolsFor(mode, { light = false, web = true, codeSuggest = false, whiteboardDraw = false, images = false, generators, defaultGenerator, autoMemory = false, commandMode = mode, whiteboard = false, vm = false, ui = false, office = false, design3d = false, photo = false, computer = false } = {}) {
+  if (light) {
+    if (mode === 'chat') {
+      return web ? reads.filter(({ function: { name } }) => name === 'search_web' || name === 'fetch_url').map(compactLightTool) : [];
+    }
+    const coreReads = reads.filter(({ function: { name } }) => ['list_files', 'find_files', 'search_files', 'read_file'].includes(name));
+    const core = ['auto', 'review'].includes(mode)
+      ? [...coreReads, ...writes, ...(!['ask', 'plan'].includes(commandMode) ? [commandTool] : [])]
+      : coreReads;
+    return core.map(compactLightTool);
+  }
   // Chat can search, read pages and drive Relay's browser panel; it has no files, commands or edits.
-  if (mode === 'chat') return [...reads.filter(({ function: { name } }) => name === 'search_web' || name === 'fetch_url' || name === 'show_web_images'), ...browserTools, visualTool,
+  if (mode === 'chat') return [...reads.filter(({ function: { name } }) => name === 'search_web' || name === 'fetch_url' || name === 'show_web_images'), ...browserTools, visualTool, askUserTool(),
     ...(images ? [generators ? imageToolFor(generators, defaultGenerator) : imageTool] : []),
     ...(whiteboard ? [{ type: 'function', function: whiteboardTool }, { type: 'function', function: whiteboardDrawTool }] : whiteboardDraw ? [{ type: 'function', function: whiteboardDrawTool }] : []),
-    ...(office ? officeToolsFor() : []), ...(design3d ? design3dToolsFor() : []), ...(design3d ? photoToolsFor() : []), ...computerToolsFor(mode, computer), tasksTool(), ...(codeSuggest ? [{ type: 'function', function: codeSuggestTool }] : [])];
+    ...(office ? officeToolsFor() : []), ...(design3d ? design3dToolsFor() : []), ...(design3d && photo ? photoToolsFor() : []), ...computerToolsFor(mode, computer), tasksTool(), ...(codeSuggest ? [{ type: 'function', function: codeSuggestTool }] : [])];
   const extra = images && mode !== 'plan' && mode !== 'ask' ? [generators ? imageToolFor(generators, defaultGenerator) : imageTool] : [];
   extra.push(...computerToolsFor(mode, computer));
   if (whiteboard) extra.push({ type: 'function', function: whiteboardTool }, { type: 'function', function: whiteboardDrawTool });
   else if (whiteboardDraw) extra.push({ type: 'function', function: whiteboardDrawTool });
-  extra.push(visualTool);
+  extra.push(visualTool, askUserTool());
   if (vm) extra.push(...vmToolsFor(mode));
   if (ui) extra.push(...uiToolsFor());
   if (office) extra.push(...officeToolsFor());
-  if (design3d) extra.push(...design3dToolsFor(), ...photoToolsFor());
+  if (design3d) extra.push(...design3dToolsFor(), ...(photo ? photoToolsFor() : []));
+  extra.push(tool('view_image', 'Look at a PNG, JPEG or WebP file of the workspace yourself (a render, screenshot, chart or picture you made or were given): the picture comes back to you. Nothing is opened and the user is shown nothing. Always check your own renders this way.', { path: string }, ['path']));
   extra.push(tool('show_image', 'Display an existing PNG, JPEG or WebP image from the selected workspace directly in the reply. Use a relative path.', { path: string }, ['path']));
   extra.push(tool('show_video', 'Attach an existing MP4 (H.264) or WebM video up to 60 MB from the selected workspace so the user can play it in the reply. Use a relative path.', { path: string }, ['path']));
   extra.push(tasksTool());
   if (autoMemory) extra.push(tool('remember_fact', 'Save one short fact to the user\'s long-term memory: when they ask you to remember something, or state a lasting preference or fact about themselves or their project. One self-contained sentence. Never secrets, and nothing temporary.', { text: string }, ['text']),
     tool('forget_fact', 'Remove something from the user\'s long-term memory when they ask you to forget it or say it is no longer true. Pass the topic or the wording of the fact.', { text: string }, ['text']));
   return [...baseToolsFor(mode), ...extra].filter(tool => (tool !== commandTool && !processTools.includes(tool)) || !['ask', 'plan'].includes(commandMode));
+}
+
+function askUserTool() {
+  return tool('ask_user', 'Ask the user 1 to 5 short clarifying questions (2 to 4 concise options each) above the input box when genuinely unsure and a user decision would materially change the result. The user may answer, type a custom reply, or skip all questions (if skipped, proceed with sensible defaults). Do not use for trivial questions.', {
+    questions: {
+      type: 'array',
+      description: '1 to 5 clarifying questions.',
+      items: {
+        type: 'object',
+        properties: {
+          question: { type: 'string', description: 'Short, clear question in the user’s language.' },
+          options: {
+            type: 'array',
+            description: '2 to 4 concise choices.',
+            items: {
+              type: 'object',
+              properties: { label: string, description: string },
+              required: ['label'],
+            },
+          },
+          multi_select: { type: 'boolean', description: 'Allow choosing more than one option.' },
+        },
+        required: ['question', 'options'],
+      },
+    },
+  }, ['questions']);
+}
+
+function normalizeQuestions(args) {
+  const rawList = Array.isArray(args?.questions) ? args.questions : (args?.question && Array.isArray(args?.options) ? [args] : []);
+  const out = [];
+  for (const raw of rawList.slice(0, 5)) {
+    const q = String(raw?.question ?? '').trim().slice(0, 260);
+    const rawOpts = Array.isArray(raw?.options) ? raw.options : [];
+    const options = rawOpts.slice(0, 4).map((opt) => {
+      if (typeof opt === 'string') return { label: opt.trim().slice(0, 100), description: '' };
+      return {
+        label: String(opt?.label ?? opt?.text ?? opt?.value ?? '').trim().slice(0, 100),
+        description: String(opt?.description ?? '').trim().slice(0, 160),
+      };
+    }).filter((opt) => opt.label);
+    if (q && options.length >= 2) {
+      out.push({ question: q, options, multi_select: Boolean(raw?.multi_select ?? raw?.multiSelect) });
+    }
+  }
+  return out;
 }
 
 function tasksTool() {
@@ -150,7 +225,7 @@ async function runTool(call, context) {
   let { mode, workspace, getWorkspace, approve, search, signal, report, webPolicy, browser, userPrompt, generateImage, autoMemory, commandMode = mode, whiteboard, referenceFor, showImage, showVideo, vm, ui, turnId } = context;
   const name = call?.function?.name;
   let args = call?.function?.arguments;
-  if (!toolsFor(mode, { codeSuggest: Boolean(context.codeSuggest) || name === 'suggest_code_mode', images: Boolean(generateImage), autoMemory, commandMode, whiteboard: Boolean(whiteboard) && !context.boardDrawOnly, whiteboardDraw: Boolean(whiteboard), vm: Boolean(vm), ui: Boolean(ui), office: Boolean(context.tabsUi), design3d: Boolean(context.tabsUi), computer: Boolean(context.computer) }).some((candidate) => candidate.function.name === name) || !args || typeof args !== 'object') {
+  if (!toolsFor(mode, { light: Boolean(context.localLight), web: webPolicy !== 'off', codeSuggest: Boolean(context.codeSuggest) || name === 'suggest_code_mode', images: Boolean(generateImage), autoMemory, commandMode, whiteboard: Boolean(whiteboard) && !context.boardDrawOnly, whiteboardDraw: Boolean(whiteboard), vm: Boolean(vm), ui: Boolean(ui), office: Boolean(context.tabsUi), design3d: Boolean(context.tabsUi), photo: true, computer: Boolean(context.computer) }).some((candidate) => candidate.function.name === name) || !args || typeof args !== 'object') {
     return { error: 'This tool is unavailable in the current mode.' };
   }
   // A private browser tab is the user's own: the AI cannot read or drive it (it can still list tabs and switch to another one).
@@ -267,6 +342,7 @@ async function runTool(call, context) {
     }
     if (photoToolNames.includes(name)) {
       if (!context.tabsUi?.photo) return { error: 'The Photo Editor is not available here.' };
+      if (!context.photoAllowed) return { error: photoRefusal };
       // Editing the picture changes only the open document (one undo step per batch), so it works in every mode; writing a
       // file does not.
       if (name === 'photo_export' && ['plan', 'ask'].includes(mode)) return { error: 'Saving the picture as a file needs Chat, Review or Auto mode. Ask the user to switch, or leave the picture in the editor.' };
@@ -329,6 +405,20 @@ async function runTool(call, context) {
       report({ label: 'Using Relay · ' + (opening ? 'Opened ' : 'Closed ') + panelLabel });
       return result;
     }
+    if (name === 'view_image') {
+      ensureWorkspace();
+      const path = require('node:path');
+      const { target, stat } = await workspace.target(String(args.path ?? ''));
+      if (!/\.(?:png|jpe?g|webp)$/i.test(target) || !stat.isFile() || stat.size > 30 * 1024 * 1024) return { error: 'Choose a PNG, JPEG or WebP file up to 30 MB.' };
+      const { nativeImage } = require('electron');
+      let picture = nativeImage.createFromBuffer(await require('node:fs/promises').readFile(target, { signal }));
+      if (picture.isEmpty()) return { error: 'Could not read this image.' };
+      const { width, height } = picture.getSize();
+      const longest = Math.max(width, height);
+      if (longest > 1568) picture = picture.resize({ width: Math.round(width * 1568 / longest), height: Math.round(height * 1568 / longest), quality: 'best' });
+      report({ label: 'Using Viewer · Looked at ' + path.basename(target) });
+      return { width, height, caption: `[Relay] ${path.basename(target)} (${width}×${height} px), for you only.`, image: picture.toJPEG(85).toString('base64'), image_mime: 'image/jpeg' };
+    }
     if (name === 'show_image') {
       ensureWorkspace();
       if (!showImage || typeof args.path !== 'string') return { error: 'Choose a workspace image.' };
@@ -371,6 +461,23 @@ async function runTool(call, context) {
       return accepted
         ? { accepted: true, note: 'The user accepted. End your reply now with at most one short sentence: Relay moves this conversation to Code mode and asks you to carry out the request there.' }
         : { accepted: false, note: 'The user chose to stay in Chat mode. Go on here: answer or help as well as Chat mode allows, and do not ask again.' };
+    }
+    if (name === 'ask_user') {
+      if (typeof context.askUser !== 'function') return { skipped: true, answers: {}, note: 'Interactive questions are unavailable here; proceed with sensible defaults.' };
+      const questions = normalizeQuestions(args);
+      if (!questions.length) return { error: 'Provide 1 to 5 questions, each with 2 to 4 options.' };
+      report({ label: questions.length === 1 ? 'Asking User · ' + questions[0].question.slice(0, 60) : `Asking User · ${questions.length} Questions` });
+      const response = await context.askUser({ questions });
+      if (!response || response.skipped) {
+        return { skipped: true, answers: {}, note: 'The user skipped the questions. Proceed using sensible defaults.' };
+      }
+      const answers = response.answers && typeof response.answers === 'object' ? response.answers : {};
+      const skippedCount = questions.length - Object.keys(answers).length;
+      return {
+        answered: Object.keys(answers).length,
+        ...(skippedCount > 0 && { skipped_count: skippedCount }),
+        answers,
+      };
     }
     if (name === 'update_tasks') {
       const changes = !Array.isArray(args.tasks);
@@ -458,6 +565,26 @@ async function runTool(call, context) {
         note: 'The image is already displayed to the user in Relay. Describe it briefly; do not paste image data or links.' };
     }
     if (name.startsWith('browser_')) {
+      if (name === 'browser_extension') {
+        if (!browser?.extensions) return { error: 'Browser extensions are unavailable.' };
+        const action = String(args.action ?? 'list');
+        const safeReadOrDark = action === 'list' || (action === 'toggle' && args.id === 'dark-mode');
+        const automatic = commandMode === 'auto' || mode === 'auto';
+        if (!safeReadOrDark && !automatic) {
+          const preview = [args.matches ? 'Sites: ' + (Array.isArray(args.matches) ? args.matches.join(', ') : args.matches) : '', args.path ? 'Folder: ' + args.path : '', args.css ? 'CSS:\n' + String(args.css).slice(0, 600) : '', args.js ? 'JS:\n' + String(args.js).slice(0, 600) : ''].filter(Boolean).join('\n\n');
+          if (!approve || !await approve({ title: 'Approve browser extension', subject: String(args.name || args.id || args.path || action), description: `Allow the AI to ${action.replace('_', ' ')} a browser extension?`, ...(preview && { preview }) })) {
+            return { denied: true, error: 'The user declined this browser extension change.' };
+          }
+        }
+        const payload = { ...args };
+        if (action === 'load_unpacked' && typeof payload.path === 'string' && workspace?.root && !require('node:path').isAbsolute(payload.path)) {
+          payload.path = require('node:path').resolve(workspace.root, payload.path);
+        }
+        const result = await browser.extensions(payload);
+        const verb = { list: 'Listed Extensions', create: `Created Extension "${result?.extension?.name || args.name || ''}"`, update: `Updated Extension "${result?.extension?.name || args.id || ''}"`, toggle: `${result?.extension?.enabled ? 'Enabled' : 'Disabled'} "${result?.extension?.name || args.id || ''}"`, remove: `Removed Extension "${args.id || ''}"`, load_unpacked: `Loaded Extension "${result?.extension?.name || args.path || ''}"` }[action] ?? 'Updated Extensions';
+        report({ label: result?.error ? 'Using Browser · Extension Error' : 'Using Browser · ' + verb });
+        return result;
+      }
       if (name !== 'browser_tabs' || (!args.tab && ['new', 'switch', 'close'].includes(args.action))) {
         const prepared = await context.tabsUi?.tabs({ action: 'prepare', kind: 'browser', turnId }, { signal });
         if (prepared?.sessionId) context.browserSessionId = prepared.sessionId;
@@ -790,12 +917,107 @@ async function runTool(call, context) {
       const { images: _ignored, pictures, ...drawArgs } = args;
       let missing = [];
       if (Array.isArray(pictures) && pictures.length) {
-        report({ searching: true, label: 'Using Web \u00b7 Finding Pictures\u2026', searchQuery: pictures.map((item) => item?.url || item?.query).filter(Boolean).join(', ') });
-        const wanted = pictures.slice(0, 8).filter((item) => item && (item.query || item.url)).map((item) => ({ query: typeof item.query === 'string' ? item.query.trim().slice(0, 200) : '', url: typeof item.url === 'string' ? item.url.trim().slice(0, 2000) : '', caption: typeof item.caption === 'string' ? item.caption.trim().slice(0, 80) : '', x: item.x, y: item.y, width: item.width }));
-        const found = await require('./web-images.cjs').loadPictures(wanted, signal);
-        report({ searchFinished: true, label: 'Using Web \u00b7 Found ' + found.filter((item) => item.src).length + ' of ' + found.length + ' Pictures' });
-        drawArgs.images = found.filter((item) => item.src).map(({ src, caption, x, y, width }) => ({ src, caption, x, y, width }));
-        missing = found.filter((item) => !item.src).map((item) => item.caption || item.query);
+        const path = require('node:path');
+        const fsp = require('node:fs/promises');
+        const { fileURLToPath } = require('node:url');
+        const encodeBoardImage = (buf, mime) => {
+          let outBuf = buf;
+          let outMime = mime;
+          try {
+            const { nativeImage } = require('electron');
+            const img = nativeImage.createFromBuffer(buf);
+            if (img.isEmpty()) return null;
+            if (buf.length > 2.2 * 1024 * 1024) {
+              const { width, height } = img.getSize();
+              const scale = Math.min(1, 1600 / Math.max(width, height, 1));
+              const resized = scale < 1 ? img.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' }) : img;
+              const png = resized.toPNG();
+              if (png.length <= 2.4 * 1024 * 1024 && outMime === 'image/png') { outBuf = png; }
+              else { outBuf = resized.toJPEG(90); outMime = 'image/jpeg'; }
+            }
+          } catch { /* outside Electron (unit tests): keep original buffer */ }
+          return `data:${outMime};base64,${outBuf.toString('base64')}`;
+        };
+        const loadLocalPicture = async (rawRef) => {
+          let filePath = String(rawRef ?? '').trim();
+          if (!filePath) return null;
+          if (/^file:\/\//i.test(filePath)) {
+            try { filePath = fileURLToPath(filePath); } catch { return null; }
+          }
+          let target = '';
+          let stat = null;
+          if (workspace) {
+            const rel = path.isAbsolute(filePath) ? path.relative(workspace.root, path.resolve(filePath)) : filePath;
+            if (!rel.startsWith('..') && !path.isAbsolute(rel)) {
+              const found = await workspace.target(rel).catch(() => null);
+              if (found) { target = found.target; stat = found.stat; }
+            }
+          }
+          if (!target && path.isAbsolute(filePath)) {
+            const os = require('node:os');
+            const resolved = path.resolve(filePath);
+            const allowedRoots = [os.tmpdir(), workspace?.root].filter(Boolean).map((r) => path.resolve(r));
+            const insideAllowed = allowedRoots.some((root) => {
+              const rel = path.relative(root, resolved);
+              return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+            });
+            if (insideAllowed) {
+              try {
+                const st = await fsp.stat(resolved);
+                if (st.isFile()) { target = resolved; stat = st; }
+              } catch { /* not found */ }
+            }
+          }
+          if (!target || !stat?.isFile() || stat.size === 0 || stat.size > 15 * 1024 * 1024) return null;
+          const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }[path.extname(target).toLowerCase()];
+          if (!mime) return null;
+          const buf = await fsp.readFile(target, { signal });
+          return encodeBoardImage(buf, mime);
+        };
+
+        const rawItems = pictures.slice(0, 8).filter((item) => item && (item.path || item.source || item.query || item.url));
+        const resolved = new Array(rawItems.length).fill(null);
+        const webQueue = [];
+        for (let i = 0; i < rawItems.length; i++) {
+          const item = rawItems[i];
+          const caption = typeof item.caption === 'string' ? item.caption.trim().slice(0, 80) : '';
+          const meta = { caption, x: item.x, y: item.y, width: item.width };
+          if (item.source === 'last_generated' || item.source === 'attachment') {
+            const ref = await context.referenceFor?.(item.source).catch(() => null);
+            if (ref?.data) {
+              const mime = ref.mime || (ref.data.startsWith('/9j/') ? 'image/jpeg' : ref.data.startsWith('UklGR') ? 'image/webp' : 'image/png');
+              const src = encodeBoardImage(Buffer.from(ref.data, 'base64'), mime);
+              if (src) { resolved[i] = { src, ...meta }; continue; }
+            }
+            missing.push(caption || item.source);
+            continue;
+          }
+          const localCandidate = typeof item.path === 'string' && item.path.trim()
+            ? item.path.trim()
+            : (typeof item.url === 'string' && item.url.trim() && !/^https?:\/\//i.test(item.url.trim()) ? item.url.trim() : '');
+          if (localCandidate) {
+            const src = await loadLocalPicture(localCandidate).catch(() => null);
+            if (src) resolved[i] = { src, ...meta };
+            else missing.push(caption || localCandidate);
+            continue;
+          }
+          webQueue.push({
+            index: i,
+            query: typeof item.query === 'string' ? item.query.trim().slice(0, 200) : '',
+            url: typeof item.url === 'string' ? item.url.trim().slice(0, 2000) : '',
+            ...meta,
+          });
+        }
+        if (webQueue.length) {
+          report({ searching: true, label: 'Using Web \u00b7 Finding Pictures\u2026', searchQuery: webQueue.map((item) => item.url || item.query).filter(Boolean).join(', ') });
+          const found = await require('./web-images.cjs').loadPictures(webQueue, signal);
+          report({ searchFinished: true, label: 'Using Web \u00b7 Found ' + found.filter((item) => item.src).length + ' of ' + found.length + ' Pictures' });
+          found.forEach((entry, idx) => {
+            if (entry.src) resolved[webQueue[idx].index] = { src: entry.src, caption: entry.caption, x: entry.x, y: entry.y, width: entry.width };
+            else missing.push(entry.caption || entry.query || entry.url);
+          });
+        }
+        drawArgs.images = resolved.filter(Boolean);
       }
       const result = await whiteboard(drawArgs, 'draw');
       if (missing.length && !result.error) result.missing_pictures = missing;
@@ -926,12 +1148,16 @@ async function runTool(call, context) {
         base: typeof args.path === 'string' ? args.path : '', ignoreCase: args.case_sensitive !== true,
       });
       report({ label: `Using Workspace · Searched for “${String(args.pattern).slice(0, 60)}” · ${result.matches.length} matches` });
-      return result;
+      return {
+        matches: result.matches.map((m) => `${m.path}:${m.line}: ${m.text}`),
+        ...(result.truncated && { truncated: true }),
+        files_searched: result.files_searched,
+      };
     }
     if (name === 'list_files') {
       const entries = await workspace.list(args.path ?? '');
       report({ label: `Using Workspace · Listed Files in ${args.path || '/'}` });
-      return { entries: entries.slice(0, 80), truncated: entries.length > 80 };
+      return { entries: entries.slice(0, 80).map((e) => (e.directory ? e.path + '/' : e.path)), ...(entries.length > 80 && { truncated: true }) };
     }
     if (name === 'read_file') {
       const file = await workspace.read(args.path);
@@ -940,11 +1166,18 @@ async function runTool(call, context) {
       const limit = Number.isSafeInteger(args.limit) && args.limit > 0 ? Math.min(args.limit, 400) : 250;
       const lines = file.content.split(/\r?\n/);
       const slice = lines.slice(start, start + limit);
-      let text = slice.map((line, index) => `${String(start + index + 1).padStart(5)}\t${line.length > 500 ? line.slice(0, 500) + ' …' : line}`).join('\n');
-      if (text.length > 16000) text = text.slice(0, 16000) + '\n…';
-      const end = start + slice.length;
+      const outLines = [];
+      let chars = 0;
+      for (let index = 0; index < slice.length; index++) {
+        const line = slice[index];
+        const formatted = `${start + index + 1}|${line.length > 400 ? line.slice(0, 400) + ' …' : line}`;
+        if (chars + formatted.length > 12000 && outLines.length) break;
+        outLines.push(formatted);
+        chars += formatted.length + 1;
+      }
+      const end = start + outLines.length;
       return { path: file.path, line_count: lines.length, start_line: start + 1, end_line: end,
-        ...(end < lines.length && { next_start_line: end + 1 }), text };
+        ...(end < lines.length && { next_start_line: end + 1 }), text: outLines.join('\n') };
     }
     if (name === 'make_directory') {
       if (mode === 'review') {

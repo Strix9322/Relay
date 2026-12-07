@@ -10,7 +10,20 @@ const usageLedgerKey = 'relay.usage.v1';
 const usagePriceKey = 'relay.usage-rates.v1';
 const usageDay = 86400000;
 const usageTypeLabels = ['Uncached input', 'Cache read', 'Cache write', 'Output'];
-const usageColors = ['#77a9ff', '#cf9af0', '#6dc7a4', '#f1a273', '#ead27f', '#e3a1bc'];
+const usageTypeColors = ['#3b82f6', '#10b981', '#f59e0b', '#f97316'];
+const usageProviderColors = {
+  claude: '#d97757', anthropic: '#d97757',
+  deepseek: '#4d6bfe',
+  antigravity: '#38bdf8', gemini: '#38bdf8',
+  codex: '#10b981', openai: '#10b981',
+  openrouter: '#a3e635',
+  xai: '#e5e7eb', xai_api: '#e5e7eb',
+  mistral: '#f97316',
+  qwen: '#6366f1',
+  local: '#94a3b8',
+};
+const usageColors = ['#3b82f6', '#10b981', '#f97316', '#eab308', '#06b6d4', '#ec4899'];
+const usageColorForProvider = (id, index) => usageProviderColors[id] ?? usageColors[index % usageColors.length];
 const usageCompact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 const usageCurrency = new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' });
 const usageDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
@@ -156,8 +169,9 @@ function drawUsageChart(canvas, start, end, groups, cost) {
     ctx.textAlign = tick === 0 ? 'left' : tick === 1 ? 'right' : 'center';
     ctx.fillText((slots === 6 ? usageClock : usageDate).format(start + period * tick), left + tick * (right - left), bottom + 8);
   }
+  const keys = [...groups.keys()];
   values.forEach((data, series) => {
-    const color = usageColors[series % usageColors.length];
+    const color = usageColorForProvider(keys[series], series);
     const points = data.map((value, index) => [left + index * (right - left) / (slots - 1), bottom - value * (bottom - top) / peak]);
     ctx.beginPath();
     points.forEach(([x, y], index) => index ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
@@ -165,7 +179,7 @@ function drawUsageChart(canvas, start, end, groups, cost) {
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.lineTo(right, bottom); ctx.lineTo(left, bottom); ctx.closePath();
-    ctx.fillStyle = color + '19';
+    ctx.fillStyle = color + '18';
     ctx.fill();
   });
 }
@@ -212,7 +226,7 @@ function drawUsageDashboard() {
     const item = usageNode('div', 'usage-provider-summary');
     const name = usageNode('span', 'usage-provider-name');
     const swatch = usageNode('i', 'usage-swatch');
-    swatch.style.background = usageColors[index % usageColors.length];
+    swatch.style.background = usageColorForProvider(id, index);
     const group = summarizeUsage(providerRows);
     name.append(swatch, providerMark(id, 16), document.createTextNode(usageProviderName(id)));
     item.append(name, usageNode('strong', '', cost && group.unpriced === group.count ? 'Unpriced' : format(metric(group))));
@@ -231,12 +245,18 @@ function drawUsageDashboard() {
   const stack = usageNode('div', 'usage-type-bar');
   const facts = usageNode('div', 'usage-type-facts');
   (cost ? summary.costs : summary.tokens).forEach((value, index) => {
+    const color = usageTypeColors[index % usageTypeColors.length];
     const segment = usageNode('i', '');
-    segment.style.background = usageColors[index];
+    segment.style.background = color;
     segment.style.width = (total ? value / total * 100 : 0) + '%';
     stack.append(segment);
     const stat = usageNode('div', '');
-    stat.append(usageNode('small', '', usageTypeLabels[index]), usageNode('strong', '', format(value)));
+    const caption = usageNode('small', '');
+    const dot = usageNode('i', 'usage-swatch');
+    dot.style.background = color;
+    dot.style.marginRight = '6px';
+    caption.append(dot, document.createTextNode(usageTypeLabels[index]));
+    stat.append(caption, usageNode('strong', '', format(value)));
     facts.append(stat);
   });
   types.append(stack, facts);
@@ -291,7 +311,7 @@ function drawUsageDashboard() {
     const row = body.insertRow();
     const first = entries[0];
     const label = row.insertCell();
-    if (usageGrouping === 'model') label.append(providerMark(first.provider, 15), document.createTextNode(' ' + usageModelName(first)));
+    if (usageGrouping === 'model') label.append(modelMark(first.model, first.provider, 15, { byManufacturer: true }), document.createTextNode(' ' + usageModelName(first)));
     else label.textContent = usageDate.format(first.at);
     for (const value of [countFormat.format(group.count), usageCompact.format(usageSum(group.tokens)),
       group.unpriced === group.count ? 'Unpriced' : formatUsageCost(usageSum(group.costs)),

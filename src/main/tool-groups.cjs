@@ -5,7 +5,7 @@
 
 const groupInfo = {
   web: 'search the web, read pages, show real pictures from the web',
-  browser: 'drive the browser panel: open sites, click, type, take screenshots',
+  browser: 'drive the browser panel: open sites, click, type, take screenshots, manage extensions and dark mode',
   canvas: 'charts, slide decks, quizzes, diagrams, tables and workspace pictures or videos shown in the reply',
   images: 'generate pictures',
   whiteboard: 'look at and draw on the whiteboard',

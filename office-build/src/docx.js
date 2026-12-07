@@ -548,14 +548,31 @@ export async function fromDocx(buffer) {
   if (defaults.font) meta.font = defaults.font;
   if (defaults.size) meta.fontSize = defaults.size;
   meta.comments = comments;
-  // Header and footer text (the first of each)
+  // Header and footer text (the first of each), ignoring Word field instructions such as PAGE / NUMPAGES.
+  const extractFieldCleanText = (nodes) => {
+    const parts = [];
+    const walk = (list) => {
+      for (const node of list ?? []) {
+        const tag = tagOf(node);
+        if (!tag || tag === 'w:instrText' || tag === 'w:fldSimple') continue;
+        if (tag === 'w:t') {
+          const t = childrenOf(node).map((part) => part['#text'] ?? '').join('');
+          if (t && !/^\s*$/.test(t)) parts.push(t);
+        } else {
+          walk(childrenOf(node));
+        }
+      }
+    };
+    walk(nodes);
+    return parts.join(' ').replace(/\s+/g, ' ').replace(/^\s*(?:PAGE|NUMPAGES)(?:\s+\d+)?\s*$/i, '').trim();
+  };
   for (const [name, key] of [['header', 'header'], ['footer', 'footer']]) {
     const file = Object.keys(zip.files).find((entry) => new RegExp('^word/' + name + '\\d*\\.xml$').test(entry));
     if (!file) continue;
-    const xml = parser.parse(await zip.file(file).async('string'));
-    const text = JSON.stringify(xml);
-    meta[key] = (text.match(/"#text":"([^"]*)"/g) ?? []).map((part) => part.slice(9, -1)).filter((part) => part && !/^\s*$/.test(part)).join(' ').replace(/\\"/g, '"').trim();
-    if (name === 'footer' && /PAGE/.test(text)) meta.pageNumbers = true;
+    const rawXml = await zip.file(file).async('string');
+    const xml = parser.parse(rawXml);
+    meta[key] = extractFieldCleanText(xml);
+    if (name === 'footer' && /<w:instrText[^>]*>\s*PAGE\b|\bPAGE\b/.test(rawXml)) meta.pageNumbers = true;
   }
   const core = await read('docProps/core.xml');
   const title = core && /<dc:title>([^<]*)<\/dc:title>/.exec(core);

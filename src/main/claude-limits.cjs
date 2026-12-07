@@ -16,4 +16,41 @@ function readClaudeLimits({ at, info }, now = Date.now()) {
   return { windows, updatedAt: at, reached: rejected ? label(info.rateLimitType ?? 'five_hour') : null };
 }
 
-module.exports = { readClaudeLimits };
+// Parses Claude Code text rate-limit errors like "You've hit your 5-hour limit · resets 9:40pm (Europe/Warsaw)"
+// when the CLI fails before emitting a structured rate_limit_event.
+function parseClaudeLimitError(text, previousInfo = null, now = Date.now()) {
+  const raw = String(text ?? '');
+  if (!/(?:hit your .*(?:limit)|rate.?limit(?:ed| reached| exceeded)?|usage limit|limit reached)/i.test(raw)) return null;
+  const isWeekly = /\b(?:week(?:ly)?|7.?day|seven.?day)\b/i.test(raw);
+  const rateLimitType = isWeekly ? 'seven_day' : 'five_hour';
+  let resetsAt = null;
+  const timeMatch = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(raw);
+  if (timeMatch) {
+    let hour = Number(timeMatch[1]);
+    const minute = Number(timeMatch[2] ?? 0);
+    const meridiem = (timeMatch[3] ?? '').toLowerCase();
+    if (meridiem === 'pm' && hour < 12) hour += 12;
+    else if (meridiem === 'am' && hour === 12) hour = 0;
+    if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+      const candidate = new Date(now);
+      candidate.setHours(hour, minute, 0, 0);
+      if (candidate.getTime() <= now) candidate.setDate(candidate.getDate() + 1);
+      resetsAt = Math.floor(candidate.getTime() / 1000);
+    }
+  }
+  if (!resetsAt && previousInfo?.resetsAt && previousInfo.resetsAt * 1000 > now) {
+    resetsAt = previousInfo.resetsAt;
+  }
+  const prevUnified = previousInfo?.unifiedWindows && typeof previousInfo.unifiedWindows === 'object' ? { ...previousInfo.unifiedWindows } : {};
+  prevUnified[rateLimitType] = { ...(prevUnified[rateLimitType] ?? {}), utilization: 1, status: 'rejected', ...(resetsAt ? { resetsAt } : {}) };
+  return {
+    ...(previousInfo ?? {}),
+    status: 'rejected',
+    rateLimitType,
+    utilization: 1,
+    ...(resetsAt ? { resetsAt } : {}),
+    unifiedWindows: prevUnified,
+  };
+}
+
+module.exports = { readClaudeLimits, parseClaudeLimitError };

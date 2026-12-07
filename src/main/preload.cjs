@@ -16,7 +16,9 @@ contextBridge.exposeInMainWorld('relayTerminal', {
 contextBridge.exposeInMainWorld('relayHistory', {
   load: () => ipcRenderer.sendSync('history:load'),
   save: (records) => ipcRenderer.invoke('history:save', records),
+  saveDelta: (delta) => ipcRenderer.invoke('history:save-delta', delta),
   saveSync: (records) => ipcRenderer.sendSync('history:save-sync', records),
+  saveDeltaSync: (delta) => ipcRenderer.sendSync('history:save-delta-sync', delta),
   clear: () => ipcRenderer.invoke('history:clear'),
 });
 
@@ -57,6 +59,7 @@ contextBridge.exposeInMainWorld('relayAI', {
   pull: (request) => ipcRenderer.invoke('ai:pull', request),
   cancelPull: (id) => ipcRenderer.send('ai:pull:cancel', id),
   approve: (id, allowed) => ipcRenderer.send('ai:approval', id, allowed),
+  answerQuestion: (id, response) => ipcRenderer.send('ai:question', id, response),
   onChatProgress(callback) {
     ipcRenderer.on('ai:chat:progress', (_event, id, content) => callback(id, content));
   },
@@ -65,6 +68,9 @@ contextBridge.exposeInMainWorld('relayAI', {
   },
   onApproval(callback) {
     ipcRenderer.on('ai:approval', (_event, id, action) => callback(id, action));
+  },
+  onQuestion(callback) {
+    ipcRenderer.on('ai:question', (_event, id, payload) => callback(id, payload));
   },
   onTool(callback) {
     ipcRenderer.on('ai:tool', (_event, id, action) => callback(id, action));
@@ -200,6 +206,8 @@ contextBridge.exposeInMainWorld('relayBrowser', {
   clearCookies: () => ipcRenderer.invoke('browser:clearCookies'),
   downloads: (request) => ipcRenderer.invoke('browser:downloads', request),
   onDownloads: (callback) => ipcRenderer.on('browser:downloads', (_event, value) => callback(value)),
+  extensions: (request) => ipcRenderer.invoke('browser:extensions', request),
+  onExtensions: (callback) => ipcRenderer.on('browser:extensions', (_event, value) => callback(value)),
   zoom: (action) => ipcRenderer.invoke('browser:zoom', action),
   page: (request) => ipcRenderer.invoke('browser:page', request),
   onFound: (callback) => ipcRenderer.on('browser:found', (_event, value) => callback(value)),

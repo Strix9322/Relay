@@ -2,10 +2,37 @@
 // what was read, or what was done, or { error }.
 (() => {
   // What one read returns is kept small: every answer stays in the conversation and is paid for again on each later step.
-  const maxReadRows = 100;
+  const maxReadRows = 80;
   const maxReadColumns = 26;
   const maxReadBlocks = 100;
-  const maxReadChars = 15000;
+  const maxReadChars = 10000;
+  const round2 = (n) => (Number.isFinite(Number(n)) ? Math.round(Number(n) * 100) / 100 : n);
+  const trimRow = (row) => { let end = row.length; while (end > 0 && (row[end - 1] === '' || row[end - 1] === null || row[end - 1] === undefined)) end--; return row.slice(0, end); };
+  const trimGrid = (rows) => { const trimmed = rows.map(trimRow); let end = trimmed.length; while (end > 1 && trimmed[end - 1].length === 0) end--; return trimmed.slice(0, end); };
+  const compactPageMeta = (meta) => {
+    const out = {};
+    if (meta.pageSize && meta.pageSize !== 'A4') out.pageSize = meta.pageSize;
+    if (meta.orientation && meta.orientation !== 'portrait') out.orientation = meta.orientation;
+    if (meta.margins) {
+      const m = meta.margins;
+      if (m.top !== 2.54 || m.bottom !== 2.54 || m.left !== 2.54 || m.right !== 2.54) out.margins = m;
+    }
+    if (meta.header) out.header = meta.header;
+    if (meta.footer) out.footer = meta.footer;
+    if (meta.pageNumbers) out.pageNumbers = true;
+    if (meta.columns > 1) out.columns = meta.columns;
+    if (meta.pageColor) out.pageColor = meta.pageColor;
+    if (meta.pageBorders) out.pageBorders = true;
+    if (meta.lineNumbers) out.lineNumbers = true;
+    if (meta.font && meta.font !== 'Calibri') out.font = meta.font;
+    if (meta.fontSize && meta.fontSize !== 11) out.fontSize = meta.fontSize;
+    return out;
+  };
+  const formatBlockLine = (block) => {
+    const type = block.node.type;
+    const tag = ['paragraph', 'heading', 'bulletList', 'orderedList', 'taskList', 'blockquote', 'codeBlock', 'horizontalRule'].includes(type) ? '' : ` [${type}]`;
+    return `${block.n}${tag}: ${block.markdown}`;
+  };
 
   const columnLetters = (index) => { let name = ''; for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name; return name; };
   const columnIndex = (letters) => [...letters.toUpperCase()].reduce((total, char) => total * 26 + char.charCodeAt(0) - 64, 0) - 1;
@@ -341,11 +368,33 @@
       return { title: doc.title, versions: list.map(({ n, at, by, what }) => ({ version: n, at: new Date(at).toISOString(), by, before: what })) };
     },
 
-    async sheet_read({ doc: reference, sheet: sheetName, range }) {
+    async sheet_read({ doc: reference, sheet: sheetName, range, find }) {
       const { doc } = await documentFor(reference);
       const sheet = sheetFor(doc, sheetName);
       const lastRow = sheet.getLastRow();
       const lastColumn = sheet.getLastColumn();
+      const allSheets = doc.editor.workbook.getSheets().map((entry) => entry.getSheetName());
+      const needle = typeof find === 'string' ? find.trim().toLowerCase() : '';
+      if (needle && lastRow >= 0) {
+        const scanRows = Math.min(lastRow + 1, 2000);
+        const scanCols = Math.max(1, Math.min(lastColumn + 1, maxReadColumns));
+        const grid = rangeOf(sheet, { row: 0, column: 0, rows: scanRows, columns: scanCols }).getDisplayValues();
+        const header = trimRow(grid[0] ?? []);
+        const matches = [];
+        for (let r = 0; r < grid.length && matches.length < 50; r++) {
+          if (grid[r].some((cell) => String(cell ?? '').toLowerCase().includes(needle))) {
+            matches.push({ row: r + 1, values: trimRow(grid[r]) });
+          }
+        }
+        return {
+          sheet: sheet.getSheetName(),
+          ...(allSheets.length > 1 && { sheets: allSheets }),
+          sheet_size: cellName(lastRow, Math.max(lastColumn, 0)),
+          ...(header.length && { header }),
+          matches,
+          ...(!matches.length && { note: `No cells matched "${find.slice(0, 60)}".` }),
+        };
+      }
       let area = range ? parseRange(range, sheet) : null;
       if (range && !area) throw new Error('Use A1 notation for the range, for example A1:D20.');
       if (!area) area = { row: 0, column: 0, rows: Math.max(1, Math.min(lastRow + 1, maxReadRows)), columns: Math.max(1, Math.min(lastColumn + 1, maxReadColumns)) };
@@ -359,26 +408,42 @@
         if (!pending) break;
         await new Promise((resolve) => setTimeout(resolve, 150));
       }
-      const values = target.getDisplayValues();
+      const displayGrid = target.getDisplayValues();
+      const values = range ? displayGrid.map(trimRow) : trimGrid(displayGrid);
       const formulas = target.getFormulas();
       const found = [];
-      formulas.forEach((row, r) => row.forEach((formula, c) => { if (formula) found.push({ cell: cellName(area.row + r, area.column + c), formula }); }));
+      formulas.forEach((row, r) => row.forEach((formula, c) => { if (formula) found.push([cellName(area.row + r, area.column + c), formula]); }));
+      const rawNumbers = {};
+      let rawCount = 0;
+      const rawGrid = target.getRawValues();
+      for (let r = 0; r < rawGrid.length && rawCount < 200; r++) {
+        for (let c = 0; c < rawGrid[r].length && rawCount < 200; c++) {
+          const cell = rawGrid[r][c];
+          if (typeof cell === 'number' && String(cell) !== displayGrid[r][c]) {
+            rawNumbers[cellName(area.row + r, area.column + c)] = cell;
+            rawCount++;
+          }
+        }
+      }
       const objects = doc.editor.listObjects?.(sheet) ?? { charts: [], shapes: shapesOf(sheet), images: [] };
       const freeze = sheet.getFreeze?.();
       const filterRange = sheet.getFilter?.()?.getRange?.()?.getA1Notation?.();
+      const comments = commentsOf(doc, sheet);
       return {
         sheet: sheet.getSheetName(),
-        sheets: doc.editor.workbook.getSheets().map((entry) => entry.getSheetName()),
-        range: cellName(area.row, area.column) + ':' + cellName(area.row + area.rows - 1, area.column + area.columns - 1),
-        sheet_size: lastRow >= 0 ? cellName(lastRow, Math.max(lastColumn, 0)) : 'empty', values, ...(found.length && { formulas: found }),
-        ...((() => { const raw = target.getRawValues(); return raw.some((row, r) => row.some((cell, c) => typeof cell === 'number' && String(cell) !== values[r][c])) ? { raw_values: raw } : {}; })()),
+        ...(allSheets.length > 1 && { sheets: allSheets }),
+        range: cellName(area.row, area.column) + ':' + cellName(area.row + values.length - 1, area.column + Math.max(0, area.columns - 1)),
+        sheet_size: lastRow >= 0 ? cellName(lastRow, Math.max(lastColumn, 0)) : 'empty',
+        values,
+        ...(found.length && { formulas: Object.fromEntries(found) }),
+        ...(rawCount > 0 && { raw_numbers: rawNumbers }),
         ...(freeze && (freeze.ySplit || freeze.xSplit) && { frozen: { rows: freeze.ySplit || 0, columns: freeze.xSplit || 0 } }),
         ...(filterRange && { filter: filterRange }),
-        ...(commentsOf(doc, sheet).length && { comments: commentsOf(doc, sheet) }),
+        ...(comments.length && { comments }),
         ...(objects.charts?.length && { charts: objects.charts }),
         ...(objects.images?.length && { images: objects.images }),
         ...(objects.shapes?.length && { shapes: objects.shapes }),
-        ...(clipped && { note: 'Only the first ' + maxReadRows + ' rows and ' + maxReadColumns + ' columns are shown; ask for a smaller range to see more.' }),
+        ...(clipped && { note: 'Showing first ' + maxReadRows + ' rows x ' + maxReadColumns + ' cols; pass range or find for more.' }),
       };
     },
 
@@ -760,35 +825,96 @@
     },
 
     // ----- documents -----
-    async doc_read({ doc: reference, from = 1, to }) {
+    async doc_read({ doc: reference, from = 1, to, find, outline }) {
       const { doc } = await documentFor(reference, 'doc');
       const blocks = doc.editor.blocks();
+      if (outline) {
+        const headings = blocks.filter((b) => b.node.type === 'heading').map((b) => `${b.n}: ${b.markdown}`);
+        const page = compactPageMeta(doc.editor.meta);
+        return {
+          title: doc.title,
+          total_blocks: blocks.length,
+          headings,
+          ...(Object.keys(page).length && { page }),
+          ...(doc.editor.comments().length && { comments_count: doc.editor.comments().length }),
+          note: 'Pass from/to or find to read specific blocks.',
+        };
+      }
+      const needle = typeof find === 'string' ? find.trim().toLowerCase() : '';
+      if (needle) {
+        const words = needle.split(/\s+/).filter((w) => w.length >= 2);
+        const keep = new Set();
+        let size = 0;
+        for (let i = 0; i < blocks.length; i++) {
+          const hay = blocks[i].markdown.toLowerCase();
+          const hit = hay.includes(needle) || (words.length > 1 && words.every((w) => hay.includes(w)));
+          if (!hit) continue;
+          for (let j = Math.max(0, i - 1); j <= Math.min(blocks.length - 1, i + 1); j++) {
+            if (!keep.has(j)) {
+              const line = formatBlockLine(blocks[j]);
+              if (size + line.length > maxReadChars && keep.size) break;
+              keep.add(j);
+              size += line.length + 1;
+            }
+          }
+          if (size >= maxReadChars) break;
+        }
+        const ordered = [...keep].sort((a, b) => a - b);
+        const lines = [];
+        let prev = -2;
+        for (const idx of ordered) {
+          if (idx !== prev + 1 && lines.length) lines.push('…');
+          lines.push(formatBlockLine(blocks[idx]));
+          prev = idx;
+        }
+        return {
+          title: doc.title,
+          total_blocks: blocks.length,
+          matched_blocks: ordered.length,
+          content: lines.join('\n'),
+          ...(!ordered.length && { note: `No blocks matched "${find.slice(0, 60)}".` }),
+        };
+      }
       const first = Math.max(1, Math.round(Number(from) || 1));
       const last = Math.min(blocks.length, Math.round(Number(to) || first + maxReadBlocks - 1), first + maxReadBlocks - 1);
       let size = 0;
       const shown = [];
-      for (const block of blocks.slice(first - 1, last)) { size += block.markdown.length; if (size > maxReadChars && shown.length) break; shown.push({ block: block.n, type: block.node.type, text: block.markdown }); }
-      const { comments, ...page } = doc.editor.meta;
-      const changes = doc.editor.listChanges();
+      for (const block of blocks.slice(first - 1, last)) {
+        const line = formatBlockLine(block);
+        size += line.length + 1;
+        if (size > maxReadChars && shown.length) break;
+        shown.push(line);
+      }
+      const includeMeta = first === 1;
+      const page = includeMeta ? compactPageMeta(doc.editor.meta) : {};
+      const changes = includeMeta ? doc.editor.listChanges() : [];
+      const comments = includeMeta ? doc.editor.comments() : [];
       const images = [];
       const tables = [];
-      blocks.forEach((b) => {
-        if (b.node.type === 'table') tables.push({ block: b.n, rows: b.node.content?.length ?? 0, cols: b.node.content?.[0]?.content?.length ?? 0 });
-        const scanImages = (node) => {
-          if (node?.type === 'image') images.push({ index: images.length + 1, block: b.n, alt: node.attrs?.alt || '', width_cm: node.attrs?.width ? Math.round((node.attrs.width / 37.7953) * 10) / 10 : undefined, height_cm: node.attrs?.height ? Math.round((node.attrs.height / 37.7953) * 10) / 10 : undefined });
-          for (const child of node?.content ?? []) scanImages(child);
-        };
-        scanImages(b.node);
-      });
-      const bms = (doc.editor.bookmarks?.() ?? []).map((entry) => entry.name);
+      if (includeMeta) {
+        blocks.forEach((b) => {
+          if (b.node.type === 'table') tables.push({ block: b.n, rows: b.node.content?.length ?? 0, cols: b.node.content?.[0]?.content?.length ?? 0 });
+          const scanImages = (node) => {
+            if (node?.type === 'image') images.push({ index: images.length + 1, block: b.n, ...(node.attrs?.alt && { alt: node.attrs.alt }), ...(node.attrs?.width && { width_cm: Math.round((node.attrs.width / 37.7953) * 10) / 10 }), ...(node.attrs?.height && { height_cm: Math.round((node.attrs.height / 37.7953) * 10) / 10 }) });
+            for (const child of node?.content ?? []) scanImages(child);
+          };
+          scanImages(b.node);
+        });
+      }
+      const bms = includeMeta ? (doc.editor.bookmarks?.() ?? []).map((entry) => entry.name) : [];
+      const endBlock = first + shown.length - 1;
       return {
-        title: doc.title, total_blocks: blocks.length, blocks: shown, ...(first === 1 && { page }),
+        title: doc.title,
+        total_blocks: blocks.length,
+        range: `${first}-${endBlock}`,
+        content: shown.join('\n'),
+        ...(Object.keys(page).length && { page }),
         ...(images.length && { images }),
         ...(tables.length && { tables }),
         ...(bms.length && { bookmarks: bms }),
-        ...(doc.editor.comments().length && { comments: doc.editor.comments().map((entry) => ({ id: entry.id, on: entry.on, text: entry.text, by: entry.author, replies: entry.replies?.map((reply) => ({ text: reply.text, by: reply.author })), resolved: Boolean(entry.resolved) })) }),
+        ...(comments.length && { comments: comments.map((entry) => ({ id: entry.id, on: entry.on, text: entry.text, by: entry.author, ...(entry.replies?.length && { replies: entry.replies.map((reply) => ({ text: reply.text, by: reply.author })) }), ...(entry.resolved && { resolved: true }) })) }),
         ...(changes.length && { tracked_changes: changes.slice(0, 60).map((change, idx) => ({ index: idx + 1, type: change.type, text: change.text, by: change.author })) }),
-        ...(first + shown.length - 1 < blocks.length && { note: 'Blocks ' + first + ' to ' + (first + shown.length - 1) + ' of ' + blocks.length + ' are shown; read the rest with from=' + (first + shown.length) + ' only if it is needed.' }),
+        ...(endBlock < blocks.length && { next_from: endBlock + 1, note: `Blocks ${first}-${endBlock} of ${blocks.length}. Pass from=${endBlock + 1} or find to read more.` }),
       };
     },
 
@@ -1072,26 +1198,64 @@
     },
 
     // ----- presentations -----
-    async slide_read({ doc: reference, slide }) {
+    async slide_read({ doc: reference, slide, full }) {
       const { doc } = await documentFor(reference, 'slide');
       const deck = doc.editor.getDeck();
-      const plain = (item, zIdx) => ({
-        id: item.id, z_index: zIdx + 1, type: item.type, ...(item.role && { role: item.role }), x: item.x, y: item.y, w: item.w, h: item.h,
-        ...(item.rotation && { rotation: item.rotation }), ...(item.opacity !== undefined && item.opacity !== 1 && { opacity: item.opacity }),
-        ...(item.locked && { background: true, locked: true }), ...(item.shape && { shape: item.shape }), ...(item.fill && { fill: item.fill }),
-        ...(item.line && { line: item.line }), ...(item.valign && { valign: item.valign }), ...(item.headerFill && { headerFill: item.headerFill }),
-        ...(item.text?.length && {
-          text: item.text.map((p) => (p.level ? '  '.repeat(p.level) : '') + p.runs.map((run) => (run.bold && run.text.trim() ? '**' + run.text + '**' : run.text)).join('')).join('\n'),
-          size: item.text[0].runs[0]?.size,
-          ...(item.text[0].runs[0]?.color && { color: item.text[0].runs[0].color }),
-          ...(item.text[0].runs[0]?.font && { font: item.text[0].runs[0].font }),
-          ...(item.text[0].align && { align: item.text[0].align }),
-        }),
-        ...(item.rows && { rows: item.rows }), ...(item.chart && { chart: item.chart }), ...(item.alt && { alt: item.alt }),
-      });
-      const all = deck.slides.map((entry, index) => ({ slide: index + 1, ...(entry.hidden && { hidden: true }), ...(entry.transition && { transition: entry.transition }), background: entry.background, ...(entry.notes && { notes: entry.notes }), ...(entry.animations?.length && { animations: entry.animations.map((anim, i) => ({ index: i + 1, ...anim })) }), elements: entry.elements.map(plain) }));
+      const textOfItem = (item) => item.text?.map((p) => (p.level ? '  '.repeat(p.level) : '') + p.runs.map((run) => (run.bold && run.text.trim() ? '**' + run.text + '**' : run.text)).join('')).join('\n') || '';
+      const plain = (item) => {
+        const run0 = item.text?.[0]?.runs?.[0];
+        const defaultFont = item.role === 'title' ? deck.theme?.head : deck.theme?.body;
+        return {
+          id: item.id, type: item.type, ...(item.role && { role: item.role }),
+          x: round2(item.x), y: round2(item.y), w: round2(item.w), h: round2(item.h),
+          ...(item.rotation && { rotation: round2(item.rotation) }),
+          ...(item.opacity !== undefined && item.opacity !== 1 && { opacity: round2(item.opacity) }),
+          ...(item.locked && { locked: true }), ...(item.shape && { shape: item.shape }), ...(item.fill && { fill: item.fill }),
+          ...(item.line && { line: item.line }), ...(item.valign && item.valign !== 'top' && { valign: item.valign }), ...(item.headerFill && { headerFill: item.headerFill }),
+          ...(item.text?.length && {
+            text: textOfItem(item),
+            ...(run0?.size && { size: run0.size }),
+            ...(run0?.color && run0.color !== deck.theme?.text && { color: run0.color }),
+            ...(run0?.font && run0.font !== defaultFont && { font: run0.font }),
+            ...(item.text[0].align && item.text[0].align !== 'left' && { align: item.text[0].align }),
+          }),
+          ...(item.rows && { rows: item.rows }), ...(item.chart && { chart: item.chart }), ...(item.alt && { alt: item.alt }),
+        };
+      };
       const wanted = Number(slide);
-      return { title: doc.title, size: deck.size, theme: deck.theme, on_slide: doc.editor.current() + 1, total_slides: all.length, slides: wanted ? all.slice(wanted - 1, wanted) : all.slice(0, 60) };
+      if (!wanted && !full && deck.slides.length > 8) {
+        const summary = deck.slides.slice(0, 60).map((entry, index) => {
+          const titleItem = entry.elements.find((item) => item.role === 'title');
+          const preview = entry.elements.filter((item) => item !== titleItem && item.text?.length).map(textOfItem).join(' | ').slice(0, 220);
+          return {
+            slide: index + 1,
+            ...(entry.hidden && { hidden: true }),
+            ...(titleItem && { title: textOfItem(titleItem).slice(0, 120) }),
+            ...(preview && { text: preview }),
+            elements: entry.elements.length,
+            ...(entry.notes && { has_notes: true }),
+          };
+        });
+        return {
+          title: doc.title, size: deck.size, theme: deck.theme?.name ?? deck.theme, on_slide: doc.editor.current() + 1,
+          total_slides: deck.slides.length, slides: summary,
+          note: 'Summary shown to save tokens. Pass slide=N for full element IDs/coordinates, or full=true for all slides.',
+        };
+      }
+      const indices = wanted ? [wanted - 1].filter((i) => i >= 0 && i < deck.slides.length) : deck.slides.slice(0, 60).map((_, i) => i);
+      const slides = indices.map((index) => {
+        const entry = deck.slides[index];
+        return {
+          slide: index + 1,
+          ...(entry.hidden && { hidden: true }),
+          ...(entry.transition && { transition: entry.transition }),
+          ...(entry.background && entry.background !== deck.theme?.background && { background: entry.background }),
+          ...(entry.notes && { notes: entry.notes }),
+          ...(entry.animations?.length && { animations: entry.animations.map((anim, i) => ({ index: i + 1, ...anim })) }),
+          elements: entry.elements.map(plain),
+        };
+      });
+      return { title: doc.title, size: deck.size, theme: deck.theme?.name ?? deck.theme, on_slide: doc.editor.current() + 1, total_slides: deck.slides.length, slides };
     },
 
     async slide_add({ doc: reference, at, slides }) {

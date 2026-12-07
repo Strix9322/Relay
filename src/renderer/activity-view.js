@@ -128,6 +128,7 @@ function shortenPaths(text) {
 // the logo of the service for a connector, a file or a globe for the rest.
 function activityIconFor(text) {
   const line = String(text ?? '');
+  if (/^Compacting/i.test(line)) return { glyph: 'ph-arrows-in-line-vertical' };
   if (!line || /^Thinking/i.test(line) || line === 'Working…' || line === 'Done') return { glyph: 'ph-brain' };
   const tool = toolLabel.exec(line);
   if (tool) {

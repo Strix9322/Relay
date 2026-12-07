@@ -132,3 +132,104 @@ test('Chat mode offers Code mode only when asked to, and the offer reaches the p
   }
   assert.ok((await runTool(call, { mode: 'chat', report: () => {} })).error);
 });
+
+test('whiteboard_draw places local workspace images (path or local url) and last_generated onto the board', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-wb-img-'));
+  const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const filePath = path.join(dir, 'smiley.png');
+  fs.writeFileSync(filePath, tinyPng);
+  const received = [];
+  const workspace = {
+    root: dir,
+    async target(rel) {
+      const target = path.resolve(dir, rel);
+      return { target, stat: fs.statSync(target) };
+    },
+  };
+  const context = {
+    mode: 'auto',
+    workspace,
+    signal: new AbortController().signal,
+    report: () => {},
+    whiteboard: async (args) => { received.push(args); return { ok: true, added: args.images?.length ?? 0, ids: ['img1'], items: 1 }; },
+    referenceFor: async (kind) => (kind === 'last_generated' ? { data: tinyPng.toString('base64'), mime: 'image/png' } : null),
+  };
+  try {
+    const res1 = await runTool({ function: { name: 'whiteboard_draw', arguments: { mode: 'add', pictures: [{ path: 'smiley.png', x: 10, y: 20, width: 200 }] } } }, context);
+    assert.equal(res1.ok, true);
+    assert.equal(received.at(-1).images.length, 1);
+    assert.match(received.at(-1).images[0].src, /^data:image\/png;base64,/);
+
+    const res2 = await runTool({ function: { name: 'whiteboard_draw', arguments: { mode: 'add', pictures: [{ url: filePath, caption: 'Buźka' }] } } }, context);
+    assert.equal(res2.ok, true);
+    assert.equal(received.at(-1).images.length, 1);
+    assert.equal(received.at(-1).images[0].caption, 'Buźka');
+
+    const res3 = await runTool({ function: { name: 'whiteboard_draw', arguments: { mode: 'add', pictures: [{ source: 'last_generated', width: 300 }] } } }, context);
+    assert.equal(res3.ok, true);
+    assert.equal(received.at(-1).images.length, 1);
+    assert.match(received.at(-1).images[0].src, /^data:image\/png;base64,/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ask_user is available in chat and code modes, normalizes questions, and supports skipping', async () => {
+  for (const mode of ['chat', 'plan', 'ask', 'review', 'auto']) {
+    const names = toolsFor(mode).map((t) => t.function.name);
+    assert.ok(names.includes('ask_user'), `ask_user missing in ${mode}`);
+  }
+  const seen = [];
+  const baseCtx = { mode: 'auto', commandMode: 'auto', signal: new AbortController().signal, report: () => {} };
+
+  // Multiple questions with mixed string/object options
+  const answered = await runTool({
+    function: {
+      name: 'ask_user',
+      arguments: {
+        questions: [
+          { question: 'Framework?', options: ['React', 'Vue', 'Svelte'] },
+          { question: 'Styling?', options: [{ label: 'CSS' }, { label: 'Tailwind', description: 'Utility classes' }] },
+        ],
+      },
+    },
+  }, {
+    ...baseCtx,
+    askUser: async (payload) => {
+      seen.push(payload);
+      return { skipped: false, answers: { 'Framework?': 'React' } };
+    },
+  });
+  assert.equal(seen[0].questions.length, 2);
+  assert.equal(seen[0].questions[0].options[0].label, 'React');
+  assert.equal(answered.answered, 1);
+  assert.equal(answered.skipped_count, 1);
+  assert.equal(answered.answers['Framework?'], 'React');
+
+  // Skipped completely by the user
+  const skipped = await runTool({
+    function: { name: 'ask_user', arguments: { questions: [{ question: 'Format?', options: ['PDF', 'DOCX'] }] } },
+  }, {
+    ...baseCtx,
+    askUser: async () => ({ skipped: true, answers: {} }),
+  });
+  assert.equal(skipped.skipped, true);
+  assert.deepEqual(skipped.answers, {});
+});
+
+test('local light mode exposes only minimal coding tools with compact descriptions', () => {
+  const autoNames = toolsFor('auto', { light: true, office: true, design3d: true, whiteboard: true, images: true, autoMemory: true }).map((t) => t.function.name);
+  assert.deepEqual(autoNames.sort(), ['find_files', 'list_files', 'make_directory', 'read_file', 'replace_text', 'run_command', 'search_files', 'write_file']);
+  const askNames = toolsFor('ask', { light: true, office: true, design3d: true }).map((t) => t.function.name);
+  assert.deepEqual(askNames.sort(), ['find_files', 'list_files', 'read_file', 'search_files']);
+  const chatNoWeb = toolsFor('chat', { light: true, web: false });
+  assert.deepEqual(chatNoWeb, []);
+  const chatWeb = toolsFor('chat', { light: true, web: true }).map((t) => t.function.name);
+  assert.deepEqual(chatWeb.sort(), ['fetch_url', 'search_web']);
+  for (const t of toolsFor('auto', { light: true })) {
+    assert.ok(t.function.description.length <= 90, `light tool description too long: ${t.function.name}`);
+  }
+});

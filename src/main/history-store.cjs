@@ -10,6 +10,7 @@ function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA synchronous = NORMAL');
+  db.exec('PRAGMA busy_timeout = 2000');
   db.exec(`CREATE TABLE IF NOT EXISTS chats (
     id TEXT PRIMARY KEY,
     position INTEGER NOT NULL,
@@ -55,6 +56,31 @@ function openStore(file) {
         for (const id of existing.keys()) if (!keep.has(id)) remove.run(id);
       });
     },
+    // Incremental save: serializes and hashes only changed conversations while syncing order & deletions.
+    saveDelta({ upsert: changed = [], order = [] } = {}) {
+      const ids = (Array.isArray(order) ? order : []).filter((id) => typeof id === 'string' && id).slice(0, maxRecords);
+      const posById = new Map(ids.map((id, position) => [id, position]));
+      const byId = new Map();
+      for (const record of (Array.isArray(changed) ? changed : [])) {
+        if (record && typeof record.id === 'string' && posById.has(record.id)) byId.set(record.id, record);
+      }
+      const existing = new Map(selectAll.all().map((row) => [row.id, row]));
+      transaction(() => {
+        for (const [id, position] of posById) {
+          const row = existing.get(id);
+          const record = byId.get(id);
+          if (record) {
+            const data = JSON.stringify(record);
+            const hash = createHash('sha1').update(data).digest('hex');
+            if (!row || row.hash !== hash) upsert.run(id, position, Number(record.updatedAt) || 0, hash, data);
+            else if (row.position !== position) move.run(position, id);
+          } else if (row && row.position !== position) {
+            move.run(position, id);
+          }
+        }
+        for (const id of existing.keys()) if (!posById.has(id)) remove.run(id);
+      });
+    },
     clear() { transaction(() => db.exec('DELETE FROM chats')); },
     close() { db.close(); },
   };
@@ -77,9 +103,18 @@ function attachHistory(contents, pagePath, { app }) {
     open().save(records);
     return true;
   });
+  contents.ipc.handle('history:save-delta', (event, delta) => {
+    if (!trusted(event)) throw new Error('Invalid history request.');
+    open().saveDelta(delta);
+    return true;
+  });
   contents.ipc.on('history:save-sync', (event, records) => {
     if (!trusted(event)) { event.returnValue = false; return; }
     try { open().save(records); event.returnValue = true; } catch { event.returnValue = false; }
+  });
+  contents.ipc.on('history:save-delta-sync', (event, delta) => {
+    if (!trusted(event)) { event.returnValue = false; return; }
+    try { open().saveDelta(delta); event.returnValue = true; } catch { event.returnValue = false; }
   });
   contents.ipc.handle('history:clear', (event) => {
     if (!trusted(event)) throw new Error('Invalid history request.');

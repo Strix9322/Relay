@@ -63,8 +63,9 @@
   const panelElement = (kind) => $(kind === 'editor' ? 'files-dialog' : kind + '-panel');
   const paneElement = (tab) => model.isMain(tab) ? conversationPane : panelElement(tab.kind);
   const shownMembers = (members = model.layout().members) => members.filter(tab => tab.id !== collapsedPane || members.length === 1);
+  // Several chats are laid out by chat-grid.js, without the two-pane divider and toggle.
   function positionSplit(members = model.layout().members) {
-    const right = members[1];
+    const right = members.filter(model.isMain).length > 1 ? null : members[1];
     splitToggle.hidden = !right;
     if (!right) return;
     const collapsed = collapsedPane === right.id;
@@ -114,8 +115,10 @@
   }
 
   // Browsers and whiteboards can be opened several times: the second and later ones are numbered.
+  // Panels docked to a conversation keep their clean base label (e.g. "Browser") instead of incrementing on every reopen.
   const made = {};
   function addTab(kind, props = {}) {
+    if (props.ownerConvId) return model.add(kind, { n: 1, ...props });
     made[kind] = (made[kind] ?? 0) + 1;
     return model.add(kind, { n: made[kind], ...props });
   }
@@ -126,6 +129,7 @@
       const label = docLabels[tab.docKind] ?? 'Document';
       return model.tabs.filter((entry) => entry.kind === 'office' && entry.docKind === tab.docKind).length > 1 ? label + ' ' + (tab.n ?? 1) : label;
     }
+    if (tab.ownerConvId) return meta[tab.kind].label;
     const several = model.tabs.filter((entry) => entry.kind === tab.kind).length > 1 || (tab.n ?? 1) > 1;
     return several ? meta[tab.kind].label + ' ' + (tab.n ?? 1) : meta[tab.kind].label;
   }
@@ -170,11 +174,16 @@
     try {
       const { members } = model.layout();
       const visible = shownMembers(members);
-      const main = visible.find(model.isMain);
+      const focused = model.layout().main;
+      const main = visible.includes(focused) ? focused : visible.find(model.isMain);
+      window.relayChatGrid?.leaving(main);
       if (main && !showConversation(main)) return false;
       const panels = visible.filter((tab) => !model.isMain(tab));
+      const chats = visible.filter(model.isMain);
+      for (const kind of Object.keys(panelOpen)) delete panelElement(kind).dataset.float;
+      if (chats.length > 1) for (const panel of panels) panelElement(panel.kind).dataset.float = '';
       const wanted = new Set(panels.map((tab) => tab.kind));
-      const resizablePair = visible.length === 2 && (!main || ['editor', 'pcb', 'photo'].includes(panels[0]?.kind));
+      const resizablePair = visible.length === 2 && chats.length < 2 && (!main || ['editor', 'pcb', 'photo'].includes(panels[0]?.kind));
       if (resizablePair && main) window.hideViewerNow?.();
       workspace.toggleAttribute('data-panel-pair', resizablePair);
       splitDivider.hidden = !resizablePair;
@@ -189,6 +198,19 @@
       for (const kind of wanted) if (!panelOpen[kind]()) click(meta[kind].handle);
       for (const kind of Object.keys(panelOpen)) if (!wanted.has(kind) && panelOpen[kind]()) click(meta[kind].handle);
       positionSplit(members);
+      if (chats.length > 1) {
+        window.relayChatGrid?.show(chats, main, {
+          select: showConversation,
+          focus: (tab, view) => {
+            if (!model.get(tab.id)) return;
+            model.setActive(tab.id);
+            apply();
+            render();
+            window.setChatTab?.(view);
+            if (view === 'chat') $('prompt')?.focus();
+          },
+        });
+      } else window.relayChatGrid?.hide();
       if (!main && $('toggle-terminal').getAttribute('aria-expanded') === 'true') click('toggle-terminal');
       return true;
     } finally { window.relayKeepPanels = false; applying--; }
@@ -275,11 +297,14 @@
       tab.name = name;
     }
     if (inBackground) {
-      if (ownerTab && !model.membersOf(ownerTab).includes(tab)) {
-        const existingPanel = model.membersOf(ownerTab).find((entry) => !model.isMain(entry));
-        if (existingPanel) model.ungroup(ownerTab.id);
-        model.detach(tab);
-        model.merge(tab.id, ownerTab.id);
+      if (ownerTab) {
+        recordChatTool(ownerTab.conv, toolEntryFromTab(tab));
+        if (!model.membersOf(ownerTab).includes(tab)) {
+          const existingPanel = model.membersOf(ownerTab).find((entry) => !model.isMain(entry));
+          if (existingPanel) parkChatPanel(ownerTab, existingPanel);
+          model.detach(tab);
+          model.merge(tab.id, ownerTab.id);
+        }
       }
       render();
       return tab;
@@ -288,9 +313,10 @@
       let targetMain = ownerTab ?? model.layout().main;
       if (!targetMain) targetMain = model.add('code', { conv: freshConversation('code') });
       if (targetMain.conv?.id && !tab.ownerConvId) tab.ownerConvId = targetMain.conv.id;
+      recordChatTool(targetMain.conv, toolEntryFromTab(tab));
       if (!model.membersOf(targetMain).includes(tab)) {
         const existingPanel = model.membersOf(targetMain).find((entry) => !model.isMain(entry));
-        if (existingPanel) model.ungroup(targetMain.id);
+        if (existingPanel) parkChatPanel(targetMain, existingPanel);
         model.detach(tab);
         if (model.merge(tab.id, targetMain.id).ok) {
           if (collapsedPane === tab.id) collapsedPane = null;
@@ -326,7 +352,7 @@
     const ownerTab = turnId ? ownerTabForTurn(turnId) : model.layout().main;
     if (ownerTab && !model.membersOf(ownerTab).includes(tab)) {
       const existingPanel = model.membersOf(ownerTab).find((entry) => !model.isMain(entry));
-      if (existingPanel) model.ungroup(ownerTab.id);
+      if (existingPanel) parkChatPanel(ownerTab, existingPanel);
       model.detach(tab);
       model.merge(tab.id, ownerTab.id);
     }
@@ -340,24 +366,29 @@
 
   // ----- Opening and closing tabs -----
   // A spreadsheet (later also documents and presentations) as a tab of its own. A file opens as it is; a new one starts empty.
+  const normOfficePath = (file) => String(file ?? '').replaceAll('/', '\\').toLowerCase();
   function openOffice(docKind, props = {}) {
     const { besideChat, turnId, ...rest } = props;
     const ownerTab = turnId ? ownerTabForTurn(turnId) : null;
     const inBackground = Boolean(turnId && !isTurnOnScreen(turnId));
     if (!inBackground) setHome(false);
-    made['o-' + docKind] = (made['o-' + docKind] ?? 0) + 1;
-    const tab = addTab('office', { docKind, docId: crypto.randomUUID(), n: made['o-' + docKind], ...rest });
-    // A chat has one side panel. A document that appears while another is attached stays a tab of its own:
-    // the attached one is not pushed out.
-    const holder = ownerTab ?? model.layout().main;
-    if ((inBackground || besideChat) && holder && model.membersOf(holder).some((entry) => !model.isMain(entry))) {
-      render();
-      return tab;
+    const holder = ownerTab ?? (besideChat ? model.layout().main : null);
+    const wantedPath = rest.path ? normOfficePath(rest.path) : '';
+    let tab = (rest.docId ? model.tabs.find((entry) => entry.kind === 'office' && entry.docId === rest.docId) : null)
+      ?? (wantedPath ? model.tabs.find((entry) => entry.kind === 'office' && entry.path && normOfficePath(entry.path) === wantedPath) : null);
+    if (tab) {
+      if (rest.name && !tab.name) tab.name = rest.name;
+      if (rest.path && !tab.path) tab.path = rest.path;
+      if (holder?.conv?.id && !tab.ownerConvId) tab.ownerConvId = holder.conv.id;
+    } else {
+      made['o-' + docKind] = (made['o-' + docKind] ?? 0) + 1;
+      tab = addTab('office', { docKind, docId: crypto.randomUUID(), n: made['o-' + docKind], ...(holder?.conv?.id ? { ownerConvId: holder.conv.id } : {}), ...rest });
     }
+    if (holder?.conv) recordChatTool(holder.conv, toolEntryFromTab(tab));
     if (inBackground) {
       if (ownerTab) {
         const existingPanel = model.membersOf(ownerTab).find((entry) => !model.isMain(entry));
-        if (existingPanel) model.ungroup(ownerTab.id);
+        if (existingPanel) parkChatPanel(ownerTab, existingPanel);
         model.detach(tab);
         model.merge(tab.id, ownerTab.id);
       }
@@ -368,7 +399,7 @@
       const targetMain = ownerTab ?? model.layout().main;
       const panel = targetMain ? model.membersOf(targetMain).find((entry) => !model.isMain(entry)) : null;
       if (targetMain && panel !== tab) {
-        if (panel) model.ungroup(targetMain.id);
+        if (panel) parkChatPanel(targetMain, panel);
         model.detach(tab);
         if (model.merge(tab.id, targetMain.id).ok && apply()) { render(); return tab; }
       }
@@ -499,17 +530,230 @@
     writeChatBrowsers(map);
     return saved;
   }
+
+  // ----- Per-chat tool bar (opposite Chat | Trajectory): 1 slot per tool type, replacing in place instead of duplicating -----
+  const activeAiTools = new Map(); // convId -> Set<toolSlotKey>
+  const toolSlotKey = (entry) => {
+    if (!entry) return '';
+    if (entry.kind === 'office') return 'office:' + (entry.docKind || 'doc');
+    return entry.kind || entry.key || '';
+  };
+  const toolIconName = (entry) => {
+    if (entry.kind === 'office') return docIcons[entry.docKind] ?? 'file-text';
+    return meta[entry.kind]?.icon ?? 'wrench';
+  };
+  function toolEntryFromTab(tab) {
+    if (!tab || model.isMain(tab)) return null;
+    if (tab.kind === 'office') {
+      const docKind = tab.docKind || 'doc';
+      return { key: 'office:' + docKind, kind: 'office', docKind, docId: tab.docId, path: tab.path, name: tab.name || labelOf(tab) };
+    }
+    if (['design3d', 'photo', 'pcb'].includes(tab.kind)) {
+      return { key: tab.kind, kind: tab.kind, designId: tab.designId, name: tab.name || labelOf(tab) };
+    }
+    return { key: tab.kind, kind: tab.kind, name: meta[tab.kind]?.label ?? tab.kind };
+  }
+  function recordChatTool(conv, entry) {
+    if (!conv || !entry) return;
+    const slot = toolSlotKey(entry);
+    if (!slot) return;
+    conv.id ??= crypto.randomUUID();
+    const list = conv.usedTools ??= [];
+    let changed = false;
+    // Collapse any legacy duplicates that map to the same tool slot.
+    let existing = null;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (toolSlotKey(list[i]) === slot) {
+        if (!existing) existing = list[i];
+        else { list.splice(i, 1); changed = true; }
+      }
+    }
+    if (existing) {
+      if (existing.key !== slot) { existing.key = slot; changed = true; }
+      for (const field of ['docKind', 'docId', 'designId', 'path', 'name']) {
+        if (entry[field] && existing[field] !== entry[field]) { existing[field] = entry[field]; changed = true; }
+      }
+    } else {
+      list.push({
+        key: slot, kind: entry.kind,
+        ...(entry.docKind ? { docKind: entry.docKind } : {}),
+        ...(entry.docId ? { docId: entry.docId } : {}),
+        ...(entry.designId ? { designId: entry.designId } : {}),
+        ...(entry.path ? { path: entry.path } : {}),
+        ...(entry.name ? { name: entry.name } : {}),
+      });
+      changed = true;
+    }
+    if (changed && typeof saveConversations === 'function') void saveConversations();
+    renderChatToolsBar();
+  }
+  const boardHasContent = (boardId) => {
+    if (!boardId) return false;
+    try { return (JSON.parse(localStorage.getItem('relay-whiteboard:' + boardId) ?? 'null')?.objects?.length ?? 0) > 0; } catch { return false; }
+  };
+  const isBrowserTabUsed = (tab) => {
+    if (!tab || tab.kind !== 'browser') return false;
+    const live = loaded.browser === tab.id && window.relayBrowserSession ? window.relayBrowserSession.snapshot() : tab.session;
+    return Boolean(live?.tabs?.some((entry) => entry?.url));
+  };
+  const isPanelTabUsed = (tab) => {
+    if (!tab || model.isMain(tab)) return false;
+    if (tab.kind === 'browser') return isBrowserTabUsed(tab);
+    if (tab.kind === 'whiteboard') return boardHasContent(tab.boardId);
+    return true;
+  };
+  function backfillChatTools(conv) {
+    if (!conv) return [];
+    const map = new Map();
+    const put = (entry) => {
+      const slot = toolSlotKey(entry);
+      if (!slot) return;
+      const prev = map.get(slot);
+      const clean = Object.fromEntries(Object.entries(entry).filter(([, v]) => v));
+      map.set(slot, prev ? { ...prev, ...clean, key: slot } : { ...clean, key: slot });
+    };
+    for (const entry of conv.usedTools ?? []) put(entry);
+    if (conv.browser?.tabs?.some((t) => t?.url) || (conv.id && chatBrowsers()[conv.id]?.tabs?.some((t) => t?.url))) {
+      put({ key: 'browser', kind: 'browser', name: 'Browser' });
+    }
+    if (boardHasContent(conv.boardId)) put({ key: 'whiteboard', kind: 'whiteboard', name: 'Whiteboard' });
+    const allMsgs = [...(conv.messages ?? []), ...(conv.chatMessages ?? [])];
+    for (const msg of allMsgs) {
+      for (const doc of msg.officeDocs ?? []) {
+        if (!doc?.id && !doc?.path) continue;
+        const docKind = doc.kind || 'doc';
+        put({ key: 'office:' + docKind, kind: 'office', docKind, docId: doc.id, path: doc.path, name: doc.title || doc.name || 'Document' });
+      }
+      for (const design of msg.designs ?? []) {
+        if (!design?.id) continue;
+        put({ key: 'design3d', kind: 'design3d', designId: design.id, name: design.title || '3D Design' });
+      }
+    }
+    const { main, panel } = model.layout();
+    if (main?.conv === conv && panel && isPanelTabUsed(panel)) put(toolEntryFromTab(panel));
+    return [...map.values()];
+  }
+  // Parks a chat's current side panel cleanly (saving its state and keeping its icon in #chat-tools-bar)
+  // instead of detaching it into an orphan top-bar tab.
+  function parkChatPanel(main, panel) {
+    if (!panel || model.isMain(panel)) return;
+    if (main?.conv && isPanelTabUsed(panel)) recordChatTool(main.conv, toolEntryFromTab(panel));
+    if (panel.kind === 'browser') {
+      keepChatBrowser(panel);
+      void window.relayBrowserSession?.destroySession?.(panel.id);
+    }
+    if (collapsedPane === panel.id) collapsedPane = null;
+    model.remove(panel.id);
+  }
+  async function openChatTool(entry) {
+    if (!entry) return;
+    setHome(false);
+    const { main, panel } = model.layout();
+    if (!main) return;
+    const conv = main.conv;
+    const convId = conv ? (conv.id ??= crypto.randomUUID()) : '';
+    const currentKey = panel ? toolEntryFromTab(panel)?.key : '';
+    if (panel && currentKey === entry.key) {
+      if (collapsedPane === panel.id) { collapsedPane = null; apply(); render(); return; }
+      parkChatPanel(main, panel);
+      apply();
+      render();
+      return;
+    }
+    if (entry.kind === 'office') {
+      await openOfficeBesideCurrent({ id: entry.docId, kind: entry.docKind || 'doc', title: entry.name, path: entry.path });
+      return;
+    }
+    if (entry.kind === 'design3d') {
+      openDesign3d({ designId: entry.designId, name: entry.name, besideChat: true });
+      return;
+    }
+    if (panel) parkChatPanel(main, panel);
+    let tab = null;
+    if (entry.kind === 'browser') {
+      tab = (convId ? model.tabs.find((t) => t.kind === 'browser' && t.ownerConvId === convId) : null)
+        ?? addTab('browser', { session: convId ? takeChatBrowser(convId) : { tabs: [], active: 0 }, ...(convId ? { ownerConvId: convId } : {}) });
+    } else if (entry.kind === 'whiteboard') {
+      tab = chatBoardTab(main);
+    } else if (entry.kind === 'photo' || entry.kind === 'pcb') {
+      tab = (entry.designId ? model.tabs.find((t) => t.kind === entry.kind && t.designId === entry.designId) : null)
+        ?? addTab(entry.kind, { designId: entry.designId || crypto.randomUUID(), ...(entry.name ? { name: entry.name } : {}), ...(convId ? { ownerConvId: convId } : {}) });
+    } else if (entry.kind === 'editor' || entry.kind === 'vm') {
+      tab = model.tabs.find((t) => t.kind === entry.kind)
+        ?? addTab(entry.kind, { ...(convId ? { ownerConvId: convId } : {}) });
+    }
+    if (!tab) return;
+    model.detach(tab);
+    if (!model.merge(tab.id, main.id).ok) model.setActive(tab.id);
+    collapsedPane = null;
+    apply();
+    render();
+  }
+  function renderChatToolsBar() {
+    const bar = $('chat-tools-bar');
+    if (!bar) return;
+    const { main, panel } = model.layout();
+    const conv = main?.conv ?? (typeof currentConversation !== 'undefined' ? currentConversation : null);
+    if (home || !conv) { bar.hidden = true; bar.replaceChildren(); return; }
+    const entries = backfillChatTools(conv);
+    if (!entries.length) { bar.hidden = true; bar.replaceChildren(); return; }
+    const activeSet = conv.id ? activeAiTools.get(conv.id) : null;
+    const openKey = panel && collapsedPane !== panel.id ? toolEntryFromTab(panel)?.key : '';
+    bar.replaceChildren(...entries.map((entry) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chat-tool-btn';
+      btn.setAttribute('aria-pressed', String(entry.key === openKey));
+      const label = entry.name || meta[entry.kind]?.label || entry.kind;
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      const isAiActive = Boolean(activeSet && (activeSet.has(entry.key) || activeSet.has(entry.kind)));
+      if (isAiActive) btn.dataset.aiActive = 'true';
+      btn.innerHTML = `<i class="ph ph-${toolIconName(entry)}" aria-hidden="true"></i>`;
+      btn.addEventListener('click', () => void openChatTool(entry));
+      return btn;
+    }));
+    bar.hidden = false;
+  }
+  window.relayChatTools = {
+    record: recordChatTool,
+    onBrowserUsed() {
+      const { main, panel } = model.layout();
+      if (main?.conv && panel?.kind === 'browser' && isBrowserTabUsed(panel)) {
+        recordChatTool(main.conv, { key: 'browser', kind: 'browser', name: 'Browser' });
+      }
+    },
+    setActive(conv, key, entry) {
+      if (!conv) return;
+      conv.id ??= crypto.randomUUID();
+      if (entry) recordChatTool(conv, entry);
+      let set = activeAiTools.get(conv.id);
+      if (!set) activeAiTools.set(conv.id, set = new Set());
+      set.add(key);
+      if (entry?.key) set.add(entry.key);
+      renderChatToolsBar();
+    },
+    clearActive(conv) {
+      if (!conv?.id) return;
+      if (activeAiTools.delete(conv.id)) renderChatToolsBar();
+    },
+    render: renderChatToolsBar,
+  };
+  document.addEventListener('relay:conversation', renderChatToolsBar);
+
   function closeTab(id) {
     if (!model.get(id)) return;
     const closing = model.get(id);
     if (incognitoHasMessages(closing) && !window.confirm('Close this incognito chat? Its messages will be discarded.')) return;
-    if (closing.kind === 'office' && window.relayOffice?.doc(closing.docId)?.dirty && !window.confirm('Close "' + labelOf(closing) + '" without saving? Its unsaved changes are kept on this computer, but not in a file.')) return;
+    const hostMain = model.membersOf(closing).find((entry) => entry !== closing && model.isMain(entry));
+    if (!hostMain && closing.kind === 'office' && window.relayOffice?.doc(closing.docId)?.dirty && !window.confirm('Close "' + labelOf(closing) + '" without saving? Its unsaved changes are kept on this computer, but not in a file.')) return;
     setHome(false);
     rememberClosed(model.get(id));
+    if (hostMain?.conv && isPanelTabUsed(closing)) recordChatTool(hostMain.conv, toolEntryFromTab(closing));
     if (closing.kind === 'browser') keepChatBrowser(closing);
     model.remove(id);
-    // A document without unsaved work leaves the panel's memory (its file, if any, opens it again).
-    if (closing.kind === 'office' && !window.relayOffice?.doc(closing.docId)?.dirty) window.relayOffice?.forget(closing.docId);
+    // Keep saved state for chat-owned documents so their icon in #chat-tools-bar reopens them with saved state.
+    if (!hostMain && closing.kind === 'office' && !window.relayOffice?.doc(closing.docId)?.dirty) window.relayOffice?.forget(closing.docId);
     if (closing.kind === 'browser') void window.relayBrowserSession?.destroySession?.(closing.id);
     if (!model.tabs.length) {
       const fresh = model.add('chat', { conv: freshConversation('chat') });
@@ -561,7 +805,7 @@
       let tab = model.get(loaded[stray]) ?? model.tabs.find((entry) => entry.kind === stray);
       if (!tab) tab = stray === 'office' ? addTab('office', { docKind: 'sheet', docId: crypto.randomUUID() }) : addTab(stray);
       if (main) {
-        if (panel) model.ungroup(main.id);
+        if (panel) model.detach(panel);
         model.detach(tab);
         if (!model.merge(tab.id, main.id).ok) model.setActive(tab.id);
       } else model.setActive(tab.id);
@@ -601,7 +845,6 @@
       // A whiteboard beside the tab belongs to the chat that was in it: the board of the chat that is in it now takes its place.
       const board = model.membersOf(main).find((entry) => entry.kind === 'whiteboard');
       if (board?.ownerConvId && board.ownerConvId === previous?.id) {
-        model.ungroup(main.id);
         model.remove(board.id);
         pairBoard(main, chatBoardTab(main));
         model.setActive(main.id);
@@ -1701,6 +1944,7 @@
     const visibleKinds = new Set(shownMembers(shown).map((tab) => tab.kind));
     $('bar-browser')?.setAttribute('aria-expanded', String(!home && visibleKinds.has('browser')));
     $('bar-whiteboard')?.setAttribute('aria-expanded', String(!home && visibleKinds.has('whiteboard')));
+    renderChatToolsBar();
   }
   setInterval(() => { if (!dragId && signature() !== lastSignature) render(); }, 700);
 
@@ -1945,9 +2189,10 @@
     const { main, panel } = model.layout();
     const failed = { error: 'The tab could not be shown right now.' };
     if (!model.isMain(tab) && main && panel !== tab) {
-      if (panel) model.ungroup(main.id);
+      if (panel) parkChatPanel(main, panel);
       model.detach(tab);
       if (!model.merge(tab.id, main.id).ok) model.setActive(tab.id);
+      if (main.conv && isPanelTabUsed(tab)) recordChatTool(main.conv, toolEntryFromTab(tab));
       if (!apply()) return failed;
       render();
     } else if (!activate(tab.id)) return failed;
@@ -2011,10 +2256,12 @@
     }
     return tab;
   }
-  // Puts the board beside its conversation (instead of another side view), without changing what is on screen.
+  // Puts the board beside its conversation (instead of another side view), without detaching the previous panel.
   function pairBoard(main, tab) {
+    if (main?.conv) recordChatTool(main.conv, { key: 'whiteboard', kind: 'whiteboard', name: 'Whiteboard' });
     if (model.membersOf(main).includes(tab)) return true;
-    if (model.membersOf(main).some((entry) => !model.isMain(entry))) model.ungroup(main.id);
+    const existingPanel = model.membersOf(main).find((entry) => !model.isMain(entry));
+    if (existingPanel) parkChatPanel(main, existingPanel);
     model.detach(tab);
     return model.merge(tab.id, main.id).ok;
   }
@@ -2081,28 +2328,20 @@
   // The AI uses the browser: each chat gets its own isolated Browser tab paired beside it (without hijacking another chat!).
   async function revealBrowser(turnId) {
     const ownerTab = turnId ? ownerTabForTurn(turnId) : null;
+    if (ownerTab?.conv) recordChatTool(ownerTab.conv, { key: 'browser', kind: 'browser', name: 'Browser' });
     const tab = ensureBrowserTabForTurn(turnId);
     if (!tab) return { open: false };
     if (tab.virtual) return { open: false, sessionId: tab.id };
     const onScreen = isTurnOnScreen(turnId);
     if (ownerTab && !model.membersOf(ownerTab).includes(tab)) {
       const existingPanel = model.membersOf(ownerTab).find((entry) => !model.isMain(entry));
-      if (!existingPanel) {
-        model.detach(tab);
-        model.merge(tab.id, ownerTab.id);
-      }
+      if (existingPanel) parkChatPanel(ownerTab, existingPanel);
+      model.detach(tab);
+      model.merge(tab.id, ownerTab.id);
     }
     if (!onScreen) {
       render();
       return { open: false, sessionId: tab.id };
-    }
-    if (sideTaken()) return { open: panelOpen.browser(), sessionId: tab.id };
-    if (ownerTab && !shownMembers().includes(tab)) {
-      const existingPanel = model.membersOf(ownerTab).find((entry) => !model.isMain(entry));
-      if (!existingPanel) {
-        model.detach(tab);
-        model.merge(tab.id, ownerTab.id);
-      }
     }
     if (collapsedPane === tab.id) collapsedPane = null;
     bindInstance(tab);
@@ -2126,7 +2365,8 @@
       let tab = kind === 'whiteboard' ? chatBoardTab(main)
         : (convId ? model.tabs.find((entry) => entry.kind === 'browser' && entry.ownerConvId === convId) : null);
       tab ??= addTab(kind, { session: kind === 'browser' && convId ? takeChatBrowser(convId) : { tabs: [], active: 0 }, ...(convId ? { ownerConvId: convId } : {}) });
-      if (panel && panel !== tab) model.ungroup(main.id);
+      if (panel && panel !== tab) parkChatPanel(main, panel);
+      if (main.conv && isPanelTabUsed(tab)) recordChatTool(main.conv, toolEntryFromTab(tab));
       model.detach(tab);
       if (!model.merge(tab.id, main.id).ok) model.setActive(tab.id);
       collapsedPane = null;
@@ -2158,23 +2398,23 @@
     if (turnId && !isTurnOnScreen(turnId)) return false;
     const tab = officeTab(docId);
     if (!tab) return false;
-    // Another panel is attached to this chat: the new document waits in its own tab instead of replacing it.
-    const holder = turnId ? ownerTabForTurn(turnId) : null;
-    if (holder && !model.membersOf(holder).includes(tab) && model.membersOf(holder).some((entry) => !model.isMain(entry))) return false;
     if (!home && shownMembers().includes(tab) && window.relayOffice?.active?.() && window.relayOffice.current()?.id === docId) return true;
     const result = await selectTab(tab.id);
     return Boolean(result && !result.error);
   }
   async function openOfficeBesideCurrent({ id, kind = 'doc', title, path } = {}) {
     setHome(false);
-    let tab = (id ? officeTab(id) : null) ?? (path ? model.tabs.find((entry) => entry.kind === 'office' && entry.path === path) : null);
+    const wantedPath = path ? normOfficePath(path) : '';
+    let tab = (id ? officeTab(id) : null)
+      ?? (wantedPath ? model.tabs.find((entry) => entry.kind === 'office' && entry.path && normOfficePath(entry.path) === wantedPath) : null);
     if (!tab) {
       tab = openOffice(kind, { ...(id ? { docId: id } : {}), ...(title ? { name: title } : {}), ...(path ? { path } : {}), besideChat: true });
       return Boolean(tab);
     }
     const { main, panel } = model.layout();
     if (main && panel !== tab) {
-      if (panel) model.ungroup(main.id);
+      if (panel) parkChatPanel(main, panel);
+      if (main.conv && isPanelTabUsed(tab)) recordChatTool(main.conv, toolEntryFromTab(tab));
       model.detach(tab);
       if (!model.merge(tab.id, main.id).ok) model.setActive(tab.id);
       apply();
@@ -2186,8 +2426,22 @@
   }
   // The office panel tells the tab what happened to its document.
   const officeTab = (docId) => model.tabs.find((tab) => tab.kind === 'office' && tab.docId === docId);
-  function documentSaved(docId, { path, name }) { const tab = officeTab(docId); if (tab) { tab.path = path; tab.name = name; render(); } }
-  function documentRenamed(docId, title) { const tab = officeTab(docId); if (tab) { tab.name = title; render(); } }
+  function documentSaved(docId, { path, name }) {
+    const tab = officeTab(docId);
+    if (tab) { tab.path = path; tab.name = name; }
+    const docKind = tab?.docKind || 'doc';
+    const owner = model.tabs.find((entry) => model.isMain(entry) && entry.conv?.usedTools?.some((tool) => tool.docId === docId));
+    if (owner?.conv) recordChatTool(owner.conv, { key: 'office:' + docKind, kind: 'office', docKind, docId, path, name });
+    render();
+  }
+  function documentRenamed(docId, title) {
+    const tab = officeTab(docId);
+    if (tab) tab.name = title;
+    const docKind = tab?.docKind || 'doc';
+    const owner = model.tabs.find((entry) => model.isMain(entry) && entry.conv?.usedTools?.some((tool) => tool.docId === docId));
+    if (owner?.conv) recordChatTool(owner.conv, { key: 'office:' + docKind, kind: 'office', docKind, docId, name: title });
+    render();
+  }
   window.relayTabs = { showBrowserBesideChat, revealBrowser, revealEditor, revealOffice, revealDesign3d, openOffice, openOfficeFile, openOfficeBesideCurrent, openDesign3d, toggleAttach, isTurnOnScreen, officeTabForTurn, design3dTabForTurn, documentSaved, documentRenamed, hasEditorChatSplit, show: showKind, prepare: prepareKind, withEditorChat, openBrowser, describe, select: selectTab, home: setHome, model, open: openKind, activate, close: closeTab, reconcile, render, current: () => model.active() };
 })();
 

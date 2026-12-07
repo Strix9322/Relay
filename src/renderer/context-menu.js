@@ -64,7 +64,26 @@
       items.push(
         { label: 'Cut', icon: 'scissors', disabled: !selected || !editable, run: async () => { await navigator.clipboard.writeText(field.value.slice(start, end)); field.setRangeText('', start, end, 'start'); field.dispatchEvent(new Event('input', { bubbles: true })); } },
         { label: 'Copy', icon: 'copy', disabled: !selected, run: () => navigator.clipboard.writeText(field.value.slice(start, end)) },
-        { label: 'Paste', icon: 'clipboard-text', disabled: !editable, run: async () => { const text = await navigator.clipboard.readText(); field.focus(); field.setRangeText(text, start, end, 'end'); field.dispatchEvent(new Event('input', { bubbles: true })); } },
+        { label: 'Paste', icon: 'clipboard-text', disabled: !editable, run: async () => {
+          if (field === promptField && navigator.clipboard?.read) {
+            try {
+              const entries = await navigator.clipboard.read();
+              const pictures = [];
+              for (const entry of entries) {
+                const imgType = entry.types.find((type) => /^image\/(?:png|jpeg|webp|gif)$/.test(type));
+                if (!imgType) continue;
+                const blob = await entry.getType(imgType);
+                const ext = imgType === 'image/jpeg' ? 'jpg' : imgType.split('/')[1] || 'png';
+                pictures.push(new File([blob], `screenshot.${ext}`, { type: imgType }));
+              }
+              if (pictures.length && typeof acceptFiles === 'function' && acceptFiles(pictures)) return;
+            } catch { /* fall back to text paste */ }
+          }
+          const text = await navigator.clipboard.readText();
+          field.focus();
+          field.setRangeText(text, start, end, 'end');
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        } },
         { label: 'Select all', icon: 'selection-all', run: () => { field.focus(); field.select(); } });
       return items;
     }

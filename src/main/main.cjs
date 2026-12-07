@@ -1,5 +1,12 @@
 const { app, BrowserWindow, Menu, Tray, shell } = require('electron');
 const path = require('node:path');
+
+// Electron 45 / Chromium on Windows 11 + NVIDIA can stall DWM or blank DirectComposition
+// surfaces under Skia Graphite (Dawn) or hardware video overlays. Stick to stable Ganesh D3D11.
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('disable-features', 'SkiaGraphite,DirectCompositionVideoOverlays,UseDirectCompositionVideoOverlays');
+  app.commandLine.appendSwitch('use-angle', 'd3d11');
+}
 const { attachTerminal } = require('./terminal.cjs');
 const { attachAI } = require('./ai.cjs');
 const { attachWorkspace } = require('./workspace.cjs');
@@ -171,6 +178,23 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
   });
   // Relay opens maximized (the size above is what the window returns to when it is restored).
   if (!editorFile) window.once('ready-to-show', () => { window.maximize(); window.show(); });
+  // Recover automatically if the renderer process crashes/OOMs instead of leaving a dead blank window.
+  let rendererRecoveries = [];
+  window.webContents.on('render-process-gone', (_event, details) => {
+    console.error('Relay renderer process gone:', details);
+    if (quitting || window.isDestroyed() || details?.reason === 'clean-exit') return;
+    const now = Date.now();
+    rendererRecoveries = rendererRecoveries.filter((t) => now - t < 30000);
+    if (rendererRecoveries.length >= 3) return;
+    rendererRecoveries.push(now);
+    setTimeout(() => {
+      if (quitting || window.isDestroyed()) return;
+      void window.loadFile(pagePath).catch((error) => console.error('Relay reload failed:', error));
+    }, 350);
+  });
+  window.on('unresponsive', () => {
+    console.warn('Relay window became unresponsive.');
+  });
   const loaded = window.loadFile(pagePath);
   if (!editorFile) {
     void loaded.catch(error => console.error('Relay could not load:', error));
@@ -188,6 +212,26 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
 // A stray error in one feature must not pop up Electron's "JavaScript error in the main process" box or kill every chat.
 process.on('uncaughtException', (error) => { console.error('Uncaught exception:', error); });
 process.on('unhandledRejection', (reason) => { console.error('Unhandled rejection:', reason); });
+
+// If Chromium's GPU process crashes or resets (e.g. Windows TDR / DWM reset), force visible
+// windows to invalidate and repaint so DirectComposition surfaces do not remain blank.
+app.on('child-process-gone', (_event, details) => {
+  if (details?.type !== 'GPU' || quitting) return;
+  console.error('Relay GPU process gone:', details);
+  setTimeout(() => {
+    if (quitting) return;
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.isDestroyed()) continue;
+      try {
+        win.webContents.invalidate();
+        if (win.isVisible() && !win.isMinimized()) {
+          if (win.isMaximized()) win.webContents.setZoomFactor(win.webContents.getZoomFactor());
+          else win.setBounds(win.getBounds());
+        }
+      } catch { /* window closing */ }
+    }
+  }, 450);
+});
 
 const isDemoInstance = Boolean(process.env.RELAY_LIMIT_DEMO || process.env.RELAY_SETUP_DEMO === '1' || process.env.RELAY_SHOTS);
 // Documentation screenshots: scripts/demo-shots.cjs drives a separate demo instance (its own profile) and saves pictures of it.

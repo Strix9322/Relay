@@ -33,12 +33,16 @@
     setTimeout(done, 400);
   }
 
-  function showToast(message, { kind, key = String(message), duration } = {}) {
+  function showToast(message, { kind, key = String(message), duration, parts } = {}) {
     const text = String(message ?? '').trim();
     if (!text) { dismiss(key); return; }
     const level = kind ?? (problem.test(text) ? 'error' : 'info');
+    const setBody = (el) => {
+      if (Array.isArray(parts) && parts.length) el.replaceChildren(...parts);
+      else el.textContent = text;
+    };
     const existing = items.get(key);
-    if (existing) { existing.node.querySelector('.toast-text').textContent = text; existing.node.dataset.kind = level; arm(existing, key, duration ?? (level === 'error' ? 9000 : 5000)); return; }
+    if (existing) { setBody(existing.node.querySelector('.toast-text')); existing.node.dataset.kind = level; arm(existing, key, duration ?? (level === 'error' ? 9000 : 5000)); return; }
     const node = document.createElement('div');
     node.className = 'toast';
     node.dataset.kind = level;
@@ -47,7 +51,7 @@
     icon.setAttribute('aria-hidden', 'true');
     const body = document.createElement('p');
     body.className = 'toast-text';
-    body.textContent = text;
+    setBody(body);
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'icon-button toast-close';

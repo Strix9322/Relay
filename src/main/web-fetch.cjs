@@ -27,8 +27,8 @@ function blockedReason(status) {
 }
 
 const maxBytes = 10 * 1024 * 1024;
-const pageSize = 40000;
-const excerptSize = 8000;
+const pageSize = 16000;
+const excerptSize = 6000;
 // Pages already read stay for a while, so paging with offset, a second look with another `find`, or a model
 // asking for the same address again costs no new download.
 const pageCache = new Map();
@@ -116,9 +116,11 @@ function readableText(html, baseUrl) {
   const main = $('main, article, [role="main"]').first();
   const root = main.length && main.text().trim().length > 400 ? main : $('body');
   const blocks = [];
+  let prevLine = '';
   root.find('h1, h2, h3, h4, p, li, pre, blockquote, td, th, dt, dd, figcaption').each((_, element) => {
     const text = $(element).text().replace(/\s+/g, ' ').trim();
-    if (!text) return;
+    if (!text || text === prevLine) return;
+    prevLine = text;
     const tag = element.tagName.toLowerCase();
     blocks.push(/^h[1-4]$/.test(tag) ? `\n${'#'.repeat(Number(tag[1]))} ${text}` : tag === 'li' ? `- ${text}` : text);
   });
@@ -126,11 +128,11 @@ function readableText(html, baseUrl) {
   const links = [];
   const seen = new Set();
   $('a[href]').each((_, element) => {
-    if (links.length >= 30) return;
+    if (links.length >= 20) return;
     const label = $(element).text().replace(/\s+/g, ' ').trim();
     try {
       const href = new URL($(element).attr('href'), baseUrl).href;
-      if (label && /^https?:/.test(href) && !seen.has(href)) { seen.add(href); links.push({ text: label.slice(0, 90), url: href }); }
+      if (label && /^https?:/.test(href) && href.length <= 240 && !seen.has(href)) { seen.add(href); links.push({ text: label.slice(0, 80), url: href }); }
     } catch { /* ignore malformed links */ }
   });
   return { title, text, links };

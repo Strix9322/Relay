@@ -208,14 +208,33 @@
     list.scrollTop = kept ? kept.offsetTop - list.offsetTop - anchorAt : top;
   }
 
+  function syncExpandedWidth() {
+    if (dock.hidden || !dock.hasAttribute('data-expanded')) {
+      dock.style.removeProperty('--dock-expanded-w');
+      return;
+    }
+    const main = dock.closest('main');
+    if (!main) return;
+    const mainRect = main.getBoundingClientRect();
+    const dockRect = dock.getBoundingClientRect();
+    const compRect = main.querySelector('.composer')?.getBoundingClientRect();
+    const toComposerEdge = compRect ? Math.floor(dockRect.right - compRect.right - 12) : 0;
+    const toLeftBound = Math.floor(dockRect.right - Math.max(mainRect.left + 16, compRect ? compRect.left : mainRect.left + 16));
+    const available = toComposerEdge >= 340 ? toComposerEdge : toLeftBound;
+    const width = Math.max(270, Math.min(620, available));
+    dock.style.setProperty('--dock-expanded-w', width + 'px');
+  }
+  window.addEventListener('resize', syncExpandedWidth);
+
   function render() {
     clearTimeout(queued);
     queued = 0;
     const agents = [...agentsOf(currentConversation).values()];
     dock.hidden = !agents.length;
+    window.relaySideCards?.sync?.();
     clearInterval(timer);
     timer = 0;
-    if (!agents.length) { dock.replaceChildren(); list.replaceChildren(); rows.clear(); return; }
+    if (!agents.length) { dock.removeAttribute('data-expanded'); dock.style.removeProperty('--dock-expanded-w'); dock.replaceChildren(); list.replaceChildren(); rows.clear(); return; }
     const active = agents.filter(running);
     const starts = agents.map((agent) => agent.startedAt).filter(Boolean);
     const total = starts.length ? Math.max(...agents.map((agent) => agent.finishedAt ?? Date.now())) - Math.min(...starts) : 0;
@@ -231,6 +250,9 @@
     const fold = el('button', { type: 'button', class: 'agents-fold', title: collapsed ? 'Show subagents' : 'Fold down', 'aria-label': collapsed ? 'Show subagents' : 'Fold down', 'aria-expanded': String(!collapsed) }, el('i', { class: 'ph ph-caret-down', 'aria-hidden': 'true' }));
     fold.addEventListener('click', toggle);
     dock.toggleAttribute('data-collapsed', collapsed);
+    const hasExpanded = !collapsed && agents.some((agent) => expanded.has(agent.id));
+    dock.toggleAttribute('data-expanded', hasExpanded);
+    syncExpandedWidth();
     // Done: a check at the right (a cross when none of them succeeded, a warning when some failed).
     const finished = agents.filter((agent) => agent.status === 'completed').length;
     const result = active.length ? null : el('i', { class: 'agents-result ' + (finished === agents.length ? 'ph-fill ph-check-circle' : finished ? 'ph-fill ph-warning-circle' : 'ph-fill ph-x-circle'), 'data-state': finished === agents.length ? 'ok' : finished ? 'part' : 'fail', title: finished === agents.length ? 'All subagents finished' : `${finished} of ${agents.length} finished`, 'aria-hidden': 'true' });

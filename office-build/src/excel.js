@@ -587,7 +587,7 @@ export function createExcel(container, { docId, title }, mount) {
   const shareButton = element('button', { type: 'button', class: 'xl-share', 'aria-haspopup': 'menu', onclick: () => openMenu(shareButton, [{ label: 'Save a copy…', icon: glyph('document_copy', { size: 16 }), run: share }, { label: 'Export as CSV…', icon: glyph('document_arrow_down', { size: 16 }), run: guard(exportCsv) }, { label: 'Copy the whole sheet', icon: glyph('copy', { size: 16 }), run: guard(() => navigator.clipboard.writeText(usedText('\t'))) }]) }, glyph('share', { size: 16 }), element('span', {}, 'Share'), glyph('chevron_down', { size: 12 }));
   const commentsButton = element('button', { type: 'button', class: 'xl-outline', title: 'Comments', onclick: guard(commentPanel) }, glyph('comment', { size: 16 }), element('span', {}, 'Comments'));
   const extras = element('span', { class: 'xl-extras' });
-  tabs.append(element('span', { class: 'xl-grow' }), extras, commentsButton, mode, shareButton);
+  tabs.append(element('span', { class: 'xl-grow' }), element('span', { class: 'xl-right' }, extras, commentsButton, mode, shareButton));
   top.append(titleRow, tabs);
 
   // ----- sheet tabs and status bar -----

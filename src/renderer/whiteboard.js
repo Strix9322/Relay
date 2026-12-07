@@ -1118,6 +1118,7 @@
         if (!browserPanel.hidden && typeof window.hideBrowserNow === 'function') { window.hideBrowserNow(); swap = true; }
         else if (!browserPanel.hidden) byId('browser-close').click();
         if (window.hideVmNow?.()) swap = true;
+        if (window.hideOfficeNow?.()) swap = true;
       }
       if (window.hideViewerNow?.()) swap = true; // and the file viewer
       sidebarWasOpen = !sidebar.hidden;
@@ -1354,6 +1355,9 @@
     const svg = args.svg.trim();
     if (svg.length > 300000) return { error: 'The SVG is too large (limit 300 KB).' };
     if (!/^(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(svg)) return { error: 'svg must be a complete <svg> element.' };
+    if (/<image\b[^>]*(?:xlink:)?href\s*=\s*["']\s*(?:file:|https?:|\/|[a-zA-Z]:[\\/])/i.test(svg)) {
+      return { error: 'SVG cannot reference external or local file images. Pass local files via pictures: [{ path: "..." }] or source: "last_generated" instead.' };
+    }
     const img = new Image();
     try {
       await new Promise((resolve, reject) => {
@@ -1427,7 +1431,7 @@
   // Pictures from the web (already downloaded by Relay): laid out in rows unless the model gave positions, each with a caption.
   async function picturesOnBoard(list) {
     const entries = (Array.isArray(list) ? list : []).slice(0, 8)
-      .filter((entry) => entry && typeof entry.src === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(entry.src) && entry.src.length < 1.3 * 1024 * 1024);
+      .filter((entry) => entry && typeof entry.src === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(entry.src) && entry.src.length < 4 * 1024 * 1024);
     if (!entries.length) return [];
     const loaded = await Promise.all(entries.map((entry) => new Promise((resolve) => {
       const img = new Image();
@@ -1468,11 +1472,13 @@
     finishText();
     let next = state.objects;
     const added = [];
+    let removedIds = [];
     if (args.mode === 'clear') next = [];
     else if (args.mode === 'remove') {
       const doomed = new Set((Array.isArray(args.ids) ? args.ids : []).map(String));
+      removedIds = state.objects.filter((item) => doomed.has(item.id)).map((item) => item.id);
       next = state.objects.filter((item) => !doomed.has(item.id));
-      if (next.length === state.objects.length) return { error: 'None of those ids is on the board. Use whiteboard_view to see the current ids.' };
+      if (!removedIds.length) return { error: 'None of those ids is on the board. Use whiteboard_view to see the current ids.' };
     } else {
       if (args.mode === 'replace') next = [];
       for (const raw of (Array.isArray(args.objects) ? args.objects : []).slice(0, 200)) {
@@ -1494,6 +1500,12 @@
     select([]);
     // Something drawn outside the visible area would go unnoticed: bring it into view.
     if (added.length && !added.some(intersectsView)) fit();
+    if (args.mode === 'remove') {
+      return { ok: true, removed: removedIds.length, removedIds, items: next.length, note: `Removed ${removedIds.length} item${removedIds.length === 1 ? '' : 's'} from the board.` };
+    }
+    if (args.mode === 'clear') {
+      return { ok: true, cleared: true, items: 0, note: 'Cleared the board.' };
+    }
     const formulas = added.filter((item) => item.latex).map((item) => ({ id: item.id, box: [item.x1, item.y1, item.x2 - item.x1, item.y2 - item.y1].map(Math.round) }));
     return { ok: true, added: added.length, ids: added.map((item) => item.id), items: next.length, ...(formulas.length && { formulas }), note: 'Drawn. Call whiteboard_view to check how it looks if that matters.' };
   }

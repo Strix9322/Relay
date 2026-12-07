@@ -41,3 +41,13 @@ test('large conversations round-trip intact (no 5 MB localStorage ceiling)', () 
     assert.equal(store.load()[0].messages[0].content.length, 8_000_000);
   } finally { done(); }
 });
+
+test('saveDelta updates only changed conversations, reorders untouched ones, and deletes removed ids', () => {
+  const { store, done } = tempStore();
+  try {
+    store.save([chat('a'), chat('b'), chat('c')]);
+    store.saveDelta({ upsert: [chat('c', { title: 'C2' }), chat('d', { title: 'D1' })], order: ['d', 'c', 'a'] });
+    const loaded = store.load();
+    assert.deepEqual(loaded.map((r) => [r.id, r.title]), [['d', 'D1'], ['c', 'C2'], ['a', 'a']]);
+  } finally { done(); }
+});

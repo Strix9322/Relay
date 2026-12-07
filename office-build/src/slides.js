@@ -925,7 +925,7 @@ export function createSlideEditor(container, { docId, title, deck: initial } = {
   const presentButton = element('button', { type: 'button', class: 'xl-outline', title: 'Present (F5)', onclick: () => startShow(at) }, glyph('slide_play', { size: 16, accent: red, clip: [8, 8, 12, 12] }), element('span', {}, 'Present'));
   const shareButton = element('button', { type: 'button', class: 'xl-share', onclick: share }, glyph('share', { size: 16 }), element('span', {}, 'Share'));
   const extras = element('span', { class: 'xl-extras' });
-  tabs.append(element('span', { class: 'xl-grow' }), extras, presentButton, mode, shareButton);
+  tabs.append(element('span', { class: 'xl-grow' }), element('span', { class: 'xl-right' }, extras, presentButton, mode, shareButton));
   top.append(titleRow, tabs);
 
   // ----- status bar -----

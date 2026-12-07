@@ -125,15 +125,29 @@
     root.rotation.x = -Math.PI / 2; // the board is built in X/Y (Y up) and laid flat
     scene.add(root);
     let needsRender = true;
-    controls.addEventListener('change', () => { needsRender = true; });
     let frame = 0, alive = true;
-    const loop = () => {
-      if (!alive) return;
-      frame = requestAnimationFrame(loop);
-      const moved = controls.update();
-      if ((needsRender || moved) && host.offsetParent !== null) { renderer.render(scene, camera); needsRender = false; }
+    const wake = () => {
+      needsRender = true;
+      if (alive && !frame && !document.hidden) frame = requestAnimationFrame(loop);
     };
-    loop();
+    controls.addEventListener('change', wake);
+    renderer.domElement.addEventListener('pointerdown', wake);
+    renderer.domElement.addEventListener('wheel', wake, { passive: true });
+    renderer.domElement.addEventListener('webglcontextlost', (event) => { event.preventDefault(); });
+    renderer.domElement.addEventListener('webglcontextrestored', wake);
+    const onVis = () => { if (!document.hidden && alive) wake(); };
+    document.addEventListener('visibilitychange', onVis);
+    const loop = () => {
+      frame = 0;
+      if (!alive || document.hidden) return;
+      const moved = controls.update();
+      if ((needsRender || moved) && host.offsetParent !== null) {
+        renderer.render(scene, camera);
+        needsRender = false;
+      }
+      if (moved && host.offsetParent !== null) frame = requestAnimationFrame(loop);
+    };
+    wake();
 
     const mats = new Map();
     const mat = (key, make) => { if (!mats.has(key)) mats.set(key, make()); return mats.get(key); };
@@ -442,7 +456,7 @@
       const { showParts = true } = options;
       lastShown = { project, options };
       const key = JSON.stringify(project) + showParts;
-      if (key === lastKey) { needsRender = true; return; }
+      if (key === lastKey) { wake(); return; }
       const first = !lastKey;
       lastKey = key;
       for (const child of [...root.children]) { root.remove(child); child.traverse?.((node) => node.geometry?.dispose?.()); }
@@ -558,7 +572,7 @@
         }
       }
       if (first) fit(project);
-      needsRender = true;
+      wake();
     }
     function fit(project) {
       const outline = engine.boardOutline(project);
@@ -570,7 +584,7 @@
       camera.position.set(cx + size * 0.55, size * 1.05, cy + size * 1.15);
       camera.near = size / 200; camera.far = size * 40; camera.updateProjectionMatrix();
       controls.update();
-      needsRender = true;
+      wake();
     }
     function view(preset, project) {
       const outline = engine.boardOutline(project);
@@ -583,20 +597,20 @@
       else if (preset === 'front') camera.position.set(cx, size * 0.25, cy + size * 1.7);
       else fit(project);
       controls.update();
-      needsRender = true;
+      wake();
     }
     function resize() {
       const w = host.clientWidth || 1, h = host.clientHeight || 1;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      needsRender = true;
+      wake();
     }
     function snapshot() { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); }
     function exportGlb() {
       return new Promise((resolve, reject) => new GLTFExporter().parse(root, (result) => resolve(new Blob([result], { type: 'model/gltf-binary' })), reject, { binary: true }));
     }
-    function dispose() { alive = false; cancelAnimationFrame(frame); renderer.dispose(); }
+    function dispose() { alive = false; document.removeEventListener('visibilitychange', onVis); cancelAnimationFrame(frame); frame = 0; renderer.dispose(); }
     return { show, view, resize, snapshot, exportGlb, dispose, canvas: renderer.domElement };
   }
 

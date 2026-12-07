@@ -50,7 +50,6 @@ test('what cannot be joined', () => {
   const board = model.add('whiteboard');
   const browser = model.add('browser');
   const vm = model.add('vm');
-  assert.match(model.merge(code.id, chat.id).reason, /whole conversation area/);
   assert.equal(model.merge(board.id, browser.id).ok, true);
   assert.deepEqual(model.layout().members, [browser, board]);
   model.ungroup(browser.id);
@@ -162,4 +161,25 @@ test('3D Design and PCB Design attach to Chat and Code tabs (conversation left, 
       assert.equal(model.ungroup(panel.id), true);
     }
   }
+});
+
+test('up to four chats share a view, with one tool floating above them', () => {
+  const model = createTabModel();
+  const chats = [model.add('chat'), model.add('code'), model.add('chat'), model.add('chat'), model.add('chat')];
+  const browser = model.add('browser');
+  const board = model.add('whiteboard');
+  for (const chat of chats.slice(1, 4)) assert.equal(model.merge(chat.id, chats[0].id).ok, true);
+  assert.match(model.merge(chats[4].id, chats[0].id).reason, /four chats/);
+  assert.equal(model.merge(browser.id, chats[0].id).ok, true);
+  assert.match(model.merge(board.id, chats[0].id).reason, /One tool/);
+  assert.equal(model.layout().members.length, 5);
+  model.setActive(chats[2].id);
+  assert.equal(model.layout().main, chats[2]);
+  assert.equal(model.layout().panel, browser);
+  const saved = model.tabs.map((tab) => ({ kind: tab.kind, group: tab.group }));
+  const again = createTabModel();
+  again.load(saved, 0);
+  assert.equal(again.layout().members.length, 5);
+  model.remove(browser.id);
+  assert.equal(model.layout().members.length, 4);
 });

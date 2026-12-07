@@ -175,9 +175,9 @@
 .word-sheet { position: absolute; left: 0; box-sizing: border-box; background: #fff; box-shadow: 0 0 0 1px #484644, 0 4px 14px #0009; }
 .word-sheet-border { position: absolute; inset: 24px; border: 1.5px solid #7f7f7f; }
 .word-surface { position: relative; z-index: 1; min-height: 200px; }
-.word-header-text, .word-footer-text { position: absolute; left: 0; right: 0; padding: 0 60px; text-align: center; color: #7a7a7a; font: 9pt Calibri, sans-serif; }
-.word-header-text { top: 28px; }
-.word-footer-text { bottom: 28px; }
+.word-header-text, .word-footer-text { position: absolute; left: 0; right: 0; padding: 0 60px; text-align: center; color: #7a7a7a; font: 9pt Calibri, sans-serif; line-height: 1.2; }
+.word-header-text { top: 12px; }
+.word-footer-text { bottom: 10px; }
 .word-ruler { position: sticky; top: -20px; z-index: 4; flex: none; height: 18px; margin: -14px 0 10px; border: 1px solid #484644; border-radius: 2px; background: #333; color: #adadad; font-size: 9px; }
 .word-ruler[hidden] { display: none; }
 .word-ruler-text { position: absolute; top: 0; bottom: 0; background: #1e1e1e; }

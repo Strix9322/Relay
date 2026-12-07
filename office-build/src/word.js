@@ -147,8 +147,10 @@ export function createWordEditor(container, initial = {}) {
       node.style.cssText = on ? `top:${at * (height + 24)}px;width:${width}px;height:${height}px;` : 'inset:0;';
       if (meta.pageColor) node.style.background = meta.pageColor;
       if (meta.pageBorders) node.append(element('div', { class: 'word-sheet-border' }));
-      if (meta.header) node.append(element('div', { class: 'word-header-text' }, meta.header));
-      if (meta.footer || meta.pageNumbers) node.append(element('div', { class: 'word-footer-text' }, [meta.footer, meta.pageNumbers ? String(at + 1) : ''].filter(Boolean).join('   ')));
+      const cleanHeader = String(meta.header || '').replace(/^\s*(?:PAGE|NUMPAGES)(?:\s+\d+)?\s*$/i, '').trim();
+      const cleanFooter = String(meta.footer || '').replace(/^\s*(?:PAGE|NUMPAGES)(?:\s+\d+)?\s*$/i, '').trim();
+      if (cleanHeader) node.append(element('div', { class: 'word-header-text' }, cleanHeader));
+      if (cleanFooter) node.append(element('div', { class: 'word-footer-text' }, cleanFooter));
       return node;
     }));
   }

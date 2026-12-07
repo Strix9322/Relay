@@ -108,10 +108,14 @@ window.hideBrowserNow = () => {
 function showBrowser(visible) {
   browserToggle.setAttribute('aria-expanded', String(visible));
   if (visible === !browserPanel.hidden && !browserPanel.classList.contains('sliding')) { syncBrowserBounds(); return; }
-  const vmLeft = visible && !window.relayKeepPanels && (Boolean(window.hideVmNow?.()) || Boolean(window.hideViewerNow?.()));
-  if (visible && !window.relayKeepPanels && (vmLeft || (document.body.dataset.board === 'on' && typeof window.hideBoardNow === 'function'))) {
-    // The whiteboard (or the virtual machine panel) hands its place over: no second slide, the browser just fades in at the same width.
-    if (document.body.dataset.board === 'on') window.hideBoardNow();
+  const swapped = visible && !window.relayKeepPanels && [
+    Boolean(window.hideVmNow?.()),
+    Boolean(window.hideViewerNow?.()),
+    Boolean(window.hideOfficeNow?.()),
+    document.body.dataset.board === 'on' && typeof window.hideBoardNow === 'function' ? (window.hideBoardNow(), true) : false,
+  ].some(Boolean);
+  if (swapped) {
+    // Another side panel handed its place over: no second slide, the browser just fades in at the same width.
     browserPanel.dataset.animating = '1';
     syncBrowserBounds();
     void window.slidePanel(browserPanel, true, { fade: true }).then(() => {
@@ -203,6 +207,7 @@ browserBridge.onState(({ url, back, forward, loading, error, tabs, activeTab, de
   if (error) { showBrowserError(error); return; }
   trackBrowserTabs(tabs, activeTab);
   window.relayBrowserVisit?.(tabs, activeTab);
+  if (tabs?.some((tab) => tab.url)) window.relayChatTools?.onBrowserUsed?.();
   if (activeTab !== browserTabId) showBrowserError('');
   if (activeTab !== browserTabId || document.activeElement !== browserAddress) browserAddress.value = url;
   browserTabId = activeTab;
@@ -324,20 +329,35 @@ browserResizeObserver.observe(browserSurface);
 browserResizeObserver.observe(browserPageSurface);
 browserResizeObserver.observe(browserDevtoolsSurface);
 // The panel can move without changing size (sidebar, window resize, zoom, overlay layouts), which a
-// ResizeObserver does not report, so the position is checked every frame while the panel is open.
+// ResizeObserver does not report, so poll position lightly only while the browser panel is visible.
 let lastSurface = '';
+let surfaceWatchTimer = 0;
+function stopSurfaceWatch() {
+  if (!surfaceWatchTimer) return;
+  clearInterval(surfaceWatchTimer);
+  surfaceWatchTimer = 0;
+}
+function checkSurfacePosition() {
+  if (browserPanel.hidden || document.hidden) {
+    lastSurface = '';
+    stopSurfaceWatch();
+    return;
+  }
+  if (browserPanel.dataset.animating) return;
+  const { x, y, width, height } = browserSurface.getBoundingClientRect();
+  const key = [x, y, width, height, devicePixelRatio].map((value) => Math.round(value * 10)).join() + '|' + document.querySelectorAll(':popover-open:not(#toasts), dialog[open]').length;
+  if (key !== lastSurface) { lastSurface = key; syncBrowserBounds(); }
+}
+function syncSurfaceWatch() {
+  if (browserPanel.hidden || document.hidden) { lastSurface = ''; stopSurfaceWatch(); return; }
+  if (!surfaceWatchTimer) surfaceWatchTimer = setInterval(checkSurfacePosition, 160);
+}
+new MutationObserver(syncSurfaceWatch).observe(browserPanel, { attributes: true, attributeFilter: ['hidden'] });
+document.addEventListener('visibilitychange', syncSurfaceWatch);
+syncSurfaceWatch();
 addEventListener('resize', syncBrowserBounds);
-(function watchSurface() {
-  if (!browserPanel.hidden && !browserPanel.dataset.animating) {
-    const { x, y, width, height } = browserSurface.getBoundingClientRect();
-    const key = [x, y, width, height, devicePixelRatio].map((value) => Math.round(value * 10)).join() + '|' + document.querySelectorAll(':popover-open:not(#toasts), dialog[open]').length;
-    if (key !== lastSurface) { lastSurface = key; syncBrowserBounds(); }
-  } else lastSurface = '';
-  requestAnimationFrame(watchSurface);
-})();
 new MutationObserver(syncBrowserBounds).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open', 'data-resizing'] });
 document.addEventListener('toggle', syncBrowserBounds, true);
-window.addEventListener('resize', syncBrowserBounds);
 
 // Import cookies from browsers on this computer.
 (() => {
@@ -509,6 +529,148 @@ window.addEventListener('resize', syncBrowserBounds);
   $('downloads-folder').addEventListener('click', () => void bridge.downloads({ action: 'folder' }));
   $('downloads-clear').addEventListener('click', () => void bridge.downloads({ action: 'clear' }).then(render, showBrowserError));
 
+  // ----- Extensions & Built-in Dark Mode -----
+  const extPop = $('extensions-popover');
+  const extButton = $('browser-extensions');
+  const extList = $('extensions-list');
+  const extForm = $('extension-form');
+  const darkButton = $('browser-dark-mode');
+  let extensionsState = [];
+  if (extPop && extButton && bridge.extensions) {
+    extPop.addEventListener('beforetoggle', (event) => { if (event.newState === 'open') place(extPop, extButton); });
+    extPop.addEventListener('toggle', (event) => {
+      extButton.setAttribute('aria-expanded', String(event.newState === 'open'));
+      if (event.newState !== 'open') resetExtForm();
+      syncBrowserBounds();
+    });
+    const openExtensions = () => { if (!extPop.matches(':popover-open')) extPop.showPopover(); };
+    extButton.addEventListener('click', (event) => {
+      if (event.detail > 0) extButton.blur();
+      if (extPop.matches(':popover-open')) extPop.hidePopover(); else openExtensions();
+    });
+    const resetExtForm = () => {
+      extForm.hidden = true;
+      $('ext-id').value = '';
+      $('ext-name').value = '';
+      $('ext-matches').value = '*';
+      $('ext-css').value = '';
+      $('ext-js').value = '';
+    };
+    const editExtension = (ext) => {
+      extForm.hidden = false;
+      $('ext-id').value = ext?.id ?? '';
+      $('ext-name').value = ext?.name ?? '';
+      $('ext-matches').value = (ext?.matches ?? ['*']).join(', ');
+      $('ext-css').value = ext?.css ?? '';
+      $('ext-js').value = ext?.js ?? '';
+      $('ext-name').focus();
+    };
+    $('extensions-new')?.addEventListener('click', () => {
+      if (!extForm.hidden && !$('ext-id').value) resetExtForm();
+      else editExtension(null);
+    });
+    $('ext-cancel')?.addEventListener('click', resetExtForm);
+    $('extensions-load')?.addEventListener('click', () => {
+      void bridge.extensions({ action: 'load_unpacked', pick: true }).then((res) => {
+        if (res?.error) showBrowserError(res.error);
+        if (res?.extensions) renderExtensions(res.extensions);
+      }, showBrowserError);
+    });
+    extForm?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const id = $('ext-id').value.trim();
+      const payload = {
+        action: id ? 'update' : 'create',
+        ...(id ? { id } : {}),
+        name: $('ext-name').value.trim(),
+        matches: $('ext-matches').value.split(/[\s,]+/).filter(Boolean),
+        css: $('ext-css').value,
+        js: $('ext-js').value,
+      };
+      void bridge.extensions(payload).then((res) => {
+        if (res?.error) { showBrowserError(res.error); return; }
+        resetExtForm();
+        if (res?.extensions) renderExtensions(res.extensions);
+      }, showBrowserError);
+    });
+    function renderExtensions(next) {
+      const listData = Array.isArray(next) ? next : (Array.isArray(next?.extensions) ? next.extensions : []);
+      extensionsState = listData;
+      const dark = listData.find((e) => e.id === 'dark-mode');
+      const darkOn = Boolean(dark?.enabled);
+      if (darkButton) {
+        darkButton.setAttribute('aria-pressed', String(darkOn));
+        darkButton.title = darkOn ? 'Dark mode: On' : 'Dark mode';
+        darkButton.firstElementChild.className = darkOn ? 'ph-fill ph-moon' : 'ph ph-moon';
+      }
+      extList.replaceChildren(...listData.map((ext) => {
+        const row = document.createElement('div');
+        row.className = 'ext-row';
+        const ico = symbol(ext.id === 'dark-mode' ? 'moon' : ext.kind === 'unpacked' ? 'puzzle-piece' : 'code');
+        const info = document.createElement('div');
+        info.className = 'ext-info';
+        const name = document.createElement('strong');
+        name.textContent = ext.name;
+        info.append(name);
+        const detail = ext.builtin
+          ? ''
+          : ext.kind === 'unpacked'
+            ? (ext.version ? 'v' + ext.version : '')
+            : (!(ext.matches ?? ['*']).includes('*') ? (ext.matches ?? []).join(', ') : '');
+        if (detail) {
+          const sub = document.createElement('small');
+          sub.textContent = detail;
+          info.append(sub);
+        }
+        const controls = document.createElement('div');
+        controls.className = 'ext-controls';
+        if (!ext.builtin && ext.kind === 'script') {
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'icon-button';
+          editBtn.title = editBtn.ariaLabel = 'Edit';
+          editBtn.append(symbol('pencil-simple'));
+          editBtn.addEventListener('click', () => editExtension(ext));
+          controls.append(editBtn);
+        }
+        if (!ext.builtin) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'icon-button';
+          delBtn.title = delBtn.ariaLabel = 'Remove';
+          delBtn.append(symbol('trash'));
+          delBtn.addEventListener('click', () => void bridge.extensions({ action: 'remove', id: ext.id }).then((res) => { if (res?.extensions) renderExtensions(res.extensions); }, showBrowserError));
+          controls.append(delBtn);
+        }
+        const toggle = document.createElement('input');
+        toggle.type = 'checkbox';
+        toggle.className = 'switch';
+        toggle.checked = Boolean(ext.enabled);
+        toggle.setAttribute('aria-label', ext.name);
+        toggle.addEventListener('change', () => {
+          void bridge.extensions({ action: 'toggle', id: ext.id, enabled: toggle.checked }).then((res) => {
+            if (res?.error) showBrowserError(res.error);
+            if (res?.extensions) renderExtensions(res.extensions);
+          }, showBrowserError);
+        });
+        controls.append(toggle);
+        row.append(ico, info, controls);
+        return row;
+      }));
+    }
+    darkButton?.addEventListener('click', (event) => {
+      if (event.detail > 0) darkButton.blur();
+      void bridge.extensions({ action: 'toggle', id: 'dark-mode' }).then((res) => {
+        if (res?.error) showBrowserError(res.error);
+        if (res?.extensions) renderExtensions(res.extensions);
+      }, showBrowserError);
+    });
+    bridge.onExtensions?.(renderExtensions);
+    void bridge.extensions({ action: 'list' }).then((res) => { if (res?.extensions) renderExtensions(res.extensions); }, () => {});
+    window._openBrowserExtensions = openExtensions;
+    window._isBrowserDarkMode = () => Boolean(extensionsState.find((e) => e.id === 'dark-mode')?.enabled);
+  }
+
   // ----- Find in page -----
   const findBar = $('browser-find');
   const findInput = $('browser-find-input');
@@ -627,6 +789,8 @@ window.addEventListener('resize', syncBrowserBounds);
         ...(bookmarks.length ? ['-', ...bookmarks.map((entry) => ({ label: clip(entry.title), icon: 'bookmark', run: () => open(entry.url) }))] : []),
       ] },
       { label: 'Downloads', icon: 'download-simple', run: openDownloads },
+      { label: 'Extensions…', icon: 'puzzle-piece', run: () => window._openBrowserExtensions?.() },
+      { label: window._isBrowserDarkMode?.() ? 'Dark mode: On' : 'Dark mode: Off', icon: 'moon', run: () => $('browser-dark-mode')?.click() },
       '-',
       { label: 'Print…', icon: 'printer', disabled: !usable, run: () => void bridge.page({ action: 'print' }).catch(showBrowserError) },
       { label: 'Save page as…', icon: 'floppy-disk', disabled: !usable, run: () => void bridge.page({ action: 'save' }).then((result) => { if (result?.saved) showBrowserError('Saved to ' + result.saved); }, showBrowserError) },

@@ -769,11 +769,10 @@ function createProviders() {
   async function priceList(force = false) {
     if (priceListRequest) return priceListRequest;
     priceListRequest = (async () => {
-      const key = await readKey('openrouter');
-      if (!key) return null;
       if (force !== true && priceListCache && Date.now() - priceListCache.at < 6 * 3600000) return priceListCache.value;
+      const key = (await readKey('openrouter').catch(() => '')) || '';
       await fetchModels('openrouter', key);
-      return priceListCache.value;
+      return priceListCache?.value ?? null;
     })();
     try { return await priceListRequest; }
     catch { return priceListCache?.value ?? null; }

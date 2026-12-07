@@ -28,6 +28,37 @@ function usageTokenCounts({ input, output, cached, cacheWrite }) {
   return [total - read - write, read, write, Math.max(0, output || 0)];
 }
 
+function latestClaudePrice(prices, family) {
+  const pattern = new RegExp(`^anthropic/claude-${family}-(\\d+(?:[.-]\\d+)*)$`);
+  let best = null, bestVer = null;
+  for (const [key, price] of prices.entries()) {
+    const match = pattern.exec(key.toLowerCase());
+    if (!match) continue;
+    const parts = match[1].split(/[.-]/).map(Number);
+    if (!bestVer || parts.some((n, i) => n !== (bestVer[i] ?? 0)) && (() => {
+      for (let i = 0; i < Math.max(parts.length, bestVer.length); i++) {
+        const diff = (parts[i] ?? 0) - (bestVer[i] ?? 0);
+        if (diff !== 0) return diff > 0;
+      }
+      return false;
+    })()) {
+      bestVer = parts;
+      best = price;
+    }
+  }
+  return best;
+}
+
+function vendorForPrice(provider, model) {
+  if (provider === 'antigravity') {
+    const name = String(model ?? '').toLowerCase();
+    if (/(?:claude|opus|sonnet|haiku)/.test(name)) return 'anthropic';
+    if (/^(?:gpt|o[134]\b|codex)/.test(name)) return 'openai';
+    return 'google';
+  }
+  return Object.hasOwn(priceVendors, provider) ? priceVendors[provider] : null;
+}
+
 function usageModelRates(row, manual, prices) {
   const { provider, model } = row;
   if (provider === 'local') return [0, 0, 0, 0];
@@ -37,12 +68,17 @@ function usageModelRates(row, manual, prices) {
   }
   if (provider === 'openrouter' && /:free$/.test(model)) return [0, 0, 0, 0];
   if (!prices) return null;
-  const vendor = Object.hasOwn(priceVendors, provider) ? priceVendors[provider] : null;
-  const id = provider === 'openrouter' ? model.replace(/^~/, '') : vendor && vendor + '/' + model.replace(/^models\//, '');
+  const vendor = vendorForPrice(provider, model);
+  let cleanModel = String(model ?? '').replace(/^models\//, '').replace(/\[[^\]]+\]$/, '').trim();
+  if (vendor === 'anthropic' && /^(?:haiku|sonnet|opus)(?:[.-]\d|$)/i.test(cleanModel)) cleanModel = 'claude-' + cleanModel;
+  const id = provider === 'openrouter' ? cleanModel.replace(/^~/, '') : vendor && vendor + '/' + cleanModel;
   if (!id) return null;
   const normalized = id.toLowerCase().replace(/\./g, '-');
   const base = normalized.replace(/-(?:20\d{6}|20\d{2}-\d{2}-\d{2}|latest)$/, '');
-  const price = prices.get(id) ?? prices.get(normalized) ?? (vendor && prices.get(base))
+  const trimmed = base.replace(/-(?:thinking|low|medium|high|max|fast)$/, '');
+  const bareClaude = vendor === 'anthropic' ? /^anthropic\/claude-(haiku|sonnet|opus)$/.exec(trimmed)?.[1] : null;
+  const price = prices.get(id) ?? prices.get(normalized) ?? (vendor && (prices.get(base) ?? prices.get(trimmed)))
+    ?? (bareClaude ? latestClaudePrice(prices, bareClaude) : null)
     ?? (id === 'deepseek/deepseek-flash' ? prices.get('deepseek/deepseek-v4.1-flash-1017') : null);
   if (!price) return null;
   const { prompt, completion, cacheRead, cacheWrite } = price;

@@ -66,16 +66,9 @@ function refreshDisplayedCosts() {
 }
 
 function loadReferencePrices(force = false) {
-  if (!connectedProviders.includes('openrouter')) {
-    if (referencePrices) {
-      referencePrices = null;
-      refreshDisplayedCosts();
-    }
-    return;
-  }
   if (referencePriceRequest || (referencePrices && !force)) return;
   referencePriceRequest = providersApi.priceList(force).then((list) => {
-    if (!list || !connectedProviders.includes('openrouter')) return;
+    if (!list) return;
     referencePrices = indexReferencePrices(list);
     refreshDisplayedCosts();
   }).catch(() => {}).finally(() => { referencePriceRequest = null; });
@@ -306,6 +299,7 @@ function renderTurnStats() {
   const measured = history.filter((message) => message.role === 'assistant' && message.usage);
   if (!turns || !measured.length) {
     turnStats.hidden = true;
+    syncContextPanel();
     return;
   }
   const last = measured.at(-1).usage;
@@ -347,11 +341,34 @@ function renderTurnStats() {
     turnStats.append(item);
   }
   turnStats.hidden = false;
+  syncContextPanel();
+}
+// The context details window: per-chat open state (off by default until clicked in that chat).
+let contextPanel = null;
+const contextCollapsedKey = 'relay-context-collapsed';
+const contextChoices = [['auto', 'Auto (400K)'], [100000, '100K'], [200000, '200K'], [300000, '300K'], [600000, '600K'], ['off', 'Off']];
+function ensureContextPanel() {
+  if (contextPanel) return contextPanel;
+  contextPanel = document.createElement('aside');
+  contextPanel.id = 'context-panel';
+  contextPanel.className = 'results-panel context-panel';
+  contextPanel.setAttribute('aria-label', 'Context');
+  contextPanel.hidden = true;
+  const host = document.getElementById('chat-side-cards') ?? document.getElementById('results-panel').closest('main');
+  const dock = document.getElementById('agents-dock');
+  if (dock && dock.parentElement === host) host.insertBefore(contextPanel, dock);
+  else host.append(contextPanel);
+  return contextPanel;
+}
+function syncContextPanel() {
+  const wanted = Boolean(currentConversation?.contextPanelOpen) && document.body.dataset.board !== 'on';
+  if (!wanted) {
+    if (contextPanel) contextPanel.hidden = true;
+    return;
+  }
+  ensureContextPanel().hidden = false;
   renderContextPanel();
 }
-// The context details window: what fills the window and when Relay compacts. Opens from the "% left" figure under the input.
-let contextPanel = null;
-const contextChoices = [['auto', 'Auto (400K)'], [100000, '100K'], [200000, '200K'], [300000, '300K'], [600000, '600K'], ['off', 'Off']];
 function contextBreakdown() {
   const history = currentHistory();
   const last = history.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens);
@@ -359,25 +376,49 @@ function contextBreakdown() {
   const used = last.usage.contextTokens;
   const windowSize = last.usage.contextWindow ?? knownContextWindow(last.usage.provider ?? last.provider, last.usage.model ?? last.model);
   if (!windowSize) return null;
-  const messages = Math.min(used, modelHistory(history).reduce((sum, message) => sum + estimateTokens(typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? '')), 0));
+  const messages = estimateContextMessages(history, used);
   const on = autoCompactOn();
   const limit = on ? autoCompactLimit(windowSize) : windowSize;
-  return { used, windowSize, messages, other: used - messages, buffer: Math.max(0, windowSize - limit), free: Math.max(0, limit - used), on, estimated: !last.usage.contextWindow };
+  return { used, windowSize, messages, other: Math.max(0, used - messages), buffer: Math.max(0, windowSize - limit), free: Math.max(0, limit - used), on, estimated: !last.usage.contextWindow };
 }
 function renderContextPanel() {
   if (!contextPanel || contextPanel.hidden) return;
-  placeContextPanel();
   const data = contextBreakdown();
+  const collapsed = Boolean(readLocal(contextCollapsedKey, false));
+  contextPanel.toggleAttribute('data-collapsed', collapsed);
+  const header = document.createElement('div');
+  header.className = 'context-head';
   const head = document.createElement('h3');
   head.textContent = 'Context';
+  const actions = document.createElement('div');
+  actions.className = 'context-actions';
+  const fold = document.createElement('button');
+  fold.type = 'button';
+  fold.className = 'icon-button context-fold';
+  fold.title = collapsed ? 'Show details' : 'Hide details';
+  fold.setAttribute('aria-label', fold.title);
+  fold.setAttribute('aria-expanded', String(!collapsed));
+  fold.innerHTML = '<i class="ph ph-caret-down" aria-hidden="true"></i>';
+  fold.addEventListener('click', () => {
+    writeLocal(contextCollapsedKey, !collapsed);
+    renderContextPanel();
+  });
   const close = document.createElement('button');
   close.type = 'button';
-  close.className = 'icon-button results-close';
+  close.className = 'icon-button context-close';
   close.title = 'Hide';
   close.setAttribute('aria-label', 'Hide context');
   close.innerHTML = '<i class="ph ph-x" aria-hidden="true"></i>';
-  close.addEventListener('click', () => { contextPanel.hidden = true; });
-  if (!data) { contextPanel.replaceChildren(close, head, Object.assign(document.createElement('p'), { className: 'results-empty', textContent: 'Send a message to see what fills the context window.' })); return; }
+  close.addEventListener('click', () => {
+    if (currentConversation) currentConversation.contextPanelOpen = false;
+    contextPanel.hidden = true;
+    window.relaySideCards?.sync?.();
+    if (typeof saveConversations === 'function') void saveConversations();
+  });
+  if (data) actions.append(fold);
+  actions.append(close);
+  header.append(head, actions);
+  if (!data) { contextPanel.replaceChildren(header, Object.assign(document.createElement('p'), { className: 'results-empty', textContent: 'Send a message to see what fills the context window.' })); return; }
   const percent = Math.round(100 * data.used / data.windowSize);
   const summary = document.createElement('div');
   summary.className = 'ctx-summary';
@@ -388,6 +429,10 @@ function renderContextPanel() {
   const bar = document.createElement('div');
   bar.className = 'ctx-bar';
   for (const [name, value] of segments) { const part = document.createElement('i'); part.dataset.part = name; part.style.flexGrow = String(Math.max(value, 0)); bar.append(part); }
+  if (collapsed) {
+    contextPanel.replaceChildren(header, summary, bar);
+    return;
+  }
   const setting = document.createElement('label');
   setting.className = 'ctx-setting';
   setting.append(Object.assign(document.createElement('span'), { textContent: 'Auto-compact at' }));
@@ -411,34 +456,25 @@ function renderContextPanel() {
     return item;
   };
   list.append(
-    row('messages', 'Messages (estimate)', data.messages, 'Your messages, replies and tool results, counted from their text'),
-    row('other', 'System prompt, tools and other', data.other, 'What is left of the last prompt: instructions, tool definitions, attachments, memory'),
+    row('messages', 'Messages', data.messages, 'Your messages, assistant output tokens, tool calls and tool results'),
+    row('other', 'System & tools', data.other, 'System prompt, tool definitions, MCP tools, attachments and memory'),
   );
   const rest = document.createElement('ul');
   rest.className = 'ctx-list ctx-rest';
   if (data.on) rest.append(row('buffer', 'Autocompact buffer', data.buffer, 'Space after the compaction point that is kept in reserve'));
   rest.append(row('free', 'Free space', data.free));
-  contextPanel.replaceChildren(close, head, summary, bar, setting, list, rest);
+  contextPanel.replaceChildren(header, summary, bar, setting, list, rest);
 }
 function toggleContextPanel(force) {
-  if (!contextPanel) {
-    contextPanel = document.createElement('aside');
-    contextPanel.id = 'context-panel';
-    contextPanel.className = 'results-panel context-panel';
-    contextPanel.setAttribute('aria-label', 'Context');
-    contextPanel.hidden = true;
-    document.getElementById('results-panel').closest('main').append(contextPanel);
-    document.addEventListener('mousedown', (event) => { if (!contextPanel.hidden && !contextPanel.contains(event.target) && !event.target.closest?.('.stat-button')) contextPanel.hidden = true; });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !contextPanel.hidden && !document.querySelector(':popover-open')) contextPanel.hidden = true; });
-  }
-  contextPanel.hidden = force ?? !contextPanel.hidden;
-  renderContextPanel();
+  const open = typeof force === 'boolean' ? !force : !currentConversation?.contextPanelOpen;
+  if (currentConversation) currentConversation.contextPanelOpen = open;
+  syncContextPanel();
+  if (open) window.relaySideCards?.reveal?.();
+  else window.relaySideCards?.sync?.();
+  if (typeof saveConversations === 'function') void saveConversations();
 }
-// Under the files panel when that one is open, otherwise at the same place.
-function placeContextPanel() {
-  const files = document.getElementById('results-panel');
-  contextPanel.style.top = files && !files.hidden ? files.offsetTop + files.offsetHeight + 8 + 'px' : '';
-}
+document.addEventListener('relay:conversation', syncContextPanel);
+new MutationObserver(syncContextPanel).observe(document.body, { attributes: true, attributeFilter: ['data-board'] });
 composer.addEventListener('workspace-mode', renderTurnStats);
 renderTurnStats();
 

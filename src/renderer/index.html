@@ -82,6 +82,7 @@
     <script src="pcb-engine.js" defer></script>
     <script src="pcb-3d.js" defer></script>
     <script src="pcb-studio.js" defer></script>
+    <script src="chat-grid.js" defer></script>
     <script src="photo-theme.js" defer></script>
     <script src="photo-ops.js" defer></script>
     <script src="photo-editor.js" defer></script>
@@ -150,14 +151,16 @@
         <nav id="chat-tabs" class="chat-tabs" role="tablist" aria-label="Conversation views">
           <button type="button" role="tab" data-tab="chat" aria-selected="true">Chat</button>
           <button type="button" role="tab" data-tab="trajectory" aria-selected="false">Trajectory</button>
+          <div id="chat-tools-bar" class="chat-tools-bar" role="toolbar" aria-label="Tools used in this chat" hidden></div>
         </nav>
         <section id="chat-log" class="chat-log" aria-label="Chat messages" tabindex="0" hidden></section>
         <section id="trajectory-view" class="trajectory-view" aria-label="Trajectory" hidden></section>
-        <aside id="agents-dock" class="agents-dock" aria-label="Subagents" hidden></aside>
         <h1 id="greeting" class="greeting" hidden></h1>
         <section id="task-list" class="task-list" aria-label="Tasks" hidden></section>
         <section class="composer" data-mode="chat" aria-label="Composer">
           <div id="limit-banner" class="limit-banner" role="alert" hidden></div>
+          <div id="compact-banner" class="limit-banner compact-banner" role="status" aria-live="polite" hidden></div>
+          <div id="question-dock" class="question-dock" role="region" aria-label="Questions" hidden></div>
           <div id="composer-floaters" class="composer-floaters">
             <button type="button" id="composer-changes" aria-haspopup="dialog" aria-controls="dev-dialog" hidden>
               <span id="composer-changes-files"></span>
@@ -209,11 +212,14 @@
             </div>
           </div>
         </section>
-        <aside id="results-panel" class="results-panel" aria-label="Results and sources" hidden>
-          <button type="button" id="close-results" class="icon-button results-close" aria-label="Hide results" title="Hide"><i class="ph ph-x" aria-hidden="true"></i></button>
-          <section><h3>Results</h3><div id="results-list" class="artifact-list"></div></section>
-          <section><h3>Sources</h3><div id="sources-list" class="artifact-list"></div></section>
-        </aside>
+        <div id="chat-side-cards" class="chat-side-cards">
+          <aside id="results-panel" class="results-panel" aria-label="Results and sources" hidden>
+            <button type="button" id="close-results" class="icon-button results-close" aria-label="Hide results" title="Hide"><i class="ph ph-x" aria-hidden="true"></i></button>
+            <section><h3>Results</h3><div id="results-list" class="artifact-list"></div></section>
+            <section><h3>Sources</h3><div id="sources-list" class="artifact-list"></div></section>
+          </aside>
+          <aside id="agents-dock" class="agents-dock" aria-label="Subagents" hidden></aside>
+        </div>
         <div id="turn-stats" class="turn-stats" role="status" aria-label="Conversation statistics" hidden></div>
       </main>
       <section id="whiteboard-panel" class="whiteboard-panel" aria-label="Whiteboard" hidden>
@@ -369,6 +375,8 @@
           <button type="button" id="browser-reload" class="icon-button" aria-label="Reload page" title="Reload" disabled><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
           <button type="button" id="browser-devtools" class="icon-button" aria-label="Inspect page" aria-pressed="false" title="Inspect: elements, console, network (F12)" disabled><i class="ph ph-code" aria-hidden="true"></i></button>
           <input id="browser-url" class="resource-input" aria-label="Search or enter a URL" placeholder="Search or enter a URL" autocomplete="off" spellcheck="false" required>
+          <button type="button" id="browser-dark-mode" class="icon-button" aria-label="Dark mode" aria-pressed="false" title="Dark mode"><i class="ph ph-moon" aria-hidden="true"></i></button>
+          <button type="button" id="browser-extensions" class="icon-button" aria-label="Extensions" aria-haspopup="dialog" aria-expanded="false" title="Extensions"><i class="ph ph-puzzle-piece" aria-hidden="true"></i></button>
           <button type="button" id="browser-cookies" class="icon-button" aria-label="Import cookies" title="Import sign-ins (cookies) from another browser" popovertarget="cookie-popover"><i class="ph ph-cookie" aria-hidden="true"></i></button>
           <button type="button" id="browser-downloads" class="icon-button" aria-label="Downloads" aria-haspopup="dialog" aria-expanded="false" title="Downloads"><i class="ph ph-download-simple" aria-hidden="true"></i><span id="browser-downloads-dot" class="dl-dot" hidden></span></button>
           <button type="button" id="browser-settings" class="icon-button" aria-label="Browser menu" aria-haspopup="menu" aria-expanded="false" title="Menu"><i class="ph ph-list" aria-hidden="true"></i></button>
@@ -387,6 +395,25 @@
         <div id="downloads-popover" class="browser-pop downloads-pop" popover="auto" role="dialog" aria-label="Downloads">
           <header><strong>Downloads</strong><button type="button" id="downloads-folder" class="link-button">Open folder</button><button type="button" id="downloads-clear" class="link-button">Clear</button></header>
           <div id="downloads-list" class="downloads-list"></div>
+        </div>
+        <div id="extensions-popover" class="browser-pop extensions-pop" popover="auto" role="dialog" aria-label="Extensions">
+          <header>
+            <strong>Extensions</strong>
+            <button type="button" id="extensions-new" class="link-button">New</button>
+            <button type="button" id="extensions-load" class="link-button">Load…</button>
+          </header>
+          <form id="extension-form" class="ext-form" hidden>
+            <input id="ext-id" type="hidden">
+            <input id="ext-name" class="resource-input" placeholder="Name" maxlength="80" required>
+            <input id="ext-matches" class="resource-input" placeholder="Sites (* or example.com)" value="*">
+            <textarea id="ext-css" class="resource-input ext-code" rows="3" placeholder="CSS" spellcheck="false"></textarea>
+            <textarea id="ext-js" class="resource-input ext-code" rows="3" placeholder="JavaScript" spellcheck="false"></textarea>
+            <div class="ext-form-actions">
+              <button type="button" id="ext-cancel" class="action-button small">Cancel</button>
+              <button type="submit" class="action-button primary small">Save</button>
+            </div>
+          </form>
+          <div id="extensions-list" class="extensions-list"></div>
         </div>
         <div id="browser-find" class="browser-find" hidden>
           <input id="browser-find-input" class="resource-input" placeholder="Find in page" aria-label="Find in page" autocomplete="off" spellcheck="false">
@@ -797,9 +824,11 @@
                 <button type="button" id="ollama-host-reset" class="icon-button" title="Use the default address" aria-label="Use the default address"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i></button>
               </span>
             </form>
-            <label class="setting-row"><span>Context window<small>Larger windows remember more but use more memory.</small></span><select id="context-window"><option value="0">Model default</option><option value="4096">4K</option><option value="8192">8K</option><option value="16384">16K</option><option value="32768">32K</option><option value="65536">64K</option><option value="131072">128K</option></select></label>
+            <label class="setting-row"><span>Context window<small>Larger windows remember more but use more memory.</small></span><select id="context-window"><option value="0">Max (model limit)</option><option value="4096">4K</option><option value="8192">8K</option><option value="16384">16K</option><option value="32768">32K</option><option value="65536">64K</option><option value="131072">128K</option><option value="262144">256K</option></select></label>
             <label class="setting-row"><span>Keep model loaded<small>How long a model stays in memory after a reply.</small></span><select id="ollama-keep-alive"><option value="">Default (5 min)</option><option value="0">Unload right away</option><option value="30m">30 minutes</option><option value="2h">2 hours</option><option value="-1">Until Ollama stops</option></select></label>
             <label class="setting-row"><span>Answer length<small>The most a local model may write in one reply.</small></span><select id="generation-limit"><option value="0">Adaptive</option><option value="1024">1K tokens</option><option value="3072">3K tokens</option><option value="8192">8K tokens</option><option value="16384">16K tokens</option></select></label>
+            <label class="setting-row"><span>Light mode<small>Minimal system prompt and only core coding tools (files and commands) for faster local models.</small></span><input id="local-light-mode" type="checkbox" class="switch" checked></label>
+            <label class="setting-row"><span>Compact between messages<small>Right after a reply, older messages are summarised once the window is half full, so the next message starts light.</small></span><input id="local-compact-live" type="checkbox" class="switch"></label>
           </div>
 
           <div class="subsection-heading">

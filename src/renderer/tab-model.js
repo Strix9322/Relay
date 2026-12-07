@@ -1,11 +1,12 @@
 // The tab list behind the title bar: which tabs exist, which are joined into one view, and which one is on screen.
 // No DOM in here, so the rules can be tested on their own (test/tab-model.test.cjs).
 //
-// A group shows two different views and can contain at most one conversation.
+// A group shows two different views, or up to four conversations (plus one tool, which floats above them).
 
 const mainKinds = ['chat', 'code'];
 const panelKinds = ['browser', 'whiteboard', 'vm', 'editor', 'design3d', 'pcb', 'photo'];
 const soloKinds = [];
+const maxChats = 4;
 
 function createTabModel() {
   let counter = 0;
@@ -19,10 +20,11 @@ function createTabModel() {
   const membersOf = (tab) => (tab?.group ? tabs.filter((other) => other.group === tab.group) : tab ? [tab] : []);
   const active = () => get(activeId);
 
-  // What is on screen for a tab: its conversation (if any) and its side view (if any).
+  // What is on screen for a tab: its conversation (if any; of several, the one asked about) and its side view (if any).
   function layout(tab = active()) {
     const members = membersOf(tab);
-    return { members, main: members.find(isMain) ?? null, panel: members.find((member) => !isMain(member)) ?? null };
+    const main = tab && isMain(tab) ? tab : members.find(isMain) ?? null;
+    return { members, main, panel: members.find((member) => !isMain(member)) ?? null };
   }
 
   // A group left with one tab is no group.
@@ -60,7 +62,11 @@ function createTabModel() {
     if (dragged.id === target.id || (dragged.group && dragged.group === target.group)) return 'These tabs are already together.';
     if (isSolo(dragged) || isSolo(target) || membersOf(target).some(isSolo)) return 'PCB Design is a standalone studio tab and cannot be joined with another tab.';
     const together = [...membersOf(target), dragged];
-    if (together.filter(isMain).length > 1) return 'A chat and a code tab each need the whole conversation area.';
+    const chats = together.filter(isMain).length;
+    if (chats > 1) {
+      if (chats > maxChats) return 'A view holds up to four chats.';
+      return together.length - chats > 1 ? 'One tool at a time floats above the chats.' : null;
+    }
     if (together.length > 2) return 'Split view holds two tabs.';
     if (together[0].kind === together[1].kind) return 'Choose a different kind of panel.';
     return null;
@@ -69,6 +75,7 @@ function createTabModel() {
   function splitOrder(members) {
     const main = members.find(isMain);
     if (!main) return members;
+    if (members.filter(isMain).length > 1) return [...members.filter(isMain), ...members.filter((member) => !isMain(member))];
     const panel = members.find(member => member !== main);
     return panel.kind === 'editor' ? [panel, main] : [main, panel];
   }
@@ -88,7 +95,8 @@ function createTabModel() {
     const ordered = splitOrder(members);
     for (const member of ordered) member.group = group;
     tabs.splice(Math.min(index, tabs.length), 0, ...ordered);
-    activeId = (main ?? ordered[0]).id;
+    // The chat just brought in (or the one it was dropped on) is the focused one.
+    activeId = (isMain(dragged) ? dragged : isMain(target) ? target : main ?? ordered[0]).id;
     return { ok: true };
   }
 
@@ -143,10 +151,10 @@ function createTabModel() {
     for (const group of names.values()) {
       const members = tabs.filter((tab) => tab.group === group);
       const positions = members.map((tab) => tabs.indexOf(tab));
-      const fits = members.length === 2 && positions[1] - positions[0] === 1
-        && !members.some(isSolo)
-        && members.filter(isMain).length <= 1 && members[0].kind !== members[1].kind;
-      if (fits) tabs.splice(positions[0], 2, ...splitOrder(members));
+      const chats = members.filter(isMain).length;
+      const fits = positions.at(-1) - positions[0] === members.length - 1 && !members.some(isSolo)
+        && (chats > 1 ? chats <= maxChats && members.length - chats <= 1 : members.length === 2 && members[0].kind !== members[1].kind);
+      if (fits) tabs.splice(positions[0], members.length, ...splitOrder(members));
       else for (const member of members) member.group = null;
     }
     activeId = selected?.id ?? null;

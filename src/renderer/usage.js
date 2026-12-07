@@ -188,6 +188,7 @@ function toggleAutoResume(key, provider, activeGroup, resetsAt) {
 }
 
 let limitResetTimer = null;
+let activeLimitHit = null;
 function updateLimitBanner(provider, activeGroup, windows, info) {
   if (!limitBanner) return;
   clearTimeout(limitResetTimer);
@@ -195,7 +196,8 @@ function updateLimitBanner(provider, activeGroup, windows, info) {
   const hit = list.find((w) => /week/i.test(w.label) && ((Number.isFinite(w.usedPercent) && w.usedPercent >= 100) || w.status === 'rejected' || w.status === 'limited'))
     ?? list.find((w) => (Number.isFinite(w.usedPercent) && w.usedPercent >= 100) || w.status === 'rejected' || w.status === 'limited')
     ?? (info?.reached ? { label: /week/i.test(String(info.reached)) ? 'Weekly limit' : '5-hour limit', resetsAt: list[0]?.resetsAt ?? null } : null);
-  if (!hit) {
+  if (!hit || (hit.resetsAt && hit.resetsAt <= Date.now())) {
+    activeLimitHit = null;
     if (autoResumeJob && autoResumeJob.provider === provider && (!activeGroup || autoResumeJob.activeGroup === activeGroup)) {
       triggerAutoResume(autoResumeJob);
     }
@@ -205,11 +207,12 @@ function updateLimitBanner(provider, activeGroup, windows, info) {
   // Look again right after the reset, so the banner goes away by itself.
   if (hit.resetsAt > Date.now()) limitResetTimer = setTimeout(() => void refreshLimitRing(), Math.min(hit.resetsAt - Date.now() + 3000, 2147483000));
   const key = `${provider}|${activeGroup || ''}|${hit.label}|${hit.resetsAt ?? ''}`;
+  const isWeekly = /week/i.test(hit.label);
+  activeLimitHit = { provider, activeGroup, label: hit.label, isWeekly, resetsAt: hit.resetsAt ?? null, key };
   if (dismissedLimitKeys.has(key)) {
     limitBanner.hidden = true;
     return;
   }
-  const isWeekly = /week/i.test(hit.label);
   const providerName = providerInfo[provider]?.name ?? provider;
   const scope = activeGroup ? `${providerName} · ${activeGroup}` : providerName;
   const kindText = isWeekly ? 'Weekly limit reached' : '5-hour limit reached';
@@ -274,6 +277,37 @@ function updateLimitBanner(provider, activeGroup, windows, info) {
   limitBanner.replaceChildren(iconWrap, copy, actions);
   limitBanner.hidden = false;
 }
+
+window.relayCurrentLimitHit = (provider = ringModel().provider, model = ringModel().model) => {
+  if (!activeLimitHit || activeLimitHit.provider !== provider) return null;
+  if (provider === 'antigravity' && ringInfo?.provider === 'antigravity') {
+    const own = antigravityGroupFor(ringInfo.info?.windows ?? [], model);
+    const liveGroup = own[0]?.group ?? '';
+    if (liveGroup && activeLimitHit.activeGroup && liveGroup !== activeLimitHit.activeGroup) {
+      const stillHit = own.some((w) => ((Number.isFinite(w.usedPercent) && w.usedPercent >= 100) || w.status === 'rejected' || w.status === 'limited') && !(w.resetsAt && w.resetsAt <= Date.now()));
+      if (!stillHit) return null;
+    }
+  }
+  if (activeLimitHit.resetsAt && activeLimitHit.resetsAt <= Date.now()) {
+    activeLimitHit = null;
+    void refreshLimitRing();
+    return null;
+  }
+  return activeLimitHit;
+};
+window.relayRevealLimitBanner = () => {
+  if (!activeLimitHit || !limitBanner) return;
+  dismissedLimitKeys.delete(activeLimitHit.key);
+  if (ringInfo?.provider === activeLimitHit.provider) {
+    const all = ringInfo.info?.windows ?? [];
+    const pool = activeLimitHit.provider === 'antigravity' ? antigravityGroupFor(all, ringModel().model) : all;
+    updateLimitBanner(activeLimitHit.provider, activeLimitHit.activeGroup, pool.length ? pool : all, ringInfo.info);
+  }
+  limitBanner.hidden = false;
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    limitBanner.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.015)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
+  }
+};
 
 // API models: the ring shows the credit left on the account. Only DeepSeek and OpenRouter let an API
 // key read their balance; for other API providers there is nothing to show, so the ring is hidden.
@@ -361,7 +395,7 @@ function antigravityGroupFor(windows, modelId) {
 async function refreshLimitRing() {
   const version = ++ringVersion;
   const { provider, model: ringModelName } = ringModel();
-  if (!['codex', 'claude', 'antigravity'].includes(provider)) {
+  if (!['codex', 'claude', 'antigravity', 'xai'].includes(provider)) {
     updateLimitBanner(provider, '', [], null);
     if (!isCliAgent(provider) && provider !== 'local') {
       await showCreditsRing(provider, version);
@@ -459,7 +493,6 @@ function renderLimitPopover() {
   if (!windows.length) notes.push(info ? info.note ?? info.detail ?? 'No limit data yet.' : 'Checking limits…');
   else if (provider === 'antigravity' && info.note) notes.push(info.note);
   if (info?.resets) notes.push(`${info.resets} free reset${info.resets === 1 ? '' : 's'} available.`);
-  if (info && !info.live && info.updatedAt) notes.push('Updated with your last reply.');
   const footer = notes.length ? [Object.assign(document.createElement('p'), { className: 'usage-note', textContent: notes.join(' ') })] : [];
   limitPopover.replaceChildren(heading, ...content, ...footer);
 }

@@ -8,7 +8,7 @@ const thinkingLabels = { on: 'On', off: 'Off', minimal: 'Minimal', low: 'Low', m
 composerThinking.hidden = true;
 
 const settingsControls = Object.fromEntries([
-  'context-window', 'generation-limit', 'default-code-mode', 'code-web',
+  'context-window', 'generation-limit', 'local-light-mode', 'local-compact-live', 'default-code-mode', 'code-web',
   'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'memory-limit', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
 ].map((id) => [id, document.getElementById(id)]));
 
@@ -1224,6 +1224,7 @@ function settingsForTurn(model, mode, prompt, provider = selectedProvider) {
       : relaySettings.thinking?.[`${selectedProvider}:${model}`] || undefined,
     context: Number(settingsControls['context-window'].value),
     generation: Number(settingsControls['generation-limit'].value),
+    localLight: settingsControls['local-light-mode'].checked,
     keepAlive: settingsControls['ollama-keep-alive'].value || undefined,
     imageGenerator: relaySettings['image-generator'] || 'auto',
     webPolicy: code ? settingsControls['code-web'].value : undefined,

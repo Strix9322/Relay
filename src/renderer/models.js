@@ -145,7 +145,17 @@ function prettyRemote(id) {
   return name.split('-').map(titleWord).join(' ').replace(/(\d) (\d)/g, '$1.$2');
 }
 
+// A GGUF file name as a model name: "Qwen3.5-9B-MTP-Q4_K_M.gguf" is "Qwen3.5 9B". Packing details (quantisation,
+// speculative decoding, makers' tags) are left out.
+function prettyGguf(file) {
+  const packing = /^(?:i?q\d\w*|bf16|f16|f32|k|m|s|xs|xl|nl|ud|imat(?:rix)?|mtp|gguf|it|instruct|chat|qat|eagle3|a\d+b)$/i;
+  const words = file.replace(/\.gguf$/i, '').replace(/-\d{5}-of-\d{5}$/, '').replace(/[-.](?:i?q\d(?:_\w+)*|bf16|f16)$/i, '')
+    .split(/[-_]/).filter((word) => word && !packing.test(word));
+  return words.map((word) => (/^\d+(?:\.\d+)?[bm]$/i.test(word) ? word.toUpperCase() : brandWords[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))).join(' ') || file;
+}
+
 function prettyLocal(name) {
+  if (/\.gguf$/i.test(name)) return prettyGguf(name.split('/').at(-1));
   const [family, tag = ''] = name.split('/').at(-1).split(':');
   const qwen = /^(?:relay-)?qwen([\d.]*(?:-[\w-]+)?)$/i.exec(family);
   const size = tag.match(/(?:^|[-_])(\d+(?:\.\d+)?[bm])(?=$|[-_])/i)?.[1];

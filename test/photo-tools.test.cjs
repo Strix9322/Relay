@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { toolsFor, runTool } = require('../src/main/agent-tools.cjs');
-const { photoToolDefinitions, photoToolNames, photoChatGuidance, photoExportFormat, sniffImage, photoLabel } = require('../src/main/photo-tools.cjs');
+const { photoToolDefinitions, photoToolNames, photoChatGuidance, photoExportFormat, sniffImage, photoLabel, photoRequested } = require('../src/main/photo-tools.cjs');
 const { groupOf, groupInfo } = require('../src/main/tool-groups.cjs');
 const ops = require('../src/renderer/photo-ops.js');
 
@@ -15,7 +15,7 @@ test('photo tools are offered with the design3d flag in every mode and grouped u
   assert.ok(groupInfo.photo);
   for (const name of photoToolNames) assert.equal(groupOf(name), 'photo');
   for (const mode of ['chat', 'auto', 'review', 'ask', 'plan']) {
-    const names = toolsFor(mode, { design3d: true }).map((t) => t.function.name);
+    const names = toolsFor(mode, { design3d: true, photo: true }).map((t) => t.function.name);
     for (const name of photoToolNames) assert.ok(names.includes(name), `${name} in ${mode}`);
     const without = toolsFor(mode, {}).map((t) => t.function.name);
     for (const name of photoToolNames) assert.ok(!without.includes(name), `${name} hidden without the flag in ${mode}`);
@@ -67,7 +67,7 @@ const makeContext = (overrides = {}) => {
   const calls = [];
   const reports = [];
   const context = { mode: 'chat', turnId: 't1', workspace, getWorkspace: () => workspace, signal: new AbortController().signal, report: (e) => reports.push(e), approve: async () => true,
-    tabsUi: { photo: async (payload) => { calls.push(payload); return overrides.answer ? overrides.answer(payload) : { done: [{}, {}] }; } }, ...overrides.context };
+    photoAllowed: true, tabsUi: { photo: async (payload) => { calls.push(payload); return overrides.answer ? overrides.answer(payload) : { done: [{}, {}] }; } }, ...overrides.context };
   return { root, context, calls, reports };
 };
 
@@ -121,4 +121,15 @@ test('photo_export passes through an error of the window and writes nothing', as
   const result = await runTool({ function: { name: 'photo_export', arguments: { path: 'a.png' } } }, context);
   assert.match(result.error, /empty/);
   assert.ok(!fs.existsSync(path.join(root, 'a.png')));
+});
+
+test('the Photo Editor is only for a picture the user asked to edit', async () => {
+  for (const text of ['zrób mi plakat na koncert', 'usuń tło z tego zdjęcia', 'popraw to zdjęcie', 'dodaj napis na obrazku', 'open the photo editor']) assert.ok(photoRequested([text]), text);
+  for (const text of ['zrob mi to do wydruku 3d', 'wyrenderuj podglądy i przekaż pliki', 'napraw błąd w kodzie', 'pokaż render']) assert.ok(!photoRequested([text]), text);
+  const without = toolsFor('auto', { design3d: true }).map((t) => t.function.name);
+  assert.ok(without.includes('view_image') && !without.includes('photo_edit'));
+  const { context, calls } = makeContext({ context: { photoAllowed: false } });
+  const refused = await runTool({ function: { name: 'photo_edit', arguments: { steps: [{ op: 'open_image', path: 'preview.png' }] } } }, context);
+  assert.match(refused.error, /view_image/);
+  assert.equal(calls.length, 0);
 });

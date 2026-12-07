@@ -402,6 +402,17 @@
       void window.slidePanel(panel, false);
     }
   }
+  // Hides the office panel immediately (no slide), for when another side panel takes its place.
+  window.hideOfficeNow = () => {
+    if (!active() && panel.hidden) return false;
+    panel._slide?.cancel();
+    panel.classList.remove('sliding');
+    panel.style.removeProperty('--slide-w');
+    panel.hidden = true;
+    document.body.dataset.office = 'off';
+    toggle.setAttribute('aria-expanded', 'false');
+    return true;
+  };
   toggle.addEventListener('click', () => setOffice(!active()));
   byId('office-close').addEventListener('click', () => setOffice(false));
 

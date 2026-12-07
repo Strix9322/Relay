@@ -35,6 +35,10 @@ test('looking through earlier chats is said in words, not as a path', () => {
   assert.equal(cliToolLabel('Grep', 'C:\\Users\\me\\.claude\\projects'), 'Using Chats · Looking through recent chats');
   assert.equal(cliToolLabel('Read', '~/.claude/projects/x/memory/MEMORY.md'), 'Using Memory · Checking saved notes');
   assert.equal(cliToolLabel('Read', './src/projects/a.js'), 'Using Workspace · Read ./src/projects/a.js');
+  assert.equal(cliToolLabel('Read', '/C:/Users/me/.gemini/antigravity-cli/brain/abc/.system_generated/steps/41/output.txt'), 'Using Workspace · Reading tool output');
+  assert.equal(cliToolLabel('Read', 'C:\\Users\\me\\.claude\\projects\\x\\tool-results\\toolu_1.txt'), 'Using Workspace · Reading tool output');
+  assert.equal(cliToolLabel('Read', '/C:/Users/me/.gemini/antigravity-cli/brain/abc/.user_uploaded/pic.png'), 'Using Workspace · Reading file');
+  assert.equal(cliToolLabel('Read', '/C:/Users/me/.gemini/antigravity-cli/brain/abc/.system_generated/logs/transcript.jsonl'), 'Using Chats · Looking through recent chats');
 });
 
 test('a list left open is handed to the next reply', () => {

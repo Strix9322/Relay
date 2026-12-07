@@ -3091,16 +3091,28 @@
     resize();
 
     // Drawn only when something changed (a still model costs nothing); animated parts and the turntable keep it drawing.
-    const invalidate = () => { needsRender = true; };
+    let rafId = 0;
+    let lastTime = performance.now();
+    let elapsed = 0;
+    const startLoop = () => {
+      if (!rafId && !panel.hidden && !document.hidden) {
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    const invalidate = () => { needsRender = true; startLoop(); };
     let renderFailed = false;
     renderer.domElement.addEventListener('pointerdown', invalidate);
     renderer.domElement.addEventListener('wheel', invalidate, { passive: true });
+    renderer.domElement.addEventListener('webglcontextlost', (event) => { event.preventDefault(); });
+    renderer.domElement.addEventListener('webglcontextrestored', () => { resize(); invalidate(); });
+    new MutationObserver(() => { if (!panel.hidden) { resize(); startLoop(); } }).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !panel.hidden) startLoop(); });
     // Animation loop
-    let lastTime = performance.now();
-    let elapsed = 0;
     function tick(now) {
-      requestAnimationFrame(tick);
-      if (panel.hidden) { lastTime = now; return; }
+      rafId = 0;
+      if (panel.hidden || document.hidden) { lastTime = now; return; }
+      rafId = requestAnimationFrame(tick);
       const step = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
       // Paused: loops, auras and particles hold still as well.
@@ -3254,7 +3266,7 @@
       }
       if (retired.length) { for (const old of retired) disposeObject(old); retired = []; }
     }
-    requestAnimationFrame(tick);
+    startLoop();
 
     async function importFile(file, sess) {
       const ext = file.name.split('.').pop().toLowerCase();

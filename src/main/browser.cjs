@@ -3,6 +3,8 @@ const path = require('node:path');
 const { createDownloads, safeFileName } = require('./browser-downloads.cjs');
 const { createCookieImport } = require('./cookie-import.cjs');
 const { createDiagnostics, inspectPage } = require('./browser-inspect.cjs');
+const { createPageStateStore, normalizeStateUrl, sanitizeState, buildCaptureScript, buildRestoreScript } = require('./browser-page-state.cjs');
+const { createBrowserExtensions } = require('./browser-extensions.cjs');
 
 // Signed-in sessions (imported or made in the panel) are kept between launches.
 const browserPartition = 'persist:relay-browser';
@@ -22,7 +24,7 @@ const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
 const { createLocalFiles } = require('./local-files.cjs');
 
-const agentMethods = ['open', 'prepare', 'read', 'follow', 'back', 'search', 'activePage', 'messageTarget', 'sendMessage', 'buttonTarget', 'clickButton', 'fieldTarget', 'typeField', 'privateActive', 'screenshot', 'clickAt', 'typeText', 'pressKey', 'scroll', 'hover', 'drag', 'forward', 'reload', 'tabAction', 'waitFor', 'findText', 'runScript', 'inspect'];
+const agentMethods = ['open', 'prepare', 'read', 'follow', 'back', 'search', 'activePage', 'messageTarget', 'sendMessage', 'buttonTarget', 'clickButton', 'fieldTarget', 'typeField', 'privateActive', 'screenshot', 'clickAt', 'typeText', 'pressKey', 'scroll', 'hover', 'drag', 'forward', 'reload', 'tabAction', 'waitFor', 'findText', 'runScript', 'inspect', 'extensions'];
 
 function attachBrowser(window, pagePath) {
   const contents = window.webContents;
@@ -37,6 +39,49 @@ function attachBrowser(window, pagePath) {
   const downloads = createDownloads({ folder: () => app.getPath('downloads'), shell, send: (list) => { if (!contents.isDestroyed()) contents.send('browser:downloads', list); } });
   const sessions = new Map();
   let visibleSessionId = 'default';
+  const pageState = createPageStateStore(path.join(app.getPath('userData'), 'browser-page-state.json'));
+  const captureCode = buildCaptureScript();
+  const restoringUntil = new WeakMap();
+  const activeElectronSessions = new Set();
+  const extensions = createBrowserExtensions({
+    filePath: path.join(app.getPath('userData'), 'browser-extensions.json'),
+    send: (list) => { if (!contents.isDestroyed()) contents.send('browser:extensions', list); },
+  });
+  async function syncExtensionsEverywhere() {
+    await Promise.all([...activeElectronSessions].map((ses) => extensions.syncSession(ses).catch(() => {})));
+    const jobs = [];
+    for (const entry of sessions.values()) jobs.push(entry.applyExtensions?.());
+    await Promise.all(jobs);
+  }
+  async function runExtensionAction(req = {}, { fromAi = false } = {}) {
+    const action = String(req?.action ?? 'list');
+    if (action === 'list') return { extensions: extensions.list(), darkMode: extensions.isDarkMode() };
+    let res;
+    if (action === 'create') {
+      res = extensions.create({ ...req, author: fromAi ? 'ai' : (req.author || 'user') });
+    } else if (action === 'update') {
+      res = extensions.update(req);
+    } else if (action === 'toggle') {
+      res = extensions.toggle(req.id, req.enabled);
+    } else if (action === 'remove') {
+      res = extensions.remove(req.id);
+    } else if (action === 'load_unpacked') {
+      let folder = typeof req.path === 'string' ? req.path.trim() : '';
+      if (!folder && req.pick === true && !fromAi) {
+        const picked = await dialog.showOpenDialog(window, {
+          title: 'Load unpacked Chrome extension (select folder with manifest.json)',
+          properties: ['openDirectory'],
+        });
+        if (picked.canceled || !picked.filePaths?.[0]) return { canceled: true, extensions: extensions.list() };
+        folder = picked.filePaths[0];
+      }
+      res = extensions.registerUnpacked(folder);
+    } else {
+      return { error: 'Unknown extension action. Use list, create, update, toggle, remove or load_unpacked.' };
+    }
+    if (!res?.error) await syncExtensionsEverywhere();
+    return { ...res, extensions: extensions.list(), darkMode: extensions.isDarkMode() };
+  }
 
   function createSession(sessionId) {
   let view;
@@ -63,16 +108,25 @@ function attachBrowser(window, pagePath) {
     void jar.clearCache().catch(() => {});
   }
 
+  let lastViewKey = '';
   function syncView() {
     const shown = sessionId === visibleSessionId;
     for (const [page, entry] of devtools) {
       if (entry.floating) continue;
       const rect = shown && view?.webContents === page && bounds && devtoolsBounds;
-      if (rect) entry.view.setBounds(rect);
-      entry.view.setVisible(Boolean(rect));
+      const dtKey = rect ? `${rect.x},${rect.y},${rect.width},${rect.height}` : 'hidden';
+      if (entry._lastKey !== dtKey) {
+        entry._lastKey = dtKey;
+        if (rect) entry.view.setBounds(rect);
+        entry.view.setVisible(Boolean(rect));
+      }
     }
-    if (!view) return;
-    if (shown && bounds && browserUrl(view.webContents.getURL())) {
+    if (!view) { lastViewKey = ''; return; }
+    const showMain = Boolean(shown && bounds && browserUrl(view.webContents.getURL()));
+    const key = showMain ? `${view.webContents.id}|${bounds.x},${bounds.y},${bounds.width},${bounds.height}` : `${view.webContents.id}|hidden`;
+    if (key === lastViewKey) return;
+    lastViewKey = key;
+    if (showMain) {
       view.setBounds(bounds);
       view.setVisible(true);
     } else view.setVisible(false);
@@ -133,6 +187,8 @@ function attachBrowser(window, pagePath) {
     });
     if (!configuredSessions.has(page.session)) {
       configuredSessions.add(page.session);
+      activeElectronSessions.add(page.session);
+      void extensions.syncSession(page.session);
       diagnostics.watchSession(page.session);
       page.session.setPermissionRequestHandler((_page, _permission, callback) => callback(false));
       page.session.setPermissionCheckHandler(() => false);
@@ -161,7 +217,14 @@ function attachBrowser(window, pagePath) {
         state();
       });
     }
+    page.on('dom-ready', () => { void extensions.applyToPage(page, { reset: true }); });
+    page.on('did-finish-load', () => { if (extensions.isDarkMode()) void extensions.applyToPage(page, { forceScripts: true }); });
+    page.on('did-navigate-in-page', () => { void extensions.applyToPage(page); });
     page.on('did-stop-loading', state);
+    page.on('will-navigate', () => {
+      const ownerId = [...tabs.entries()].find(([, item]) => item?.webContents === page)?.[0];
+      if (ownerId !== undefined) void captureTab(ownerId);
+    });
     page.on('audio-state-changed', state);
     page.on('page-title-updated', state);
     page.on('found-in-page', (_event, result) => {
@@ -397,25 +460,75 @@ function attachBrowser(window, pagePath) {
     Menu.buildFromTemplate(items).popup({ window });
   }
 
+  function isPrivateTab(id, page) {
+    return privateTabs.has(id) || (page && privateContents.has(page)) || !partition.startsWith('persist:');
+  }
+  async function captureTab(id = activeTab, { force = false } = {}) {
+    const item = tabs.get(id);
+    const page = item?.webContents;
+    if (!page || page.isDestroyed() || isPrivateTab(id, page)) return;
+    if (!force && (page.isLoading() || Date.now() < (restoringUntil.get(page) ?? 0))) return;
+    const url = browserUrl(page.getURL());
+    if (!url) return;
+    try {
+      const snap = await page.executeJavaScriptInIsolatedWorld(1001, [{ code: captureCode }]);
+      if (!page.isDestroyed() && browserUrl(page.getURL()) === url && snap && typeof snap === 'object') {
+        pageState.set(url, { ...snap, zoomLevel: page.getZoomLevel() }, sessionId);
+      }
+    } catch { /* page navigated or closed */ }
+  }
+  function captureAll(options) {
+    return Promise.all([...tabs.keys()].map((id) => captureTab(id, options)));
+  }
+  function scheduleRestore(page, targetUrl, saved) {
+    const stateToApply = sanitizeState(saved) ?? pageState.get(targetUrl, sessionId);
+    if (!stateToApply || page.isDestroyed()) return;
+    const expectedNorm = normalizeStateUrl(targetUrl);
+    if (!expectedNorm) return;
+    restoringUntil.set(page, Date.now() + 3500);
+    const matchesTarget = () => !page.isDestroyed() && normalizeStateUrl(page.getURL()) === expectedNorm;
+    const applyZoom = () => {
+      if (!matchesTarget()) return;
+      if (Number.isFinite(stateToApply.zoomLevel) && Math.abs(stateToApply.zoomLevel) > 0.001) {
+        try { page.setZoomLevel(stateToApply.zoomLevel); } catch { /* ignore */ }
+      }
+    };
+    const onDomReady = () => {
+      if (!matchesTarget()) return;
+      applyZoom();
+      void page.executeJavaScriptInIsolatedWorld(1001, [{ code: buildRestoreScript(stateToApply, { stabilize: false }) }]).catch(() => {});
+    };
+    const onFinishLoad = () => {
+      if (!matchesTarget()) return;
+      applyZoom();
+      restoringUntil.set(page, Date.now() + 1800);
+      void page.executeJavaScriptInIsolatedWorld(1001, [{ code: buildRestoreScript(stateToApply, { stabilize: true }) }]).catch(() => {});
+    };
+    page.once('dom-ready', onDomReady);
+    page.once('did-finish-load', onFinishLoad);
+  }
+
   // Loads the saved address of the shown tab, but only while the panel is open.
   function loadPending() {
     const entry = pending.get(activeTab);
     if (!entry || !panelOpen || tabs.get(activeTab)) return;
     pending.delete(activeTab);
-    void open(entry.url).catch(() => {});
+    void open(entry.url, { restoreState: entry.state ?? true }).catch(() => {});
   }
   async function prepare(signal) {
     const entry = pending.get(activeTab);
     if (!entry || tabs.get(activeTab)) return;
     pending.delete(activeTab);
-    try { await open(entry.url, { signal }); } catch (error) {
+    try { await open(entry.url, { signal, restoreState: entry.state ?? true }); } catch (error) {
       if (signal?.aborted) throw error;
     }
   }
 
   function selectTab(id) {
     if (!tabs.has(id) || id === activeTab) return;
+    void captureTab(activeTab);
     view?.setVisible(false);
+    lastViewKey = '';
     activeTab = id;
     view = tabs.get(id);
     links = [];
@@ -447,11 +560,14 @@ function attachBrowser(window, pagePath) {
     state();
   }
 
-  async function open(url, { reveal = false, signal } = {}) {
+  async function open(url, { reveal = false, signal, restoreState = false } = {}) {
     const target = browserUrl(url);
     if (!target) throw new Error('Enter an HTTP or HTTPS address.');
     signal?.throwIfAborted();
     const page = browserPage();
+    if (restoreState && !isPrivateTab(activeTab, page)) {
+      scheduleRestore(page, target, restoreState === true ? null : restoreState);
+    }
     if (reveal && sessionId === visibleSessionId) contents.send('browser:reveal');
     const deadline = AbortSignal.timeout(isPrivateUrl(target) ? 120000 : 20000);
     const stop = () => { if (!page.isDestroyed()) page.stop(); };
@@ -481,14 +597,14 @@ function attachBrowser(window, pagePath) {
     const snapshot = await page.executeJavaScriptInIsolatedWorld(1001, [{ code:
       '(() => {' +
       ' const main = document.querySelector("#search, #b_results, main, article") || document.body;' +
-      ' const text = (main?.innerText || "").trim();' +
+      ' const text = (main?.innerText || "").replace(/[ \\t]+/g, " ").replace(/ ?\\n ?/g, "\\n").replace(/\\n{3,}/g, "\\n\\n").trim();' +
       ' const start = ' + start + ';' +
-      ' const links = Array.from(document.querySelectorAll(' + JSON.stringify(selector) + ')).slice(0, 300)' +
+      ' const links = start > 0 ? [] : Array.from(document.querySelectorAll(' + JSON.stringify(selector) + ')).slice(0, 250)' +
       '   .filter(a => a.getClientRects().length && a.innerText.trim())' +
-      '   .map(a => ({ title: a.innerText.trim().slice(0, 160), url: a.href.slice(0, 2048) }));' +
+      '   .map(a => ({ title: a.innerText.trim().replace(/\\s+/g, " ").slice(0, 120), url: a.href.slice(0, 512) }));' +
       ' const consent = Boolean(document.querySelector(\'form[action*="consent.google"], iframe[src*="consent.google"]\'))' +
       '   || /Before you continue to Google|Zanim przejdziesz do Google/i.test(document.body?.innerText.slice(0, 1200) ?? "");' +
-      ' return { text: text.slice(start, start + 10000), length: text.length, links, consent };' +
+      ' return { text: text.slice(start, start + 8000), length: text.length, links, consent };' +
       '})()',
     }]);
     signal?.throwIfAborted();
@@ -496,14 +612,17 @@ function attachBrowser(window, pagePath) {
     if (provider === 'Google' && (snapshot.consent || new URL(url).pathname !== '/search')) {
       throw new Error('Google needs user interaction before its results can be read.');
     }
-    links = snapshot.links.filter((link) => browserUrl(link.url))
-      .filter((link, index, all) => all.findIndex((other) => other.url === link.url) === index).slice(0, 35);
-    const interactive = provider ? { buttons: [], fields: [] } : await readButtons(page, url);
+    if (start === 0) {
+      links = snapshot.links.filter((link) => browserUrl(link.url))
+        .filter((link, index, all) => all.findIndex((other) => other.url === link.url) === index).slice(0, 25);
+    }
+    const interactive = (provider || start > 0) ? { buttons: [], fields: [] } : await readButtons(page, url);
     return {
       title: page.getTitle(), url, text: snapshot.text,
       next_offset: start + snapshot.text.length < snapshot.length ? start + snapshot.text.length : null,
-      links: links.map((link, index) => ({ ...link, id: index + 1 })),
-      buttons: interactive.buttons, fields: interactive.fields,
+      ...(start === 0 && links.length ? { links: links.map((link, index) => ({ ...link, id: index + 1 })) } : {}),
+      ...(interactive.buttons.length ? { buttons: interactive.buttons } : {}),
+      ...(interactive.fields.length ? { fields: interactive.fields } : {}),
     };
   }
 
@@ -1193,7 +1312,8 @@ function attachBrowser(window, pagePath) {
       const id = ++nextTabId;
       ids.push(id);
       tabs.set(id, null);
-      pending.set(id, { url: tab.url, title: String(tab.title ?? '').slice(0, 120) });
+      const savedState = sanitizeState(tab.state);
+      pending.set(id, { url: tab.url, title: String(tab.title ?? '').slice(0, 120), ...(savedState ? { state: savedState } : {}) });
     }
     if (!ids.length) { ids.push(++nextTabId); tabs.set(ids[0], null); }
     activeTab = ids[Math.min(Math.max(Number.isSafeInteger(active) ? active : 0, 0), ids.length - 1)];
@@ -1246,10 +1366,13 @@ function attachBrowser(window, pagePath) {
     wipePrivate();
     view = null;
   }
+  function applyExtensions() {
+    return Promise.all([...tabs.values()].map((item) => (item && !item.webContents.isDestroyed() ? extensions.applyToPage(item.webContents) : null)));
+  }
   return {
     get partition() { return partition; },
     get page() { return view?.webContents ?? null; },
-    syncView, state, loadPending, getSessionData, hasLivePages, restoreSessionData, handleTabs, destroy,
+    syncView, state, loadPending, getSessionData, hasLivePages, restoreSessionData, handleTabs, destroy, captureTab, captureAll, applyExtensions,
     toggleDevTools, detachDevTools, dockDevTools, closeDevTools,
     open, prepare, read, follow, back, search, activePage, messageTarget, sendMessage, buttonTarget, clickButton, fieldTarget, typeField,
     privateActive: () => privateTabs.has(activeTab),
@@ -1271,6 +1394,7 @@ function attachBrowser(window, pagePath) {
     const existed = sessions.has(key);
     if (key !== visibleSessionId) {
       const previous = sessions.get(visibleSessionId);
+      void previous?.captureTab();
       visibleSessionId = key;
       previous?.syncView();
     }
@@ -1287,9 +1411,12 @@ function attachBrowser(window, pagePath) {
   function destroySession(id) {
     const key = String(id || '');
     if (!key || !sessions.has(key)) return;
-    sessions.get(key).destroy();
+    const target = sessions.get(key);
     sessions.delete(key);
     if (visibleSessionId === key) visibleSessionId = 'default';
+    target.syncView();
+    const finish = () => { pageState.flushSync(); target.destroy(); };
+    Promise.race([target.captureAll({ force: true }), delay(250)]).then(finish, finish);
   }
 
   function handle(channel, run) {
@@ -1303,8 +1430,8 @@ function attachBrowser(window, pagePath) {
   handle('snapshot', async () => {
     const page = getSession().page;
     if (!page || page.isDestroyed() || !browserUrl(page.getURL())) return null;
-    const image = await page.capturePage();
-    return image.isEmpty() ? null : 'data:image/jpeg;base64,' + image.toJPEG(82).toString('base64');
+    const image = await Promise.race([page.capturePage().catch(() => null), delay(800).then(() => null)]);
+    return !image || image.isEmpty() ? null : 'data:image/jpeg;base64,' + image.toJPEG(82).toString('base64');
   });
   handle('cookieSources', () => cookieImport.sources());
   handle('importCookies', (request) => cookieImport.import({ id: typeof request?.id === 'string' ? request.id : '', domains: typeof request?.domains === 'string' ? request.domains.slice(0, 600) : '' }));
@@ -1389,6 +1516,7 @@ function attachBrowser(window, pagePath) {
     return {};
   });
   handle('downloads', (request) => downloads.act(request && typeof request === 'object' ? request : {}));
+  handle('extensions', (request) => runExtensionAction(request && typeof request === 'object' ? request : {}, { fromAi: false }));
   // Page zoom of the browser panel: in, out or reset. Returns the new percentage.
   handle('zoom', (action) => {
     const page = getSession().page;
@@ -1398,9 +1526,27 @@ function attachBrowser(window, pagePath) {
     else if (action === 'out') level = Math.max(-3, level - 0.5);
     else if (action === 'reset') level = 0;
     page.setZoomLevel(level);
+    void getSession().captureTab(undefined, { force: true });
     return Math.round(Math.pow(1.2, level) * 100);
   });
+  const scrollTimer = setInterval(() => {
+    if (!panelOpen || window.isDestroyed() || !window.isVisible() || window.isMinimized()) return;
+    void sessions.get(visibleSessionId)?.captureTab();
+  }, 4000);
+  scrollTimer.unref?.();
+  const flushStates = () => pageState.flushSync();
+  window.on('blur', () => {
+    if (panelOpen && !window.isDestroyed()) void sessions.get(visibleSessionId)?.captureTab().finally(flushStates);
+  });
+  window.on('close', () => {
+    for (const entry of sessions.values()) void entry.captureAll({ force: true }).finally(flushStates);
+    pageState.flushSync();
+  });
+  app.on('before-quit', flushStates);
   window.on('closed', () => {
+    clearInterval(scrollTimer);
+    app.removeListener('before-quit', flushStates);
+    pageState.flushSync();
     for (const entry of sessions.values()) entry.destroy();
     sessions.clear();
   });
@@ -1417,6 +1563,7 @@ function attachBrowser(window, pagePath) {
         const current = session();
         // Only loads a saved tab; what the AI then does with it is checked by the call that follows.
         if (method === 'prepare') return current.prepare(...args);
+        if (method === 'extensions') return runExtensionAction(args[0], { fromAi: true });
         if (method === 'open' && needsConsent(args[0])) return Promise.reject(new Error(localNetwork));
         if (method === 'tabAction' && needsConsent(args[0]?.url)) return Promise.reject(new Error(localNetwork));
         const closed = () => Boolean(needsConsent(current.page?.getURL() ?? ''));

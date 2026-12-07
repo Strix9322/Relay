@@ -102,6 +102,46 @@ function renderSection(list, items, name) {
   list.closest('section').hidden = !items.length;
 }
 
+const chatPane = resultsPanel.closest('main');
+let sideCardsCramped = false;
+let sideCardsForced = false;
+
+function visibleSideCardCount() {
+  const ctx = document.getElementById('context-panel');
+  const dock = document.getElementById('agents-dock');
+  return (resultsPanel.hidden ? 0 : 1) + (ctx && !ctx.hidden ? 1 : 0) + (dock && !dock.hidden ? 1 : 0);
+}
+
+function syncSideCardsVisibility() {
+  if (!chatPane) return;
+  const allHidden = Boolean(currentConversation.sideCardsHidden) || (sideCardsCramped && !sideCardsForced);
+  chatPane.toggleAttribute('data-side-cards-hidden', allHidden);
+  const shown = !allHidden && visibleSideCardCount() > 0;
+  resultsToggle.setAttribute('aria-expanded', String(shown));
+}
+
+function checkSideCardsSpace() {
+  if (!chatPane) return;
+  const mainRect = chatPane.getBoundingClientRect();
+  const compRect = chatPane.querySelector('.composer')?.getBoundingClientRect();
+  const splitBtn = document.getElementById('split-panel-toggle');
+  const rightPad = splitBtn && !splitBtn.hidden ? 28 : 12;
+  const rightGutter = compRect && mainRect.width > 0 ? mainRect.right - compRect.right : 0;
+  const available = Math.floor(rightGutter - rightPad - 8);
+  const nextCramped = mainRect.width > 0 && available < 200;
+  // Continuous pixel-accurate width between 200px and 270px so cards shrink smoothly while dragging the splitter instead of snapping.
+  const cardWidth = nextCramped ? Math.min(240, Math.max(200, Math.floor(mainRect.width - rightPad - 16))) : Math.min(270, Math.max(200, available));
+  if (mainRect.width > 0) chatPane.style.setProperty('--side-cards-w', cardWidth + 'px');
+  chatPane.classList.toggle('compact-sources', chatPane.clientWidth < 1180);
+  if (nextCramped !== sideCardsCramped) {
+    sideCardsCramped = nextCramped;
+    if (nextCramped) sideCardsForced = false;
+    renderResultsPanel();
+  } else {
+    syncSideCardsVisibility();
+  }
+}
+
 function renderResultsPanel() {
   const items = (currentConversation.artifacts ?? []).filter((item) => !item.row || (item.row.isConnected && !item.row.hidden));
   const results = items.filter((item) => ['image', 'file', 'video', 'design3d'].includes(item.kind));
@@ -109,32 +149,64 @@ function renderResultsPanel() {
   renderSection(resultsList, results, 'results');
   renderSection(sourcesList, sources, 'sources');
   const any = items.length > 0;
-  // The icon is always there. With nothing to show the panel stays closed until the icon is clicked.
-  resultsToggle.hidden = false;
+  // The icon appears once the chat has made or edited a file (or when its side cards were hidden and must come back).
+  resultsToggle.hidden = !results.length && !currentConversation.changedFiles?.length && !currentConversation.sideCardsHidden;
   let empty = resultsPanel.querySelector('.results-empty');
   if (!empty) { empty = document.createElement('p'); empty.className = 'results-empty'; empty.textContent = 'Nothing here yet. Files, pictures and sources of this chat will show up here.'; resultsPanel.append(empty); }
   empty.hidden = any;
-  // The whiteboard needs the room, so the panel steps aside while it is open.
-  const wanted = (any ? readLocal('relay.resultsPanel.v1', true) : readLocal('relay.resultsPanel.empty.v1', false)) && document.body.dataset.board !== 'on';
-  resultsPanel.hidden = !wanted;
-  resultsToggle.setAttribute('aria-expanded', String(wanted));
+  // Per-chat visibility: closed while empty unless toggled here, auto-opens on first file/source unless closed for this chat.
+  const pref = currentConversation.resultsPanelOpen;
+  const baseWanted = (pref === undefined ? any : Boolean(pref)) && document.body.dataset.board !== 'on';
+  resultsPanel.hidden = !baseWanted;
+  syncSideCardsVisibility();
 }
 
 const hasResults = () => (currentConversation.artifacts ?? []).some((item) => !item.row || (item.row.isConnected && !item.row.hidden));
 resultsToggle.addEventListener('click', () => {
-  writeLocal(hasResults() ? 'relay.resultsPanel.v1' : 'relay.resultsPanel.empty.v1', resultsPanel.hidden);
+  const allHidden = Boolean(currentConversation.sideCardsHidden) || (sideCardsCramped && !sideCardsForced);
+  const anyShown = !allHidden && visibleSideCardCount() > 0;
+  if (anyShown) {
+    currentConversation.sideCardsHidden = true;
+    sideCardsForced = false;
+  } else {
+    currentConversation.sideCardsHidden = false;
+    if (sideCardsCramped) sideCardsForced = true;
+    const ctxOpen = Boolean(document.getElementById('context-panel') && !document.getElementById('context-panel').hidden);
+    const agentsOpen = Boolean(document.getElementById('agents-dock') && !document.getElementById('agents-dock').hidden);
+    if (hasResults() && currentConversation.resultsPanelOpen === false) {
+      currentConversation.resultsPanelOpen = true;
+    } else if (!hasResults() && !ctxOpen && !agentsOpen) {
+      currentConversation.resultsPanelOpen = true;
+    }
+  }
   renderResultsPanel();
+  if (typeof saveConversations === 'function') void saveConversations();
 });
 document.getElementById('close-results').addEventListener('click', () => {
-  writeLocal('relay.resultsPanel.v1', false);
-  writeLocal('relay.resultsPanel.empty.v1', false);
+  currentConversation.resultsPanelOpen = hasResults() ? false : undefined;
+  const ctxOpen = Boolean(document.getElementById('context-panel') && !document.getElementById('context-panel').hidden);
+  const agentsOpen = Boolean(document.getElementById('agents-dock') && !document.getElementById('agents-dock').hidden);
+  if (!ctxOpen && !agentsOpen) sideCardsForced = false;
   renderResultsPanel();
+  if (typeof saveConversations === 'function') void saveConversations();
 });
+window.relaySideCards = {
+  sync: syncSideCardsVisibility,
+  reveal() {
+    if (currentConversation) currentConversation.sideCardsHidden = false;
+    if (sideCardsCramped) sideCardsForced = true;
+    syncSideCardsVisibility();
+  },
+};
 renderResultsPanel();
 
-const chatPane = resultsPanel.closest('main');
-new ResizeObserver(() => {
-  chatPane.classList.toggle('compact-sources', chatPane.clientWidth < 1180);
-}).observe(chatPane, { box: 'border-box' });
+const sideCardsResize = new ResizeObserver(checkSideCardsSpace);
+sideCardsResize.observe(chatPane, { box: 'border-box' });
+const composerForSpace = chatPane.querySelector('.composer');
+if (composerForSpace) sideCardsResize.observe(composerForSpace, { box: 'border-box' });
+const splitToggleForSpace = document.getElementById('split-panel-toggle');
+if (splitToggleForSpace) new MutationObserver(checkSideCardsSpace).observe(splitToggleForSpace, { attributes: true, attributeFilter: ['hidden'] });
+checkSideCardsSpace();
 
 new MutationObserver(renderResultsPanel).observe(document.body, { attributes: true, attributeFilter: ['data-board'] });
+document.addEventListener('relay:conversation', () => { sideCardsForced = false; checkSideCardsSpace(); renderResultsPanel(); });
