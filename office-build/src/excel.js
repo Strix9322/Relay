@@ -629,7 +629,7 @@ export function createExcel(container, { docId, title }, mount) {
       if (rows > 0 && columns > 0 && rows * columns <= 200000) {
         const filled = sheet().getRange(b.row, b.column, rows, columns).getRawValues().flat().filter((value) => value !== null && value !== undefined && value !== '');
         const found = filled.filter((value) => typeof value === 'number');
-        const round = (value) => Number(value.toFixed(2)).toLocaleString();
+        const round = (value) => Number(value.toFixed(2)).toLocaleString('en');
         const sum = found.reduce((total, value) => total + value, 0);
         text = [found.length ? 'Average: ' + round(sum / found.length) : '', filled.length ? 'Count: ' + filled.length : '', found.length ? 'Sum: ' + round(sum) : ''].filter(Boolean).join('     ');
       }

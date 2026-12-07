@@ -1348,10 +1348,10 @@
     if (!Number.isFinite(stamp)) return '';
     const date = new Date(stamp);
     const now = new Date();
-    if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    return date.toLocaleDateString(undefined, date.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+    if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleDateString('en-GB', date.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
   }
-  const fullDate = (stamp) => (Number.isFinite(stamp) ? new Date(stamp).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' }) : '');
+  const fullDate = (stamp) => (Number.isFinite(stamp) ? new Date(stamp).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' }) : '');
 
   function renderHome() {
     queueMicrotask(() => requestAnimationFrame(centreHomeMain));

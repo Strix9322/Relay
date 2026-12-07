@@ -26,7 +26,7 @@
     message('');
     try { return await work(...args); } catch (error) { message(aiError(error), true); }
   };
-  const timeText = (time) => new Date(time).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const timeText = (time) => new Date(time).toLocaleString('en-GB', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
   function showDiff(target, hunks, text) {
     target.replaceChildren();

@@ -933,7 +933,7 @@
     if (k * 36 > 120) {
       ctx.strokeStyle = '#5a5f6b'; ctx.lineWidth = 1; ctx.strokeRect(tx, ty, 36 * k, 9 * k);
       write(s.project.title, box[2] - 35, box[3] + 4.5, 1.6, text, 'left', 700);
-      write(`Relay PCB Design · ${new Date().toLocaleDateString()} · Rev 1`, box[2] - 35, box[3] + 8, 1.1, '#a1a1aa', 'left');
+      write(`Relay PCB Design · ${new Date().toLocaleDateString('en-GB')} · Rev 1`, box[2] - 35, box[3] + 8, 1.1, '#a1a1aa', 'left');
     }
   }
   function drawTwoPin(ctx, kind, cx, cy, S, k, color, fill) {

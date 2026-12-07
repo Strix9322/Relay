@@ -956,7 +956,7 @@ function memoryStamp() {
   if (changed) writeLocal('relay.memory.v1', savedNotes);
 }
 const inMemoryTab = (note) => (memoryTab === 'code' ? ['global', 'code', 'project'] : ['global', 'chat']).includes(note.scope ?? 'global');
-const updatedText = (stamp) => 'Updated ' + new Date(stamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(new Date(stamp).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+const updatedText = (stamp) => 'Updated ' + new Date(stamp).toLocaleDateString('en-GB', { month: 'short', day: 'numeric', ...(new Date(stamp).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 function memoryGroups() {
   const notes = savedNotes.filter(inMemoryTab);
   const rows = { you: [], topics: [], projects: [], loose: [] };

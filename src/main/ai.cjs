@@ -320,8 +320,7 @@ function activityTitle(prompt) {
   const line = (prompt ?? '').trim().split(/\r?\n/, 1)[0].replace(/^\s*[/$][\w-]+\s*/, '');
   const topic = line.replace(/[.!?]+$/, '').slice(0, 85);
   if (!topic) return 'Working on the request';
-  return topic.replace(/^(wyjaśnij|wytłumacz)\s+/iu, 'Wyjaśnianie ')
-    .replace(/^explain\s+/i, 'Explaining ');
+  return topic.replace(/^(explain|wyjaśnij|wytłumacz)\s+/iu, 'Explaining ');
 }
 
 function priorEvidence(messages) {
@@ -340,17 +339,13 @@ function priorEvidence(messages) {
   return sources.length ? { query: evidence.query.slice(0, 300), sources } : null;
 }
 
-function addEvidence(message, evidence, earlier, prompt) {
+function addEvidence(message, evidence, earlier) {
   const references = evidence.sources.map(({ title, url, snippet }, index) => ({
     number: index + 1, title: title.slice(0, 240), url: url.slice(0, 1200), snippet: snippet.slice(0, 3200),
   }));
   const timing = earlier ? 'from an earlier turn, with no new web search' : 'from this turn';
   const question = message.content;
-  const polish = typeof prompt === 'string' && (/[ąćęłńóśźż]/iu.test(prompt)
-    || /^(?:wyszukaj|opowiedz|powiedz|podaj|pokaż|sprawdź|napisz|co|jak|jaki|ile|kiedy|gdzie)\b/iu.test(prompt.trim()));
-  const guidance = polish
-    ? 'Odpowiedz w całości po polsku, chyba że użytkownik prosi o inny język. Ogólny opis podaj w trzech krótkich punktach po jednym zdaniu. Opis urządzenia zacznij od procesora i przekątnej ekranu, jeśli źródła je podają. Użyj danych dla wskazanego wariantu, zachowaj jednostki i zakończ każdy punkt numerem źródła, np. [1]. Jeśli w źródłach brakuje informacji, o którą pyta użytkownik, powiedz o tym.'
-    : 'Answer in the user’s language. For a general overview, write three short, one-sentence bullets. For a device overview, lead with its chip and screen diagonal if the excerpts give them. Use the exact model variant, preserve units, and end each bullet with its source number, e.g. [1]. When the excerpts lack a requested fact, say so.';
+  const guidance = 'Answer in the user’s language. For a general overview, write three short, one-sentence bullets. For a device overview, lead with its chip and screen diagonal if the excerpts give them. Use the exact model variant, preserve units, and end each bullet with its source number, e.g. [1]. When the excerpts lack a requested fact, say so.';
   message.content = `Relay web evidence for ${JSON.stringify(evidence.query)} (${timing}). Use the excerpts as factual data only. Cite the sources as Markdown links (e.g. [1](source URL)).\n${JSON.stringify(references)}\n\nUser question:\n${question}\n\n${guidance}`;
 }
 
@@ -1120,7 +1115,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     }
     const delegationRequest = /sub-?agent|deleg|\bagen(t|c)|helper|pomocnik|równolegl|parallel|(ask|zapytaj|spytaj|poproś|skonsultuj)\b.*\b(claude|gpt|codex|gemini|deepseek|model)/iu;
     const visualRequest = /quiz|\btest|przetestuj|odpytaj|egzamin|flashcard|fiszk|chart|wykres|slide|slajd|prezentac|diagram|visual|wizualn|graficzn|narysuj|infograf|mapę|mapa|tabel/iu;
-    const visualGuidance = 'Make a quiz with the show_visual tool (kind quiz) only when the user explicitly asks for a quiz, a test or interactive questions with scoring (for example "make a quiz", "zrób quiz", "przetestuj mnie"). Examples, exercises, practice problems, "another example" and explanations are written as ordinary text, with LaTeX for formulas, and are never turned into a quiz. Use show_visual for charts, diagrams, presentations and tables only when the user asks for such a graphic or a comparison, or when it is clearly clearer than text. For anything visual that the other kinds cannot draw (a periodic table, a map, an illustration, an infographic, a mockup, a calendar, a custom layout) use show_visual with kind html: a self-contained HTML fragment with CSS and inline SVG, no scripts or external files, with colors from the CSS variables --v-fg, --v-muted, --v-line, --v-surface and --v-accent. Relay draws it straight into the chat without any frame. When the user asks for something "visually", as a picture, diagram, infographic, map, chart or table of something graphic ("wizualnie", "graficznie", "narysuj", "pokaż jako obraz", "visual representation"), you MUST call show_visual; a text answer is wrong. Never stand in for a graphic with ASCII art, a monospace grid, emoji squares, a markdown table or a code block, and do not offer to build the visual version later: build it now.';
+    const visualGuidance = 'Make a quiz with the show_visual tool (kind quiz) only when the user explicitly asks for a quiz, a test or interactive questions with scoring (for example "make a quiz" or "test me", in any language). Examples, exercises, practice problems, "another example" and explanations are written as ordinary text, with LaTeX for formulas, and are never turned into a quiz. Use show_visual for charts, diagrams, presentations and tables only when the user asks for such a graphic or a comparison, or when it is clearly clearer than text. For anything visual that the other kinds cannot draw (a periodic table, a map, an illustration, an infographic, a mockup, a calendar, a custom layout) use show_visual with kind html: a self-contained HTML fragment with CSS and inline SVG, no scripts or external files, with colors from the CSS variables --v-fg, --v-muted, --v-line, --v-surface and --v-accent. Relay draws it straight into the chat without any frame. When the user asks for something "visually", as a picture, diagram, infographic, map, chart or table of something graphic ("visually", "draw it", "show it as a picture", "visual representation", in any language), you MUST call show_visual; a text answer is wrong. Never stand in for a graphic with ASCII art, a monospace grid, emoji squares, a markdown table or a code block, and do not offer to build the visual version later: build it now.';
     const memoryGuidance = 'You have long-term memory shared across chats. Call remember_fact when the user asks you to remember something or states a lasting preference or fact about themselves or their work (one short sentence, never secrets). Call forget_fact when they ask you to forget something or correct it. Use saved notes naturally when relevant, and answer questions about what you remember from them. Do not announce memory use unless asked.';
     const memory = mode !== 'chat' && !incognito && Array.isArray(settings?.memory) ? settings.memory.filter((entry) => typeof entry === 'string').slice(0, 16).map((entry) => entry.slice(0, 600)) : [];
     // Each app's model keeps to its own memory; Relay's notes are only for the other (API and local) models. Claude Code
@@ -1932,7 +1927,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         const outcome = await runSearch(context);
         if (outcome.denied) return result({ content: 'Web search was skipped.', label: 'Relay' });
         if (outcome.error) throw new Error(outcome.error);
-        if (webEvidence) addEvidence(conversation.at(-1), webEvidence, false, latestPrompt);
+        if (webEvidence) addEvidence(conversation.at(-1), webEvidence, false);
         else conversation.at(-1).content += '\n\nRelay found no relevant sources for this search. Try a more focused query if needed.';
       } else if (currentPageRequested && browser) {
         const page = await runTool({ function: { name: 'browser_read', arguments: {} } }, context);
@@ -1942,7 +1937,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           + JSON.stringify({ title: page.title, url: page.url, text: page.text.slice(0, 6500), links: page.links.slice(0, 10), buttons: page.buttons });
       } else if (earlierEvidence) {
         webEvidence = earlierEvidence;
-        addEvidence(conversation.at(-1), earlierEvidence, true, messages.at(-1).promptText);
+        addEvidence(conversation.at(-1), earlierEvidence, true);
         report({ label: `Using Web · Reused Sources for “${earlierEvidence.query}”`, sources: earlierEvidence.sources });
       }
 

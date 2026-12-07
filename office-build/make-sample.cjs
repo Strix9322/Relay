@@ -2,17 +2,17 @@
 const ExcelJS = require('exceljs');
 (async () => {
   const book = new ExcelJS.Workbook();
-  const sheet = book.addWorksheet('Raport', { views: [{ state: 'frozen', ySplit: 1 }] });
-  sheet.columns = [{ header: 'Region', width: 18 }, { header: 'Q1', width: 12 }, { header: 'Q2', width: 12 }, { header: 'Suma', width: 14 }];
+  const sheet = book.addWorksheet('Report', { views: [{ state: 'frozen', ySplit: 1 }] });
+  sheet.columns = [{ header: 'Region', width: 18 }, { header: 'Q1', width: 12 }, { header: 'Q2', width: 12 }, { header: 'Total', width: 14 }];
   sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
-  const rows = [['Północ', 1200, 1500], ['Południe', 900, 1100], ['Wschód', 1750, 1600], ['Zachód', 640, 980]];
+  const rows = [['North', 1200, 1500], ['South', 900, 1100], ['East', 1750, 1600], ['West', 640, 980]];
   rows.forEach(([name, a, b], index) => {
     const row = sheet.addRow([name, a, b]);
     row.getCell(4).value = { formula: `B${index + 2}+C${index + 2}`, result: a + b };
     for (const n of [2, 3, 4]) row.getCell(n).numFmt = '#,##0';
   });
-  const total = sheet.addRow(['Razem']);
+  const total = sheet.addRow(['Sum']);
   total.getCell(2).value = { formula: 'SUM(B2:B5)', result: 4490 };
   total.getCell(3).value = { formula: 'SUM(C2:C5)', result: 5180 };
   total.getCell(4).value = { formula: 'SUM(D2:D5)', result: 9670 };

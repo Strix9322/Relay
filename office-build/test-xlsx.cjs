@@ -10,40 +10,40 @@ const ExcelJS = require('exceljs');
   const { fromXlsx, toXlsx } = require(out);
 
   const book = new ExcelJS.Workbook();
-  const sheet = book.addWorksheet('Budżet', { properties: { tabColor: { argb: 'FF4472C4' } }, views: [{ state: 'frozen', xSplit: 1, ySplit: 1, showGridLines: false }] });
+  const sheet = book.addWorksheet('Budget', { properties: { tabColor: { argb: 'FF4472C4' } }, views: [{ state: 'frozen', xSplit: 1, ySplit: 1, showGridLines: false }] });
   sheet.columns = [{ width: 24 }, { width: 14 }, { width: 14 }];
-  sheet.getRow(1).values = ['Pozycja', 'Kwartał 1', 'Kwartał 2'];
+  sheet.getRow(1).values = ['Item', 'Quarter 1', 'Quarter 2'];
   sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 12, name: 'Calibri' };
   sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
   sheet.getRow(1).alignment = { horizontal: 'center', vertical: 'middle' };
   sheet.getRow(1).height = 24;
-  sheet.addRow(['Sprzedaż', 1250.5, 1800]);
-  sheet.addRow(['Koszty', 800, 950.25]);
-  const total = sheet.addRow(['Zysk']);
+  sheet.addRow(['Sales', 1250.5, 1800]);
+  sheet.addRow(['Costs', 800, 950.25]);
+  const total = sheet.addRow(['Profit']);
   total.getCell(2).value = { formula: 'B2-B3', result: 450.5 };
   total.getCell(3).value = { formula: 'C2-C3', result: 849.75 };
   for (const cell of [2, 3].map((n) => sheet.getCell(2, n)).concat([2, 3].map((n) => sheet.getCell(3, n)), [2, 3].map((n) => sheet.getCell(4, n)))) cell.numFmt = '#,##0.00 "zł"';
   sheet.getCell('A4').border = { top: { style: 'thin' }, bottom: { style: 'double' } };
   sheet.getCell('A4').font = { bold: true, italic: true, underline: true };
-  sheet.addRow(['Data', new Date(Date.UTC(2026, 10, 24))]).getCell(2).numFmt = 'dd.mm.yyyy';
+  sheet.addRow(['Date', new Date(Date.UTC(2026, 10, 24))]).getCell(2).numFmt = 'dd.mm.yyyy';
   sheet.getCell('A6').value = { text: 'Relay', hyperlink: 'https://example.com' };
   sheet.mergeCells('A8:C8');
-  sheet.getCell('A8').value = 'Scalona komórka';
+  sheet.getCell('A8').value = 'Merged cell';
   sheet.getCell('A8').alignment = { wrapText: true, horizontal: 'center' };
   sheet.getCell('B9').value = true;
   sheet.getCell('A9').fill = { type: 'pattern', pattern: 'solid', fgColor: { theme: 4, tint: 0.6 } };
-  sheet.dataValidations.add('B10', { type: 'list', allowBlank: true, formulae: ['"Tak,Nie"'] });
-  book.addWorksheet('Pusty');
+  sheet.dataValidations.add('B10', { type: 'list', allowBlank: true, formulae: ['"Yes,No"'] });
+  book.addWorksheet('Empty');
   const original = Buffer.from(await book.xlsx.writeBuffer());
 
-  const data = await fromXlsx(original, 'Budżet.xlsx');
+  const data = await fromXlsx(original, 'Budget.xlsx');
   assert.equal(data.sheetOrder.length, 2);
   const first = data.sheets[data.sheetOrder[0]];
-  assert.equal(first.name, 'Budżet');
+  assert.equal(first.name, 'Budget');
   assert.deepEqual(first.freeze, { xSplit: 1, ySplit: 1, startRow: 1, startColumn: 1 });
   assert.equal(first.showGridlines, 0);
   assert.equal(first.tabColor, '#4472C4');
-  assert.equal(first.cellData[0][0].v, 'Pozycja');
+  assert.equal(first.cellData[0][0].v, 'Item');
   assert.equal(data.styles[first.cellData[0][0].s].bl, 1);
   assert.equal(data.styles[first.cellData[0][0].s].bg.rgb, '#1F4E78');
   assert.equal(data.styles[first.cellData[0][0].s].ht, 2);
@@ -62,8 +62,8 @@ const ExcelJS = require('exceljs');
   const back = Buffer.from(await toXlsx(data));
   const again = new ExcelJS.Workbook();
   await again.xlsx.load(back);
-  const s = again.getWorksheet('Budżet');
-  assert.equal(s.getCell('A1').value, 'Pozycja');
+  const s = again.getWorksheet('Budget');
+  assert.equal(s.getCell('A1').value, 'Item');
   assert.equal(s.getCell('A1').font.bold, true);
   assert.equal(s.getCell('A1').fill.fgColor.argb, 'FF1F4E78');
   assert.equal(s.getCell('A1').alignment.horizontal, 'center');
@@ -82,16 +82,16 @@ const ExcelJS = require('exceljs');
   assert.equal(s.getColumn(1).width, 24);
   assert.equal(s.getRow(1).height, 24);
   assert.equal(s.getCell('B10').dataValidation.type, 'list');
-  assert.equal(again.getWorksheet('Pusty').name, 'Pusty');
+  assert.equal(again.getWorksheet('Empty').name, 'Empty');
   // shapes, ink and conversations
   {
     const body = (text) => ({ dataStream: text + '\r\n' });
     const drawing = (id, left, data) => ({ drawingId: id, drawingType: 8, componentKey: 'RelayShape', data, transform: { left, top: 100, width: 120, height: 60 }, sheetTransform: { from: { column: 4, columnOffset: 5, row: 3, rowOffset: 2 }, to: { column: 6, columnOffset: 5, row: 6, rowOffset: 2 } } });
-    const shapes = { a: { shape: 'ellipse', fill: '#70AD47', line: { color: '#112233', width: 2 }, text: 'Krok <1>\nB', color: '#FFFFFF', size: 12 }, b: { shape: 'line', line: { color: '#FF0000', width: 2.25 }, flip: true, text: '', size: 11, color: '#FFFFFF' }, c: { points: [[0, 0], [0.5, 1], [1, 0.2]], line: { color: '#0070C0', width: 2.25 }, opacity: 0.5 } };
+    const shapes = { a: { shape: 'ellipse', fill: '#70AD47', line: { color: '#112233', width: 2 }, text: 'Step <1>\nB', color: '#FFFFFF', size: 12 }, b: { shape: 'line', line: { color: '#FF0000', width: 2.25 }, flip: true, text: '', size: 11, color: '#FFFFFF' }, c: { points: [[0, 0], [0.5, 1], [1, 0.2]], line: { color: '#0070C0', width: 2.25 }, opacity: 0.5 } };
     const book3 = { id: 'b', name: 'S', sheetOrder: ['s1', 's2'], styles: {}, sheets: { s1: { id: 's1', name: 'One', cellData: { 0: { 0: { v: 1 } } }, rowCount: 100, columnCount: 20 }, s2: { id: 's2', name: 'Two', cellData: {}, rowCount: 100, columnCount: 20 } }, resources: [
       { name: 'SHEET_DRAWING_PLUGIN', data: JSON.stringify({ s1: { order: ['a', 'b', 'c'], data: Object.fromEntries(Object.entries(shapes).map(([id, data], at) => [id, drawing(id, 100 * at, data)])) } }) },
-      { name: 'SHEET_NOTE_PLUGIN', data: JSON.stringify({ s1: { 5: { 5: { row: 5, col: 5, note: 'zwykła notatka' } } } }) },
-      { name: 'SHEET_UNIVER_THREAD_COMMENT_PLUGIN', data: JSON.stringify({ s1: [{ id: 'x1', threadId: 'x1', ref: 'A1', dT: '2026/11/25 10:00', personId: 'You', text: body('Czy to <dobrze>?'), resolved: true, children: [{ id: 'x2', threadId: 'x1', parentId: 'x1', dT: '2026/11/25 10:05', personId: 'AI', text: body('Tak & nie') }] }], s2: [{ id: 'y1', threadId: 'y1', ref: 'B2', dT: '2026/11/25 10:00', personId: 'You', text: body('Drugi') }] }) }] };
+      { name: 'SHEET_NOTE_PLUGIN', data: JSON.stringify({ s1: { 5: { 5: { row: 5, col: 5, note: 'plain note' } } } }) },
+      { name: 'SHEET_UNIVER_THREAD_COMMENT_PLUGIN', data: JSON.stringify({ s1: [{ id: 'x1', threadId: 'x1', ref: 'A1', dT: '2026/11/25 10:00', personId: 'You', text: body('Is this <right>?'), resolved: true, children: [{ id: 'x2', threadId: 'x1', parentId: 'x1', dT: '2026/11/25 10:05', personId: 'AI', text: body('Yes & no') }] }], s2: [{ id: 'y1', threadId: 'y1', ref: 'B2', dT: '2026/11/25 10:00', personId: 'You', text: body('Drugi') }] }) }] };
     const file = Buffer.from(await toXlsx(book3));
     if (process.argv[2]) require('node:fs').writeFileSync(process.argv[2], file);
     const again = await fromXlsx(file, 'S.xlsx');
@@ -104,10 +104,10 @@ const ExcelJS = require('exceljs');
     assert.equal(found[2].data.points.length, 3); assert.equal(found[2].data.opacity, 0.5);
     assert.equal(Math.round(found[0].transform.width), 120);
     const talk = read('SHEET_UNIVER_THREAD_COMMENT_PLUGIN');
-    assert.equal(talk[first][0].ref, 'A1'); assert.equal(talk[first][0].resolved, true); assert.equal(talk[first][0].text.dataStream, 'Czy to <dobrze>?\r\n');
+    assert.equal(talk[first][0].ref, 'A1'); assert.equal(talk[first][0].resolved, true); assert.equal(talk[first][0].text.dataStream, 'Is this <right>?\r\n');
     assert.equal(talk[first][0].children[0].personId, 'AI'); assert.equal(talk[second][0].ref, 'B2');
     const oldNotes = read('SHEET_NOTE_PLUGIN')[first];
-    assert.deepEqual(Object.values(oldNotes).flatMap((row) => Object.values(row)).map((note) => note.note), ['zwykła notatka']);
+    assert.deepEqual(Object.values(oldNotes).flatMap((row) => Object.values(row)).map((note) => note.note), ['plain note']);
   }
   console.log('xlsx round trip: ok');
   require('node:fs').rmSync(out, { force: true });

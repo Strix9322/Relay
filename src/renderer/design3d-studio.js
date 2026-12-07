@@ -1272,7 +1272,7 @@
         const costText = cost === null ? '' : cost === 0 ? 'Free' : (typeof money === 'function' ? money(cost) : '');
         const fmt = typeof usageFormat !== 'undefined' ? usageFormat : new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
         if (total) actions.append(el('span', { class: 'message-usage', title: `${(usage.input ?? 0).toLocaleString('en')} input · ${(usage.output ?? 0).toLocaleString('en')} output` }, `${fmt.format(total)} tokens${costText ? ' · ' + costText : ''}`));
-        if (usage.at && typeof friendlyTime === 'function') actions.append(el('span', { class: 'message-date', title: new Date(usage.at).toLocaleString() }, friendlyTime(usage.at)));
+        if (usage.at && typeof friendlyTime === 'function') actions.append(el('span', { class: 'message-date', title: new Date(usage.at).toLocaleString('en-GB') }, friendlyTime(usage.at)));
       }
       turn.row.append(actions);
     }
@@ -2797,7 +2797,7 @@
       const unit = sess.scene?.units || 'cm';
       const fmt = (n) => n.toFixed(2);
       if (!meshes) { ui.statsEl.textContent = 'Empty scene · describe a model in the chat'; return; }
-      ui.statsEl.innerHTML = `<strong>${fmt(size.x)} × ${fmt(size.y)} × ${fmt(size.z)}</strong> ${unit} · ${meshes} meshes · ${Math.round(tris).toLocaleString()} tris`;
+      ui.statsEl.innerHTML = `<strong>${fmt(size.x)} × ${fmt(size.y)} × ${fmt(size.z)}</strong> ${unit} · ${meshes} meshes · ${Math.round(tris).toLocaleString('en')} tris`;
     }
 
     function applyShading(mode) {

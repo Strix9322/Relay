@@ -163,10 +163,10 @@ test('whiteboard_draw places local workspace images (path or local url) and last
     assert.equal(received.at(-1).images.length, 1);
     assert.match(received.at(-1).images[0].src, /^data:image\/png;base64,/);
 
-    const res2 = await runTool({ function: { name: 'whiteboard_draw', arguments: { mode: 'add', pictures: [{ url: filePath, caption: 'Buźka' }] } } }, context);
+    const res2 = await runTool({ function: { name: 'whiteboard_draw', arguments: { mode: 'add', pictures: [{ url: filePath, caption: 'Smiley' }] } } }, context);
     assert.equal(res2.ok, true);
     assert.equal(received.at(-1).images.length, 1);
-    assert.equal(received.at(-1).images[0].caption, 'Buźka');
+    assert.equal(received.at(-1).images[0].caption, 'Smiley');
 
     const res3 = await runTool({ function: { name: 'whiteboard_draw', arguments: { mode: 'add', pictures: [{ source: 'last_generated', width: 300 }] } } }, context);
     assert.equal(res3.ok, true);

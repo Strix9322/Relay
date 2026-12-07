@@ -434,7 +434,7 @@ export function createWordEditor(container, initial = {}) {
     if (commentPane.hidden) return;
     const list = shownComments();
     commentPane.replaceChildren(element('h3', {}, 'Comments'), ...(list.length ? list.map(({ id, entry, range }) => element('div', { class: 'word-comment-card' + (entry.resolved ? ' resolved' : ''), onclick: (event) => { if (!event.target.closest('button')) editor.chain().focus().setTextSelection(range.from).scrollIntoView().run(); } },
-      element('strong', {}, entry.author || 'Author'), element('time', {}, entry.date ? new Date(entry.date).toLocaleString() : ''), element('blockquote', {}, editor.state.doc.textBetween(range.from, range.to, ' ').slice(0, 90)), element('p', {}, entry.text), ...(entry.replies ?? []).map((reply) => element('p', { class: 'word-reply' }, (reply.author ? reply.author + ': ' : '') + reply.text)),
+      element('strong', {}, entry.author || 'Author'), element('time', {}, entry.date ? new Date(entry.date).toLocaleString('en-GB') : ''), element('blockquote', {}, editor.state.doc.textBetween(range.from, range.to, ' ').slice(0, 90)), element('p', {}, entry.text), ...(entry.replies ?? []).map((reply) => element('p', { class: 'word-reply' }, (reply.author ? reply.author + ': ' : '') + reply.text)),
       element('div', { class: 'word-comment-actions' }, element('button', { type: 'button', onclick: async () => { const text = await question('Reply'); if (text?.trim()) { (entry.replies ??= []).push({ text: text.trim(), author, date: new Date().toISOString() }); drawComments(); notify(); } } }, 'Reply'), element('button', { type: 'button', onclick: () => { entry.resolved = !entry.resolved; drawComments(); notify(); } }, entry.resolved ? 'Reopen' : 'Resolve'), element('button', { type: 'button', onclick: () => removeComment(id) }, 'Delete')))) : [element('p', {}, 'No comments. Select text and choose New Comment.')]));
   }
   listeners.add(() => drawComments());
@@ -565,7 +565,7 @@ export function createWordEditor(container, initial = {}) {
     closers.push((event) => { if (!wrapper.contains(event.target)) menu.hidden = true; });
     return wrapper;
   };
-  const dateText = () => new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  const dateText = () => new Date().toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' });
   const headings = () => { const items = []; editor.state.doc.descendants((node) => { if (node.type.name === 'heading' && node.textContent.trim()) items.push({ level: node.attrs.level, text: node.textContent }); }); return items; };
   const insertContents = () => { const { $from } = editor.state.selection; editor.chain().focus().insertContentAt($from.depth ? $from.before(1) : $from.pos, { type: 'contents' }).run(); };
   const statistics = () => {
@@ -635,7 +635,7 @@ export function createWordEditor(container, initial = {}) {
     button('quotes', 'Quote', () => chain().toggleBlockquote().run(), () => editor.isActive('blockquote'), 'Quote'),
     button('code-block', 'Code block', () => chain().toggleCodeBlock().run(), () => editor.isActive('codeBlock'), 'Code'),
     button('calendar-blank', 'Date', () => chain().insertContent(dateText()).run(), null, 'Date'),
-    button('clock', 'Date and time', () => chain().insertContent(new Date().toLocaleString()).run(), null, 'Time'))];
+    button('clock', 'Date and time', () => chain().insertContent(new Date().toLocaleString('en-GB')).run(), null, 'Time'))];
 
   const references = [element('div', { class: 'word-flat' },
     button('list-dashes', 'Insert a table of contents made of the headings', insertContents, null, 'Table of Contents'),

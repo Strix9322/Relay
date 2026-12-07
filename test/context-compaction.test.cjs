@@ -55,7 +55,7 @@ test('estimateContextMessages attributes multi-turn context growth to Messages w
       usage: { input: 40088, output: 12, contextTokens: 40100, contextWindow: 1000000, provider: 'antigravity', model: 'gemini-4-neon' },
     }),
     turn('user', 'open browser and browse'),
-    turn('assistant', 'Zrobiłem krótką rundkę po sieci.', {
+    turn('assistant', 'I did a quick round of the web.', {
       provider: 'antigravity',
       model: 'gemini-4-neon',
       usage: { input: 545000, output: 2490, contextTokens: 49500, contextWindow: 1000000, provider: 'antigravity', model: 'gemini-4-neon' },
