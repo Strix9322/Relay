@@ -461,6 +461,8 @@ async function syncHistoryImages(records, sources) {
     tx.onabort = () => reject(tx.error);
   });
 }
+let historySaveFailed = false;
+let historyRetryTimer = 0;
 function persistHistoryDelta({ upsert, order, sources, pruneImages, fullRecords }) {
   imageSaveQueue = imageSaveQueue.then(async () => {
     if (pruneImages) {
@@ -479,7 +481,22 @@ function persistHistoryDelta({ upsert, order, sources, pruneImages, fullRecords 
       await window.relayHistory.clear();
     }
     try { localStorage.removeItem(historyKey); } catch { /* the legacy copy is optional */ }
-  }).catch(() => setChatStatus('Could not save this conversation and its images on this device.'));
+  }).then(() => {
+    if (!historySaveFailed) return;
+    historySaveFailed = false;
+    clearTimeout(historyRetryTimer);
+    setChatStatus('');
+  }).catch((error) => {
+    // Nothing was stored, so these conversations still count as unsaved and go out again.
+    for (const record of upsert) savedConvMeta.delete(record.id);
+    if (pruneImages) historyImagesNeedPrune = true;
+    clearTimeout(historyRetryTimer);
+    historyRetryTimer = setTimeout(() => flushSaveConversations(), 15000);
+    if (historySaveFailed) return;
+    historySaveFailed = true;
+    const full = /disk is full|quota|ENOSPC|no space/i.test(`${error?.name} ${error?.message}`);
+    setChatStatus(full ? 'Not saved yet: the disk is full. Free some space and Relay will save it.' : 'Could not save this conversation yet. Relay will keep trying; check that the disk has free space.');
+  });
   return imageSaveQueue;
 }
 async function hydrateImages(history) {
