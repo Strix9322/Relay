@@ -274,6 +274,24 @@ function parseCustomModels(raw) {
   return [...new Set(items.map((item) => String(item).trim()).filter((id) => validId(id)))].slice(0, 100);
 }
 
+// DeepSeek's own web tools run on its servers. Progress comes in server_tool_event beside delta, one call at a time;
+// the last chunk repeats all of them in server_tool_calls (steps, each with calls), used only if no progress came.
+function serverToolSteps(choice, seen) {
+  const step = (call, done) => ({
+    queries: [call?.action?.queries ?? call?.action?.query ?? []].flat().filter((query) => typeof query === 'string' && query.trim()),
+    reads: [call?.action?.url ?? []].flat().filter((url) => typeof url === 'string'),
+    done, failed: call?.status === 'failed',
+  });
+  const event = choice.server_tool_event;
+  if (event?.type === 'call_started' || event?.type === 'call_completed') {
+    seen.events = true;
+    return [step(event.call, event.type === 'call_completed')];
+  }
+  const summary = choice.delta?.server_tool_calls ?? choice.message?.server_tool_calls;
+  if (seen.events || !Array.isArray(summary)) return [];
+  return summary.flatMap((entry) => entry?.calls ?? []).map((call) => step(call, true));
+}
+
 function createProviders() {
   const keyFile = (id) => path.join(app.getPath('userData'), `${id}-key.bin`);
   const configFile = () => path.join(app.getPath('userData'), 'providers-config.json');
@@ -635,6 +653,7 @@ function createProviders() {
       prompt_eval_count: usage?.prompt_tokens, eval_count: usage?.completion_tokens,
       prompt_cache_count: usage?.prompt_tokens_details?.cached_tokens ?? usage?.prompt_cache_hit_tokens ?? 0,
     });
+    const serverTools = {};
     for await (const data of sse(response)) {
       if (data === '[DONE]') break;
       let event;
@@ -654,14 +673,7 @@ function createProviders() {
         call.args += part.function?.arguments ?? '';
       }
       const delta = choice.delta ?? {};
-      // DeepSeek's own web search runs on its servers; its calls and citations are shown as a "Using Web" step.
-      const serverCalls = delta.server_tool_calls ?? choice.message?.server_tool_calls;
-      if (Array.isArray(serverCalls) && serverCalls.length) {
-        const queries = serverCalls.flatMap((call) => call?.input?.queries ?? call?.queries ?? call?.arguments?.queries ?? (call?.input?.query ?? call?.query ? [call.input?.query ?? call.query] : []))
-          .filter((query) => typeof query === 'string' && query.trim());
-        const reads = serverCalls.flatMap((call) => call?.input?.url ?? call?.url ?? []).filter((url) => typeof url === 'string');
-        yield { message: { webSearch: { queries, reads } } };
-      }
+      for (const webSearch of serverToolSteps(choice, serverTools)) yield { message: { webSearch } };
       const citations = (delta.annotations ?? choice.message?.annotations ?? [])
         .map((item) => item?.url_citation ?? item).filter((item) => typeof item?.url === 'string')
         .map((item) => ({ title: String(item.title ?? item.url), url: item.url }));
@@ -930,4 +942,4 @@ function createProviders() {
   return { configure, list, status, connect, editorInfill, reasoning, openConsole, balance, modelInfo, priceList, imageModels, generateImage, visualCapabilities, ensureCapabilities, ids: Object.keys(catalog) };
 }
 
-module.exports = { createProviders, providerCatalog: catalog };
+module.exports = { createProviders, providerCatalog: catalog, serverToolSteps };

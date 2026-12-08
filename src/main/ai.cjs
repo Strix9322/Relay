@@ -2055,7 +2055,11 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
               report({ label: 'Using Web · Read ' + nativeSources.length + ' source' + (nativeSources.length === 1 ? '' : 's'), query: nativeQuery || 'web search', sources: nativeSources.slice(0, 8) });
             } else {
               if (web.queries?.length) nativeQuery = web.queries[0];
-              report({ label: 'Using Web · ' + (web.queries?.length ? 'Searching for ' + web.queries.map((item) => '“' + item + '”').join(', ') : web.reads?.length ? 'Reading ' + web.reads[0] : 'Searching the web') });
+              // The same step row as Relay's own search: it says what is happening, then what was done.
+              const quoted = web.queries?.map((item) => '“' + item + '”').join(', ');
+              const verb = web.failed ? ['', 'Could not search for ', 'Could not read '] : web.done ? ['', 'Searched for ', 'Read '] : ['', 'Searching for ', 'Reading '];
+              const what = quoted ? verb[1] + quoted : web.reads?.length ? verb[2] + web.reads[0] : web.done ? 'Searched the web' : 'Searching the web';
+              report({ label: 'Using Web · ' + what, ...(web.done ? { searchFinished: true } : { searching: true }) });
             }
             continue;
           }
