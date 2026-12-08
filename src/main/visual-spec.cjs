@@ -94,7 +94,7 @@ const optionalText = (value, max) => { const clean = longText(value, max); retur
 
 function cleanQuiz(input, dropped = []) {
   const questions = [];
-  for (const [position, raw] of (Array.isArray(input) ? input : []).slice(0, 30).entries()) {
+  for (const [position, raw] of (Array.isArray(input) ? input : []).entries()) {
     if (!raw || typeof raw !== 'object') { dropped.push(position + 1); continue; }
     const options = (Array.isArray(raw.options) ? raw.options : []).slice(0, 6).map((option) => text(String(option ?? ''), 220)).filter(Boolean);
     const answers = (Array.isArray(raw.answers) ? raw.answers : Number.isInteger(raw.answer) ? [raw.answer] : [])
