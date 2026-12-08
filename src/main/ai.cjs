@@ -1159,6 +1159,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     let delegationText = delegationGuidance;
     const modelCache = new Map();
     const providerAliases = { codex: ['codex', 'chatgpt', 'gpt', 'openai'], claude: ['claude', 'anthropic'], anthropic: ['claude', 'anthropic'], xai: ['grok', 'xai'], antigravity: ['antigravity', 'gemini'], deepseek: ['deepseek'], local: ['ollama', 'local'] };
+    const helperAgents = ['claude', 'codex', 'antigravity'];   // subscription agents a helper can run on
     const knownProviders = () => [...new Set([...providers.ids, ...cliAgents.ids, 'local'])];
     const withTimeout = (promise, ms) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
     async function modelsOf(target) {
@@ -1192,14 +1193,14 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         const others = providers.ids.length ? (await withTimeout(providers.status(), 2000) ?? []).filter((entry) => entry.configured && entry.id !== provider).map((entry) => entry.id) : [];
         // The subscription agents (Claude Code, Codex) with their models: "through my Claude subscription" means provider claude.
         const agentLines = [];
-        for (const agent of cliAgents.ids.filter((agent) => agent !== provider && ['claude', 'codex'].includes(agent))) {
-          const names = (await modelsOf(agent)).slice(0, 6);
+        for (const agent of cliAgents.ids.filter((agent) => agent !== provider && helperAgents.includes(agent))) {
+          const names = (await modelsOf(agent)).slice(0, 10);
           if (names.length) agentLines.push(agent + ' (subscription): ' + names.join(', '));
         }
         return '\nModels you may give helpers (field model, optional effort): ' + (lines.length ? lines.join('; ') : 'only your own') + '.'
           + (agentLines.length ? ' Through the user\'s subscriptions (set provider and model): ' + agentLines.join('; ') + '.' : '')
           + (others.length ? ' API providers that are set up (provider: its own model ids): ' + (await Promise.all(others.map(async (name) => name + (name === 'openrouter' ? ' (last resort)' : ': ' + ((await modelsOf(name)).slice(0, 6).join(', ') || 'any'))))).join('; ') + '.' : '')
-          + ' Use another provider only when the user asks for it by name. When they say subscription, use the subscription agent, not an API provider. OpenRouter is the last resort: use it only for a model no other connected provider has (Relay asks the user first), and never pick it just because it lists the model. The report says which model really ran (model_used); state that, and never claim a model you did not verify. Every report also has tokens_used (input, output, total) and cost_usd; the result has total_tokens_used and total_cost_usd. When the user asks what the helpers used or cost, answer from those numbers (say when a cost is unknown or only an estimate for a subscription), and do not say the usage is unknown.';
+          + ' Use another provider only when the user asks for it by name. When they say subscription, use the subscription agent, not an API provider. Gemini models run through antigravity (provider: antigravity). OpenRouter is the last resort: use it only for a model no other connected provider has (Relay asks the user first), and never pick it just because it lists the model. The report says which model really ran (model_used); state that, and never claim a model you did not verify. Every report also has tokens_used (input, output, total) and cost_usd; the result has total_tokens_used and total_cost_usd. When the user asks what the helpers used or cost, answer from those numbers (say when a cost is unknown or only an estimate for a subscription), and do not say the usage is unknown.';
       } catch { return ''; }
     }
     // What the user asked for counts from the whole conversation: a later "do it again" still means the models named before.
@@ -1246,7 +1247,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         let match = target !== 'openrouter' || wantsRouter ? findModel(available, task.model) : undefined;
         if (!match) {
           const configured = providers.ids.length ? (await withTimeout(providers.status(), 2000) ?? []).filter((entry) => entry.configured).map((entry) => entry.id) : [];
-          const candidates = [...(target === 'openrouter' ? [] : [target]), ...cliAgents.ids.filter((agent) => ['claude', 'codex'].includes(agent)), ...configured, 'local'].filter((id, at, all) => id !== 'openrouter' && all.indexOf(id) === at);
+          const candidates = [...(target === 'openrouter' ? [] : [target]), ...cliAgents.ids.filter((agent) => helperAgents.includes(agent)), ...configured, 'local'].filter((id, at, all) => id !== 'openrouter' && all.indexOf(id) === at);
           // First the exact model, then the closest one of a provider the user named (DeepSeek's own id for "deepseek-v4.1-flash").
           for (const finder of [findModel, closestModel]) {
             for (const candidate of candidates) {
