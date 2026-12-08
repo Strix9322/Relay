@@ -37,6 +37,14 @@ function relayTool(toolCall) {
   return toolCall.kind === 'other' && /^mcp_relay_/.test(toolCall.name ?? '');
 }
 
+// The CLI's own plumbing around Relay's tools, which show their steps themselves: reading a tool's description file
+// before using it, and the "MCP Tool <name>" entry it files as a shell command. Only what is shown changes.
+const relayFiles = /[\\/]\.gemini[\\/]+antigravity[a-z-]*[\\/]+mcp[\\/]+relay(?:[\\/]|$)/i;
+function plumbingStep(name, input = {}) {
+  if (['Read', 'Glob', 'Grep', 'LS'].includes(name)) return relayFiles.test(String(input.file_path ?? input.path ?? ''));
+  return name === 'Bash' && /^MCP Tool [a-z0-9_]+$/i.test(String(input.command ?? '').trim());
+}
+
 // gemini-4-hydrogen-high, -medium … become one model with reasoning levels.
 const levelNames = ['low', 'medium', 'high', 'xhigh', 'max'];
 function groupModels(list) {
@@ -175,7 +183,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resum
         record?.({ id: update.toolCallId, tool: name === 'Unknown' || !name ? call.title ?? 'tool' : name, input: Object.keys(input ?? {}).length ? input : { title: call.title }, result: output, error: call.status === 'failed' });
         call.recorded = true;
       }
-      if (relayTool(call)) { if (ended) call.ended = true; return; } // Relay shows its own tools itself
+      if (relayTool(call) || plumbingStep(name, input)) { if (ended) call.ended = true; return; } // Relay shows its own tools itself
       if (!known?.shown) {
         call.shown = true;
         if (name === 'Bash') report({ runningCommand: { text: input.command } });
@@ -272,4 +280,4 @@ function parseUsage(text) {
   })).sort((a, b) => a.label.startsWith('5') === b.label.startsWith('5') ? 0 : a.label.startsWith('5') ? -1 : 1);
 }
 
-module.exports = { inputOf, mimeOf, parseUsage, parseModels, probe, run, groupModels, variantOf, permissionFor };
+module.exports = { plumbingStep, inputOf, mimeOf, parseUsage, parseModels, probe, run, groupModels, variantOf, permissionFor };
