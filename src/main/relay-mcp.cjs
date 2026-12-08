@@ -25,7 +25,7 @@ const workerTools = workerMode ? JSON.parse(process.env.RELAY_WORKER_TOOLS).filt
 const available = (name) => workerMode ? name === 'permission' || workerTools.includes(name)
   : name === delegationTool.function.name ? process.env.RELAY_DELEGATES === '1'
   : externalTools.some(tool => tool.name === name) ? Boolean(mcpTurnId) : ['search_web', 'fetch_url'].includes(name) ? Boolean(searchTurnId)
-  : name === 'show_visual' || name === 'show_image' || name === 'ask_user' ? true
+  : name === 'show_visual' || name === 'show_image' || name === 'share_file' || name === 'ask_user' ? true
   : name === 'show_video' ? process.env.RELAY_VIDEO === '1'
   : name === 'update_tasks' ? process.env.RELAY_TASKS === '1'
   : name === 'suggest_code_mode' ? process.env.RELAY_CODE_SUGGEST === '1'
@@ -69,6 +69,7 @@ const tools = [
   ['ask_user', 'Ask the user 1 to 5 short clarifying questions (2 to 4 choices each) above the input box when genuinely unsure and a user preference changes the outcome. The user can skip all questions; if skipped, proceed with sensible defaults.', { questions: { type: 'array', items: { type: 'object', properties: { question: string, options: { type: 'array', items: { type: 'object', properties: { label: string, description: string }, required: ['label'] } }, multi_select: { type: 'boolean' } }, required: ['question', 'options'] } } }, ['questions']],
   ['show_visual', 'Interactive in-chat visual: chart, slides, quiz (scored, ONLY when asked for a quiz/test), html (self-contained HTML+CSS+SVG), layers, flow, tree, timeline, or table.', visualParameters.properties, visualParameters.required],
   ['show_image', 'Display an existing PNG, JPEG or WebP file from the selected workspace directly in the reply. Use a relative path.', { path: string }, ['path']],
+  ['share_file', 'Hand the user a file of the workspace: it appears as a card under your reply. Only for a finished result they would want to open (a report, document, export, a file they asked for), never for files you merely created or edited as part of the work.', { path: string }, ['path']],
   ['show_video', 'Attach an existing MP4 (H.264) or WebM video up to 60 MB from the selected workspace so the user can play it in the reply. Use a relative path.', { path: string }, ['path']],
   ['search_web', 'Search the public web for source links and excerpts. Cite relevant results in the reply. Supply a public query without private data or secrets.', { query: string }, ['query']],
   ['show_web_images', "Show real pictures from the web in the chat as a row of captioned tiles of the same size. Pass one entry per picture with a caption (a short label of 1-4 words, in the user's language) and either url (a direct link to a JPEG, PNG or WebP file that you found with your own web search or fetch; Relay downloads it) or query (a precise English search, for example \"cumulus cloud blue sky\", when you have no link). Use it when the user wants to see how something looks or to compare things visually. Pictures marked missing in the result were not found: retry them with another url or query. Do not mention the source or the captions in your reply; add at most one short sentence.", { title: string, images: { type: 'array', items: { type: 'object', properties: { query: string, url: string, caption: string }, required: ['caption'] } } }, ['images']],

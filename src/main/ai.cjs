@@ -557,7 +557,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       if (agentContext.webPolicy === 'off') return { error: 'Web access is disabled for this turn.' };
     } else if (name === 'search_web' || name === 'fetch_url') {
       if (!agentContext.searchTurnId || searchTurnId !== agentContext.searchTurnId) return { error: 'Web search is unavailable for this turn.' };
-    } else if (typeof name !== 'string' || !(name.startsWith('browser_') || (name.startsWith('vm_') && agentContext.vm) || (name === computerTool[0] && agentContext.computer) || (name === 'relay_panel' && agentContext.ui) || (name === 'update_tasks' && agentContext.agentName === 'Antigravity') || (name === 'suggest_code_mode' && agentContext.codeSuggest) || (/^(?:sheet|doc|slide|office)_/.test(name) && agentContext.tabsUi) || ((name.startsWith('design3d_') || name.startsWith('photo_')) && agentContext.tabsUi) || ['ask_user', 'generate_image', 'show_visual', 'show_image', 'show_video', 'remember_fact', 'forget_fact'].includes(name) || (['run_command', 'start_process', 'process_output', 'stop_process', 'list_processes'].includes(name) && agentContext.commands))) return { error: 'Unknown Relay tool.' };
+    } else if (typeof name !== 'string' || !(name.startsWith('browser_') || (name.startsWith('vm_') && agentContext.vm) || (name === computerTool[0] && agentContext.computer) || (name === 'relay_panel' && agentContext.ui) || (name === 'update_tasks' && agentContext.agentName === 'Antigravity') || (name === 'suggest_code_mode' && agentContext.codeSuggest) || (/^(?:sheet|doc|slide|office)_/.test(name) && agentContext.tabsUi) || ((name.startsWith('design3d_') || name.startsWith('photo_')) && agentContext.tabsUi) || ['ask_user', 'generate_image', 'show_visual', 'show_image', 'show_video', 'share_file', 'remember_fact', 'forget_fact'].includes(name) || (['run_command', 'start_process', 'process_output', 'stop_process', 'list_processes'].includes(name) && agentContext.commands))) return { error: 'Unknown Relay tool.' };
     return runTool({ function: { name, arguments: args && typeof args === 'object' ? args : {} } }, agentContext);
   });
   const pageUrl = pathToFileURL(pagePath).href;
@@ -1674,7 +1674,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           return (visualRequest.test(asked) ? visualGuidance : 'Use show_visual for a chart, diagram or slides when asked or clearly useful; make a quiz only when asked.') + mcpHint;
         })(),
         hasRelayMcp && webPolicy !== 'off' && 'When the user wants to see how something looks (for example four kinds of clouds, compared): find direct image links (JPEG, PNG or WebP files, at least 600 px wide, not small thumbnails) with your own web search and fetch tools, then call the Relay MCP tool show_web_images once with a url and a short caption per picture. Relay downloads them and shows them in the chat in a row of the same size. Do not draw the things yourself, and do not mention the sources or captions in your reply.',
-        hasRelayMcp && 'Use show_image when the user asks to see an existing workspace image in the reply.',
+        hasRelayMcp && 'Use show_image when the user asks to see an existing workspace image in the reply. Files you create or edit are not shown in the chat by themselves: use share_file only for a finished result the user wants to open.',
         ].filter(Boolean);
       const note = noteBlocks.join('\n');
       agentContexts.set(id, context);

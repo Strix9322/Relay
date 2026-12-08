@@ -1886,6 +1886,7 @@ aiService.onTool((id, action) => {
     else if (!action.label) return;
   }
   if (action.steered) { onSteered(turn, action.steered); return; }
+  if (action.sharedFile?.path) (turn.sharedFiles ??= new Map()).set(action.sharedFile.path, action.sharedFile);
   if (action.subagent) { window.updateSubagent?.(action.subagent, turn.owner ?? currentConversation); return; }
   if (action.todos) { window.setTasks?.(action.todos, turn.owner ?? currentConversation); return; }
   if (action.workspaceEdit?.path && turn.owner) {
@@ -2244,22 +2245,13 @@ aiService.onTool((id, action) => {
   if (visible) syncChatScrollPosition();
 });
 
-// Documents the agent made or changed during this turn (PDF, Word, Excel, Markdown ...) show up as cards under its reply;
-// a click opens them in the file viewer. They are found by comparing the workspace with the checkpoint taken before the turn.
-async function attachTurnFiles(turn, response, mode) {
-  if (mode === 'chat' || typeof window.renderFileCards !== 'function' || !window.relayChanges) return;
-  try {
-    const [latest] = await window.relayChanges.list();
-    if (!latest || latest.time < turn.wallStart - 2000) return;
-    const { changes } = await window.relayChanges.compare(latest.id);
-    const files = changes.filter((change) => change.status !== 'deleted' && window.isDocumentFile(change.path)).slice(0, 6).map(({ path }) => ({ path }));
-    if (!files.length) return;
-    const sizes = await window.relayViewer.stat(files.map((file) => file.path)).catch(() => ({}));
-    for (const file of files) file.size = sizes[file.path];
-    response.files = files;
-    if (turn.response?.row?.isConnected) window.renderFileCards(turn.response.row, files);
-    saveConversations();
-  } catch { /* the cards are a convenience */ }
+// The files the agent chose to hand over (share_file) show up as cards under its reply; a click opens them in the file
+// viewer. Files it only edited are not listed here.
+function attachTurnFiles(turn, response) {
+  if (!turn.sharedFiles?.size || typeof window.renderFileCards !== 'function') return;
+  response.files = [...turn.sharedFiles.values()].slice(0, 12);
+  if (turn.response?.row?.isConnected) window.renderFileCards(turn.response.row, response.files);
+  saveConversations();
 }
 
 // A message written while the AI works. It is handed to the running agent at once; the agent takes it in at its next
@@ -2600,7 +2592,7 @@ async function submitPrompt() {
       // Messages the agent took in while it worked come before its reply, which answers them too.
       for (const item of turn.queue ?? []) if (item.delivered && item.message) target.push(item.message);
       target.push(response);
-      void attachTurnFiles(turn, response, mode);
+      attachTurnFiles(turn, response);
     } else {
       turn.response.row.remove();
       for (const item of turn.queue ?? []) if (item.delivered && item.message) target.push(item.message);

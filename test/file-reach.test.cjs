@@ -8,6 +8,24 @@ const { Workspace } = require('../src/main/workspace.cjs');
 
 const temp = (name) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), name)));
 
+test('a file goes to the chat only when the AI shares it', async () => {
+  const root = temp('relay-share-');
+  fs.writeFileSync(path.join(root, 'report.md'), 'done');
+  const workspace = new Workspace(root);
+  const reports = [];
+  const context = { mode: 'auto', commandMode: 'auto', workspace, getWorkspace: () => workspace, signal: new AbortController().signal, report: (action) => reports.push(action) };
+  const call = (name, args) => runTool({ function: { name, arguments: args } }, context);
+  try {
+    await call('write_file', { path: 'notes.txt', content: 'x' });
+    assert.ok(reports.every((action) => !action.sharedFile));
+    assert.equal((await call('share_file', { path: path.join(root, 'report.md') })).shared, 'report.md');
+    assert.deepEqual(reports.at(-1).sharedFile, { path: 'report.md', size: 4 });
+    assert.match((await call('share_file', { path: path.join(os.tmpdir(), 'elsewhere.txt') })).error, /workspace/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('AI file tools reach full paths outside the workspace; relative paths stay in it', async () => {
   const root = temp('relay-ws-');
   const other = temp('relay-other-');
