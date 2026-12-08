@@ -403,12 +403,14 @@
       const clip = (text, length) => { const clean = String(text ?? '').replace(/\s+/g, ' ').trim(); return clean.length > length ? clean.slice(0, length - 1) + '…' : clean; };
       const resultText = () => [
         `I scored ${score} of ${total} points (${percent}%)${spec.title ? ' on the quiz "' + clip(spec.title, 80) + '"' : ''}.`,
-        ...(missed.length ? ['Mistakes (' + missed.length + '):'] : ['No mistakes.']),
+        // The title may promise another number; this is what was really on screen.
+        `Questions in this round: ${questions.length}, all shown to me.`,
+        ...(missed.length ? ['My mistakes (' + missed.length + '), where my answer was wrong:'] : ['No mistakes.']),
         ...missed.map((i) => {
           const item = questions[i];
           const chosen = answers[i] ?? new Set();
           const pick = chosen.size ? `${letters(chosen)} (${clip([...chosen].toSorted((x, y) => x - y).map((o) => item.options[o]).join('; '), 70)})` : 'no answer';
-          return `${i + 1}. ${clip(item.question, 140)} I answered ${pick}; correct: ${letters(new Set(item.answers))} (${clip(item.answers.map((o) => item.options[o]).join('; '), 70)})`;
+          return `${i + 1}. ${clip(item.question, 140)} My wrong answer: ${pick}. Right answer: ${letters(new Set(item.answers))} (${clip(item.answers.map((o) => item.options[o]).join('; '), 70)})`;
         }),
       ].join(String.fromCharCode(10));
       // The result goes to the model with the user's next message, so "i jak?" needs no button.
