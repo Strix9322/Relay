@@ -253,6 +253,8 @@ export const Pages = Extension.create({
           const stride = content + gap;
           const gaps = [...view.dom.querySelectorAll('.word-page-gap')];
           for (const node of gaps) node.style.display = 'none';
+          for (const line of view.dom.querySelectorAll('.word-contents > *')) line.style.marginTop = '';
+          const pushed = []; // entries of a table of contents moved down to the next page
           const origin = view.dom.getBoundingClientRect().top;
           const at = (value) => (value - origin) / zoom;
           const widgets = [];
@@ -281,6 +283,21 @@ export const Pages = Extension.create({
               if (position + node.nodeSize < view.state.doc.content.size) {
                 turn(position + node.nodeSize, bottom, false, 0, view.nodeDOM(position + node.nodeSize));
               }
+              return;
+            }
+            // A table of contents is one block to the editor, so it breaks between its entries by their own margin.
+            if (node.type.name === 'contents') {
+              [...dom.children].forEach((line, index) => {
+                const rect = line.getBoundingClientRect();
+                if (at(rect.bottom) + shift <= pageBottom() + 0.5) return;
+                // The title is not left behind: with no room for the first entry the whole block moves.
+                if (index <= 1 && top + shift > pageTop() + 2) { turn(position, top, false, 0, dom); return; }
+                const height = Math.max(0, (pageIndex + 1) * stride - (at(rect.top) + shift));
+                pushed.push([line, height]);
+                shift += height;
+                pageIndex += 1;
+              });
+              advancePast(bottom);
               return;
             }
             // A heading is not left alone at the foot of a page: when the first line of what follows would not fit, it moves along.
@@ -337,6 +354,7 @@ export const Pages = Extension.create({
           });
           const count = pageIndex + 1;
           for (const node of gaps) node.style.display = '';
+          for (const [line, height] of pushed) line.style.marginTop = height + 'px';
           const set = DecorationSet.create(view.state.doc, widgets.map((entry) => Decoration.widget(entry.position, spacer(entry.height, entry.inline, entry.cols), { side: -1, key: 'gap' + entry.position + ':' + Math.round(entry.height) + ':' + entry.cols, ignoreSelection: true })));
           const same = old.find().map((entry) => entry.from + ':' + entry.spec.key).join() === set.find().map((entry) => entry.from + ':' + entry.spec.key).join();
           if (same) { if (storage.count !== count) { storage.count = count; storage.onLayout?.(count); } } else apply(set, count);
