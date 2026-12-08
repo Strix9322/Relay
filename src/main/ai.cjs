@@ -2045,6 +2045,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           thoughtSent = performance.now();
         };
         let roundStart = null;
+        const requestStart = performance.now(); // the stream sends its request when first read
         for await (const entry of entries) {
           reportImageInput();
           if (entry.error) throw new Error(entry.error);
@@ -2105,7 +2106,13 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           cachedTokens += tokenCount(entry.prompt_cache_count);
           cacheWriteTokens += tokenCount(entry.prompt_cache_write_count);
           contextTokens = tokenCount(entry.prompt_eval_count) + tokenCount(entry.eval_count);
-          if (roundStart !== null) generationMs += performance.now() - roundStart;
+          // Some hosts hold the reply back and send it in one burst; timing only the burst would give an absurd speed
+          // (or none), so such a round is timed from the request.
+          if (roundStart !== null) {
+            const streaming = performance.now() - roundStart;
+            const whole = performance.now() - requestStart;
+            generationMs += streaming >= whole / 4 ? streaming : whole;
+          }
           break;
         }
         if (!finished) throw new Error(providerName + ' closed the reply before it finished.');
