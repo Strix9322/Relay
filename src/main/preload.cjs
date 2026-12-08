@@ -72,6 +72,9 @@ contextBridge.exposeInMainWorld('relayAI', {
   onQuestion(callback) {
     ipcRenderer.on('ai:question', (_event, id, payload) => callback(id, payload));
   },
+  onBackground(callback) {
+    ipcRenderer.on('ai:background', (_event, id, event) => callback(id, event));
+  },
   onTool(callback) {
     ipcRenderer.on('ai:tool', (_event, id, action) => callback(id, action));
   },

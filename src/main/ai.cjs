@@ -26,7 +26,7 @@ const widgetPages = require('./widget-pages.cjs');
 const { apps: connectorApps, createAppConnectors } = require('./app-connectors.cjs');
 const { readClaudeMemory, readAppMemory, memoryPointer, isMemoryFile } = require('./claude-memory.cjs');
 const { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
-  runToolWorker, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
+  runToolWorker, createDelegator, namedHelperModel, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
 const { normalizeServers, createMcpTurn, tools: mcpToolDefinitions } = require('./mcp-client.cjs');
 const { whiteboardInstructions, whiteboardTool, whiteboardDrawTool } = require('./whiteboard-bridge.cjs');
 const http = require('node:http');
@@ -534,7 +534,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
 
   const workerContexts = new Map();
   const scheduleSubagent = createSubagentScheduler();
-  const delegations = new Set();   // the helpers of running turns, so the page can stop one of them
+  const delegations = new Set();   // the helpers of replies, so the page can stop one of them
+  const backgroundStops = new Map();   // reply id -> stops the helpers it left working in the background
   contents.ipc.handle('ai:subagent:stop', (event, id) => {
     if (!trusted(event) || typeof id !== 'string' || id.length > 64) return false;
     for (const turn of delegations) if (turn.cancel(id)) return true;
@@ -770,7 +771,11 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       } finally {
         releaseWake?.();
         // Only remove our own entry: a newer request may already have replaced a stale one.
-        if (action === 'chat') controller.abort();
+        // Stop pressed during the reply stops its helpers too; a reply that ends by itself leaves them working.
+        if (action === 'chat') {
+          if (controller.signal.aborted) backgroundStops.get(payload.id)?.();
+          controller.abort();
+        }
         if (active.get(key)?.controller === controller) active.delete(key);
       }
     });
@@ -1295,8 +1300,10 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       const buildNames = canBuild ? [...readNames, ...workerBuild.filter((name) => name !== 'run_command' || commandsEnabled)] : readNames;
       const toolsOf = (names) => toolsFor(names === buildNames && canBuild ? 'auto' : workerMode, { commandMode: names === buildNames && canBuild ? 'auto' : workerMode }).filter(tool => names.includes(tool.function.name));
       const tools = toolsOf(readNames);
-      const turnHelpers = createSubagentTurn({
-        schedule: scheduleSubagent, signal, emit: subagent => report({ subagent }), announce: (label) => report({ label }),
+      const toPage = (event) => { if (!contents.isDestroyed()) contents.send('ai:background', id, event); };
+      // `signal` here is the reply's own, or for background helpers one that outlives the reply.
+      const makeHelpers = (signal, away) => createSubagentTurn({
+        schedule: scheduleSubagent, signal, emit: subagent => (away ? toPage({ subagent }) : report({ subagent })), announce: away ? undefined : (label) => report({ label }),
         // What a helper cost, in dollars: the user's own rates first, else the OpenRouter price list (when OpenRouter is set up).
         async price({ provider: from, model: name, input, output, cached, cacheWrite }) {
           if (!from || !name) return null;
@@ -1413,8 +1420,32 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           }
         },
       });
-      delegations.add(turnHelpers);
-      return turnHelpers;
+      let toldModel = false;
+      const delegator = createDelegator({
+        create: makeHelpers, signal,
+        // Only the chat can be called back, and nothing can be approved once the reply has ended.
+        background: (args) => settings?.wake === true && args?.wait !== true && Array.isArray(args?.tasks)
+          && (live.mode === 'auto' || live.commandMode === 'auto' || args.tasks.every((task) => task?.role !== 'build')),
+        // Weaker models leave the model fields out and the helpers silently run on the main model.
+        async precheck(args) {
+          if (toldModel || !Array.isArray(args?.tasks) || args.tasks.some((task) => task?.model || task?.provider)) return null;
+          const candidates = [];
+          for (const from of [provider, ...helperAgents.filter((agent) => agent !== provider && cliAgents.ids.includes(agent))]) {
+            for (const name of await modelsOf(from)) candidates.push({ provider: from, model: name });
+          }
+          const latest = messages.findLast((message) => message.role === 'user');
+          const wanted = namedHelperModel(latest?.promptText || latest?.content, candidates, { provider, model });
+          if (!wanted) return null;
+          toldModel = true;
+          return { error: `The user asked for the model ${wanted.model} and no assignment sets it. Call delegate_subagents again with "provider": "${wanted.provider}", "model": "${wanted.model}" (and "effort" if the user gave one) on every assignment.` };
+        },
+        started: (count) => report({ label: `Using Subagents \u00b7 ${count} working in the background` }),
+        finished: (reports, usage) => toPage({ finished: reports, usage: usage.map((entry) => ({ ...entry, provider: entry.provider ?? provider, model: entry.model ?? model })) }),
+        hold: () => holdWake('helpers:' + id),
+      });
+      delegations.add(delegator);
+      backgroundStops.set(id, delegator.stop);
+      return delegator;
     }
     // The user's connectors (claude.ai account, ChatGPT apps), usable by any model of Relay's own tool loop: Claude Code or
     // Codex hold the connection and do the work, Relay shows it as "Using ElevenLabs" and asks first outside Auto mode.
@@ -2302,6 +2333,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
 
   function cancelAll() {
     for (const { controller } of active.values()) controller.abort();
+    for (const stop of backgroundStops.values()) stop();
     for (const token of [...windowWakeTokens]) {
       windowWakeTokens.delete(token);
       releaseWakeLock(token);

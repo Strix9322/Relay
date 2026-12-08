@@ -25,7 +25,7 @@ const delegationTool = {
         effort: { type: 'string', description: 'Optional thinking level for this worker (for example low, medium, high), as far as the model offers it. Match it to how hard the task is.' },
         provider: { type: 'string', description: 'Optional provider for this worker. Only when the user explicitly asked for another provider or model (for example DeepSeek or Claude).' },
       }, required: ['role', 'title', 'brief'] },
-    } }, required: ['tasks'] },
+    }, wait: { type: 'boolean', description: 'Leave out: the subagents work in the background, you end your reply, and Relay calls you back with their reports. Set true only if you must have the reports inside this reply.' } }, required: ['tasks'] },
   },
 };
 
@@ -143,9 +143,7 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
     });
   }
 
-  return {
-    async delegate(args) {
-      signal.throwIfAborted();
+  function read(args) {
       if (!Array.isArray(args?.tasks) || !args.tasks.length || args.tasks.length > 100) return { error: 'Provide one to one hundred independent assignments.' };
       const list = args.tasks.map(task => ({
         role: task?.role, title: typeof task?.title === 'string' ? task.title.trim().slice(0, 90) : '',
@@ -159,6 +157,16 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
       }
       const keys = list.map(task => task.role + ':' + (task.provider ?? '') + ':' + (task.model ?? '') + ':' + task.brief.replace(/\s+/g, ' ').toLowerCase());
       if (new Set([...tasks.keys(), ...keys]).size > 100) return { error: 'This turn has reached its 100-assignment limit. Use the reports already returned.' };
+      return { list, keys };
+  }
+
+  return {
+    check: (args) => read(args).error ? { error: read(args).error } : null,
+    takeUsage() { const all = [...byModel.values()]; byModel.clear(); return all; },
+    async delegate(args) {
+      signal.throwIfAborted();
+      const { list, keys, error } = read(args);
+      if (error) return { error };
       announce?.(`Using Subagents \u00b7 Creating ${list.length} Subagent${list.length === 1 ? '' : 's'}`);
       const results = await Promise.all(list.map((task, i) => {
         if (!tasks.has(keys[i])) tasks.set(keys[i], start(task));
@@ -176,6 +184,57 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
     usageByModel: () => [...byModel.values()],
     cancel(id) { const stop = stops.get(id); if (!stop) return false; stop(); return true; },
   };
+}
+
+// Helpers that can outlive the reply which started them. `create(signal, away)` makes a set of helpers. In the background
+// delegate() answers at once, and when the last helper is done `finished` gets all the reports.
+function createDelegator({ create, signal, background, precheck, started, finished, hold }) {
+  const inline = create(signal, false);
+  let away = null;
+  return {
+    async delegate(args) {
+      const refused = await precheck?.(args);
+      if (refused) return refused;
+      if (!background?.(args)) return inline.delegate(args);
+      if (!away) {
+        const controller = new AbortController();
+        away = { controller, helpers: create(controller.signal, true), pending: 0, reports: new Map() };
+      }
+      const group = away;
+      const problem = group.helpers.check(args);
+      if (problem) return problem;
+      group.pending++;
+      const release = hold?.();
+      group.helpers.delegate(args)
+        .then((result) => { for (const report of result.reports ?? []) group.reports.set(report.id, report); }, () => {})
+        .finally(() => {
+          release?.();
+          if (--group.pending) return;
+          const reports = [...group.reports.values()];
+          group.reports.clear();
+          // Nothing to come back for when the user stopped them.
+          if (!group.controller.signal.aborted && reports.some((report) => report.status !== 'cancelled')) finished(reports, group.helpers.takeUsage());
+        });
+      started?.(args.tasks.length);
+      return { started_in_background: args.tasks.map((task) => task.title),
+        note: 'The subagents are working in the background. Tell the user briefly what they are doing and END your reply now. Relay calls you again with their reports. Do not wait, poll or do their work yourself.' };
+    },
+    usage: () => inline.usage(),
+    usageByModel: () => inline.usageByModel(),
+    cancel: (id) => inline.cancel(id) || Boolean(away?.helpers.cancel(id)),
+    stop: () => away?.controller.abort(),
+  };
+}
+
+// The one helper model the user's message names by a word no other model has ("hydrogen"), when it is not the main one.
+const commonWords = new Set(['gemini', 'claude', 'codex', 'deepseek', 'openai', 'anthropic', 'antigravity', 'model', 'latest', 'preview', 'flash', 'mini', 'large', 'small', 'high', 'medium', 'orchestrator']);
+function namedHelperModel(said, candidates, base) {
+  const text = String(said ?? '').toLowerCase();
+  const wordsOf = (name) => String(name).toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 4 && !/^[0-9]+$/.test(word) && !commonWords.has(word));
+  const hits = candidates.filter((entry) => wordsOf(entry.model).some((word) => text.includes(word)
+    && candidates.filter((other) => wordsOf(other.model).includes(word)).length === 1));
+  if (hits.length !== 1) return null;
+  return hits[0].provider === base.provider && hits[0].model === base.model ? null : hits[0];
 }
 
 async function runToolWorker({ model, think, task, signal, stream, tools, invoke, cleanAnswer }) {
@@ -227,5 +286,5 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
   }
 }
 
-module.exports = { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
+module.exports = { activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, namedHelperModel,
   runToolWorker, workerBuild, workerFiles, workerInstructions, workerWeb };
