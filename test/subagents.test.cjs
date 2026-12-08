@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { activityForTool, runToolWorker, workerLimits } = require('../src/main/subagents.cjs');
+const { activityForTool, runToolWorker } = require('../src/main/subagents.cjs');
 
 // A provider that answers with the given replies, one per round.
 const scripted = (replies, seen = []) => async (body) => {
@@ -24,11 +24,9 @@ test('a tool that throws is reported to the helper, which can go on', async () =
   assert.match(seen[1].messages.at(-1).content, /boom/);
 });
 
-test('a build helper gets more time than one command may take, and more rounds than a reader', async () => {
-  assert.ok(workerLimits.build.time > 600_000);
-  assert.ok(workerLimits.build.rounds > workerLimits.explore.rounds);
+test('a helper keeps working for as many rounds as it needs', async () => {
   let calls = 0;
-  const result = await run(scripted([...Array.from({ length: 20 }, (_, i) => call('read_file', { path: 'f' + i })), { content: 'done' }]), async () => ({ n: calls++ }));
+  const result = await run(scripted([...Array.from({ length: 100 }, (_, i) => call('read_file', { path: 'f' + i })), { content: 'done' }]), async () => ({ n: calls++ }));
   assert.equal(result.content, 'done');
-  assert.equal(calls, 20);
+  assert.equal(calls, 100);
 });

@@ -10,9 +10,6 @@ const workerFiles = ['list_files', 'find_files', 'read_file', 'search_files'];
 const workerWeb = ['search_web', 'fetch_url'];
 // What a build helper may do besides reading: the same editing and command tools as the main agent, in the same workspace.
 const workerBuild = ['write_file', 'replace_text', 'make_directory', 'run_command'];
-// Time and tool rounds per helper. A build helper must outlast the longest command it may run (10 minutes).
-const reader = { time: 10 * 60_000, rounds: 16 };
-const workerLimits = { explore: reader, research: reader, review: reader, build: { time: 30 * 60_000, rounds: 40 } };
 const usageFields = ['inputTokens', 'outputTokens', 'cachedTokens', 'cacheWriteTokens'];
 
 const delegationTool = {
@@ -84,9 +81,8 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
   const byModel = new Map();   // 'provider|model' -> tokens: every helper is priced by the model it really used
 
   function start(task) {
-    const deadline = AbortSignal.timeout(workerLimits[task.role].time);
     const own = new AbortController();
-    const childSignal = AbortSignal.any([signal, deadline, own.signal]);
+    const childSignal = AbortSignal.any([signal, own.signal]);
     const worker = { ...task, id: randomUUID(), status: 'queued', activity: 'Starting', steps: 0, log: [] };
     const publish = () => emit({ ...worker, log: [...worker.log] });
     const report = (activity) => {
@@ -130,11 +126,9 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
       worker.status = 'completed';
       worker.activity = 'Report ready';
     }, childSignal).catch(error => {
-      worker.status = signal.aborted || own.signal.aborted ? 'cancelled' : deadline.aborted ? 'timed_out' : 'failed';
-      worker.activity = { cancelled: 'Stopped', timed_out: 'Time limit reached', failed: 'Could not finish' }[worker.status];
+      worker.status = signal.aborted || own.signal.aborted ? 'cancelled' : 'failed';
+      worker.activity = { cancelled: 'Stopped', failed: 'Could not finish' }[worker.status];
       if (worker.status === 'failed') worker.note = String(error?.message ?? error).slice(0, 320);
-      // The main agent carries on from here instead of from nothing.
-      if (worker.status === 'timed_out' && worker.log.length) worker.note = ('Time limit reached. Last steps: ' + worker.log.slice(-5).map((entry) => entry.activity).join('; ')).slice(0, 600);
     }).then(() => {
       worker.finishedAt = Date.now();
       stops.delete(worker.id);
@@ -188,13 +182,10 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
   const messages = [{ role: 'system', content: workerInstructions(task.role) }, { role: 'user', content: task.brief }];
   const usage = Object.fromEntries(usageFields.map(name => [name, 0]));
   const cache = new Map();
-  const limit = workerLimits[task.role] ?? reader;
-  const wrapUpAt = Date.now() + limit.time * 0.8;   // ask for the report while there is still time to write it
-  for (let round = 0; round < limit.rounds; round++) {
+  // No time or round limit: a helper works until it reports, or until the user stops it.
+  for (let round = 0; ; round++) {
     signal.throwIfAborted();
-    const last = round === limit.rounds - 1 || Date.now() >= wrapUpAt;
-    if (last) messages.push({ role: 'user', content: 'Give your final evidence-based report now.' });
-    const entries = await stream({ model, think, stream: true, messages, tools: last ? undefined : tools, options: { num_predict: 6000 } }, signal);
+    const entries = await stream({ model, think, stream: true, messages, tools, options: { num_predict: 6000 } }, signal);
     let text = '', thinking = '', done = false;
     const calls = [], providerBlocks = [];
     for await (const entry of entries) {
@@ -212,7 +203,7 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
     }
     if (!done) throw new Error('The provider closed the subagent reply early.');
     const content = cleanAnswer(text);
-    if (!calls.length || last) return { ...usage, content };
+    if (!calls.length) return { ...usage, content };
     calls.splice(4);
     calls.forEach((call, index) => { call.id ||= 'worker_' + round + '_' + index; });
     messages.push({ role: 'assistant', content, tool_calls: calls, ...(thinking && { thinking }),
@@ -234,8 +225,7 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
       if (old.content.length > 600) old.content = JSON.stringify({ excerpt: old.content.slice(0, 550), truncated: true });
     }
   }
-  throw new Error('The subagent could not finish its report.');
 }
 
 module.exports = { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
-  runToolWorker, workerBuild, workerFiles, workerInstructions, workerLimits, workerWeb };
+  runToolWorker, workerBuild, workerFiles, workerInstructions, workerWeb };
