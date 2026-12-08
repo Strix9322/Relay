@@ -1596,6 +1596,7 @@ function resolveQuestion(turn = activeTurn, skipped = false) {
   const answers = skipped ? {} : collectQuestionAnswers(pending);
   const allSkipped = skipped || Object.keys(answers).length === 0;
   renderQuestionDock();
+  setActivityLine(turn, 'Thinking…', false);   // the model has the answer now
   aiService.answerQuestion?.(pending.id, allSkipped ? { skipped: true, answers: {} } : { skipped: false, answers });
 }
 
@@ -2019,8 +2020,9 @@ aiService.onTool((id, action) => {
       block.append(summary, text);
       activity.prepend(block);
       turn.thinkingTitle = 'Thinking';
-      setActivityLine(turn, 'Thinking…', false);
     }
+    // Also when it thinks again after a tool or a question: the line must not keep the older action.
+    if (turn.activityCurrent && turn.activityCurrent.textContent !== 'Thinking…') setActivityLine(turn, 'Thinking…', false);
     if (action.thinkingText) {
       const text = block.querySelector('.thinking-text');
       const prevTop = text.scrollTop;
