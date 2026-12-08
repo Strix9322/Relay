@@ -1,6 +1,7 @@
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
@@ -463,4 +464,23 @@ function attachWorkspace(contents, pagePath, initialRoot) {
   return getter;
 }
 
-module.exports = { attachWorkspace, Workspace, fileSegments, ensureInside };
+// Where the path of an AI file tool leads. A relative path stays in the workspace; a full path (or one that climbs out
+// with "..") reaches that place anywhere on the computer. The workspace is where the work lives, not a fence.
+function reach(workspace, given, folder = false) {
+  const text = typeof given === 'string' ? given.trim().replace(/^~(?=[\\/]|$)/, () => os.homedir()) : '';
+  const stay = { space: workspace, relative: text, outside: false };
+  if (!text || text === '.') return { ...stay, relative: '' };
+  let absolute = path.resolve(workspace.root, text);
+  const inside = path.relative(workspace.root, absolute);
+  if (inside !== '..' && !inside.startsWith('..' + path.sep) && !path.isAbsolute(inside)) {
+    return path.isAbsolute(text) ? { ...stay, relative: inside.replaceAll('\\', '/') } : stay;
+  }
+  if (folder) {
+    try { absolute = fsSync.realpathSync(absolute); } catch { /* the listing reports it */ }
+    return { space: new Workspace(absolute), relative: '', outside: true, shown: absolute };
+  }
+  const drive = path.parse(absolute).root;
+  return { space: new Workspace(drive), relative: absolute.slice(drive.length).replaceAll('\\', '/'), outside: true, shown: absolute };
+}
+
+module.exports = { attachWorkspace, Workspace, fileSegments, ensureInside, reach };
