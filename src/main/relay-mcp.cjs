@@ -19,11 +19,11 @@ const { officeToolDefinitions } = require('./office-tools.cjs');
 const { design3dToolDefinitions } = require('./design3d-tools.cjs');
 const { photoToolDefinitions } = require('./photo-tools.cjs');
 const { computerTool } = require('./computer-tools.cjs');
-const { delegationTool, workerBuild, workerFiles, workerWeb } = require('./subagents.cjs');
+const { delegationTool, waitTool, workerBuild, workerFiles, workerWeb } = require('./subagents.cjs');
 const workerMode = Boolean(process.env.RELAY_WORKER_TOOLS);
 const workerTools = workerMode ? JSON.parse(process.env.RELAY_WORKER_TOOLS).filter(name => [...workerFiles, ...workerWeb, ...workerBuild].includes(name)) : [];
 const available = (name) => workerMode ? name === 'permission' || workerTools.includes(name)
-  : name === delegationTool.function.name ? process.env.RELAY_DELEGATES === '1'
+  : name === delegationTool.function.name || name === waitTool.function.name ? process.env.RELAY_DELEGATES === '1'
   : externalTools.some(tool => tool.name === name) ? Boolean(mcpTurnId) : ['search_web', 'fetch_url'].includes(name) ? Boolean(searchTurnId)
   : name === 'show_visual' || name === 'show_image' || name === 'share_file' || name === 'ask_user' ? true
   : name === 'show_video' ? process.env.RELAY_VIDEO === '1'
@@ -64,6 +64,7 @@ function finalizeTool([name, description, properties, required]) {
 const tools = [
   ...(workerMode ? require('./agent-tools.cjs').toolsFor('auto', { commandMode: 'auto' }).filter(tool => [...workerFiles, ...workerBuild].includes(tool.function.name)).map(tool => definition(tool.function)) : []),
   definition(delegationTool.function),
+  definition(waitTool.function),
   ...(process.env.RELAY_CODE_SUGGEST === '1' ? [definition(require('./agent-tools.cjs').codeSuggestTool)] : []),
   ...(process.env.RELAY_TASKS === '1' ? require('./agent-tools.cjs').toolsFor('auto').filter(tool => tool.function.name === 'update_tasks').map(tool => definition(tool.function)) : []),
   ['ask_user', 'Ask the user 1 to 5 short clarifying questions (2 to 4 choices each) above the input box when genuinely unsure and a user preference changes the outcome. The user can skip all questions; if skipped, proceed with sensible defaults.', { questions: { type: 'array', items: { type: 'object', properties: { question: string, options: { type: 'array', items: { type: 'object', properties: { label: string, description: string }, required: ['label'] } }, multi_select: { type: 'boolean' } }, required: ['question', 'options'] } } }, ['questions']],

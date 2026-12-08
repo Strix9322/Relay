@@ -1888,6 +1888,12 @@ aiService.onTool((id, action) => {
   if (action.steered) { onSteered(turn, action.steered); return; }
   if (action.sharedFile?.path) (turn.sharedFiles ??= new Map()).set(action.sharedFile.path, action.sharedFile);
   if (action.subagent) { window.updateSubagent?.(action.subagent, turn.owner ?? currentConversation); return; }
+  if (action.waitingSubagents !== undefined) {
+    // In the place of "Thinking…" while the model waits for its helpers.
+    showActivity(turn);
+    setActivityLine(turn, action.waitingSubagents ? `Waiting for subagents · ${action.waitingSubagents} working` : 'Thinking…', false);
+    return;
+  }
   if (action.todos) { window.setTasks?.(action.todos, turn.owner ?? currentConversation); return; }
   if (action.workspaceEdit?.path && turn.owner) {
     window.relayChatChanges.noteFile(turn.owner, action.workspaceEdit.path);
@@ -2427,7 +2433,6 @@ async function submitPrompt() {
   const files = [...attachedFiles];
   const turn = { id: crypto.randomUUID(), wallStart: Date.now(), startedAt: performance.now(), stopRequested: false, user: null, response: null, effects: 0, reply: '', model, provider };
   turn.owner = owner;
-  (window.relayTurnOwners ??= new Map()).set(turn.id, owner);   // helpers can report after the reply has ended
   owner.turn = turn;
   // Chats that work at the same time cannot tell whose command wrote a file.
   turn.shared = turns.size > 0;
@@ -2517,7 +2522,7 @@ async function submitPrompt() {
     settings.codeSuggest = mode === 'chat' && !owner.incognito && !owner.codeDeclined;
     // Tool results of an attempt that ended without a reply go with this message.
     if (owner.pendingToolLog?.length) outgoing.toolLog = owner.pendingToolLog;
-    const result = await aiService.chat({ id: turn.id, model, mode, provider, messages: [...modelHistory(history), outgoing].map(forModel), settings: { ...settings, wake: true } });
+    const result = await aiService.chat({ id: turn.id, model, mode, provider, messages: [...modelHistory(history), outgoing].map(forModel), settings });
     // Code mode was accepted before the model answered: this turn is withdrawn and the same message is sent again in Code.
     if (result.codeRestart && !turn.stopRequested && shown()) {
       turn.codeRestart = true;

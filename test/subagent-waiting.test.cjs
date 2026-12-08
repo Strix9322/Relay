@@ -1,0 +1,65 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { createDelegator, createSubagentScheduler, createSubagentTurn, namedHelperModel } = require('../src/main/subagents.cjs');
+
+const task = (title) => ({ role: 'research', title, brief: 'about ' + title });
+function setup(inLoop = true) {
+  const gates = [];
+  const waits = [];
+  const reply = new AbortController();
+  const helpers = createSubagentTurn({ schedule: createSubagentScheduler(), signal: reply.signal, emit() {},
+    run: (assigned, childSignal) => new Promise((resolve, reject) => {
+      childSignal.addEventListener('abort', () => reject(childSignal.reason), { once: true });
+      gates.push(() => resolve({ content: 'found ' + assigned.title, inputTokens: 5 }));
+    }) });
+  const delegator = createDelegator({ helpers, signal: reply.signal, inLoop, waiting: (count) => waits.push(count) });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+  return { delegator, gates, waits, reply, settle };
+}
+const findings = (result) => result.reports.map((report) => report.findings);
+
+test('one finished helper is enough to come back; the main agent can then wait for all the others', async () => {
+  const { delegator, gates, waits, settle } = setup();
+  assert.deepEqual((await delegator.delegate({ tasks: [task('a'), task('b'), task('c')] })).started, ['a', 'b', 'c']);
+  const first = delegator.next();
+  await settle();
+  gates[1]();
+  const one = await first;
+  assert.deepEqual(findings(one), ['found b']);
+  assert.deepEqual(one.still_working, ['a', 'c']);
+  assert.deepEqual(waits, [3, 0]);
+  const rest = delegator.next(true);
+  await settle();
+  gates[0]();
+  await settle();
+  gates[2]();
+  assert.deepEqual(findings(await rest), ['found a', 'found c']);
+  assert.equal(delegator.unread(), false);
+});
+
+test('outside Relay own loop the delegate call itself returns with the first report', async () => {
+  const { delegator, gates, settle } = setup(false);
+  const pending = delegator.delegate({ tasks: [task('a'), task('b')] });
+  await settle();
+  gates[0]();
+  assert.deepEqual(findings(await pending), ['found a']);
+});
+
+test('stopping the reply ends the wait, and a bad list is refused at once', async () => {
+  const { delegator, reply, settle } = setup();
+  assert.match((await delegator.delegate({ tasks: [] })).error, /assignments/);
+  await delegator.delegate({ tasks: [task('a')] });
+  const waiting = delegator.next();
+  await settle();
+  reply.abort(new Error('stopped'));
+  await assert.rejects(waiting, /stopped/);
+});
+
+test('a model named by its own word is recognised', () => {
+  const candidates = [['deepseek', 'deepseek-flash'], ['antigravity', 'gemini-4-hydrogen'], ['antigravity', 'gemini-4-neon'], ['claude', 'sonnet'], ['claude', 'claude-sonnet-5']]
+    .map(([provider, model]) => ({ provider, model }));
+  const base = { provider: 'deepseek', model: 'deepseek-flash' };
+  assert.equal(namedHelperModel('uzyj hydrogenow, juz mozesz', candidates, base).model, 'gemini-4-hydrogen');
+  assert.equal(namedHelperModel('uzyj 5 subagentow deepseek flash', candidates, base), null);
+  assert.equal(namedHelperModel('use sonnet helpers', candidates, base), null, 'two models share the word');
+});

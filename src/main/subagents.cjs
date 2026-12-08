@@ -25,7 +25,7 @@ const delegationTool = {
         effort: { type: 'string', description: 'Optional thinking level for this worker (for example low, medium, high), as far as the model offers it. Match it to how hard the task is.' },
         provider: { type: 'string', description: 'Optional provider for this worker. Only when the user explicitly asked for another provider or model (for example DeepSeek or Claude).' },
       }, required: ['role', 'title', 'brief'] },
-    }, wait: { type: 'boolean', description: 'Leave out: the subagents work in the background, you end your reply, and Relay calls you back with their reports. Set true only if you must have the reports inside this reply.' } }, required: ['tasks'] },
+    }, wait: { type: 'boolean', description: 'true: return only when every subagent is done. Leave out to get reports one by one as they finish.' } }, required: ['tasks'] },
   },
 };
 
@@ -162,7 +162,6 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
 
   return {
     check: (args) => read(args).error ? { error: read(args).error } : null,
-    takeUsage() { const all = [...byModel.values()]; byModel.clear(); return all; },
     async delegate(args) {
       signal.throwIfAborted();
       const { list, keys, error } = read(args);
@@ -186,43 +185,57 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
   };
 }
 
-// Helpers that can outlive the reply which started them. `create(signal, away)` makes a set of helpers. In the background
-// delegate() answers at once, and when the last helper is done `finished` gets all the reports.
-function createDelegator({ create, signal, background, precheck, started, finished, hold }) {
-  const inline = create(signal, false);
-  let away = null;
+const waitTool = { type: 'function', function: {
+  name: 'wait_subagents',
+  description: 'Wait for the subagents you started and get their reports. Returns as soon as one finishes (with any others already done); all: true waits for every one. You decide whether the rest is worth waiting for.',
+  parameters: { type: 'object', properties: { all: { type: 'boolean' } }, required: [] },
+} };
+
+// The helpers of one reply. next() hands over reports as they finish (one is enough), so the main agent decides whether
+// to wait for the rest. inLoop is Relay's own tool loop: delegate() answers at once and the loop keeps the reply open
+// while helpers work. A CLI agent's loop is not Relay's, so there delegate() itself waits for the first report.
+function createDelegator({ helpers, signal, inLoop, precheck, started, waiting }) {
+  const working = new Map(); // number -> title
+  const done = new Map();    // report id -> report
+  const sleepers = [];
+  let count = 0;
+  let shown = false;
+  const wake = () => { for (const resolve of sleepers.splice(0)) resolve(); };
+  async function next(all = false) {
+    while (working.size && (all || !done.size)) {
+      signal.throwIfAborted();
+      shown = true;
+      waiting?.(working.size);
+      await new Promise((resolve) => { sleepers.push(resolve); });
+    }
+    signal.throwIfAborted();
+    if (shown) { shown = false; waiting?.(0); }
+    const reports = [...done.values()];
+    done.clear();
+    return { reports, ...(working.size && { still_working: [...working.values()],
+      note: 'Decide: if you need the others, call wait_subagents (all: true to get them together); otherwise go on with what you have.' }) };
+  }
   return {
     async delegate(args) {
-      const refused = await precheck?.(args);
+      const refused = (await precheck?.(args)) || helpers.check(args);
       if (refused) return refused;
-      if (!background?.(args)) return inline.delegate(args);
-      if (!away) {
-        const controller = new AbortController();
-        away = { controller, helpers: create(controller.signal, true), pending: 0, reports: new Map() };
-      }
-      const group = away;
-      const problem = group.helpers.check(args);
-      if (problem) return problem;
-      group.pending++;
-      const release = hold?.();
-      group.helpers.delegate(args)
-        .then((result) => { for (const report of result.reports ?? []) group.reports.set(report.id, report); }, () => {})
-        .finally(() => {
-          release?.();
-          if (--group.pending) return;
-          const reports = [...group.reports.values()];
-          group.reports.clear();
-          // Nothing to come back for when the user stopped them.
-          if (!group.controller.signal.aborted && reports.some((report) => report.status !== 'cancelled')) finished(reports, group.helpers.takeUsage());
-        });
       started?.(args.tasks.length);
-      return { started_in_background: args.tasks.map((task) => task.title),
-        note: 'The subagents are working in the background. Tell the user briefly what they are doing and END your reply now. Relay calls you again with their reports. Do not wait, poll or do their work yourself.' };
+      for (const task of args.tasks) {
+        const number = ++count;
+        working.set(number, task.title);
+        helpers.delegate({ tasks: [task] })
+          .then((result) => { for (const report of result.reports ?? []) done.set(report.id, report); }, () => {})
+          .finally(() => { working.delete(number); wake(); });
+      }
+      if (args.wait === true) return next(true);
+      if (!inLoop) return next(false);
+      return { started: args.tasks.map((task) => task.title), note: 'The subagents are working. Do your own part if there is any, then call wait_subagents. Reports arrive one by one.' };
     },
-    usage: () => inline.usage(),
-    usageByModel: () => inline.usageByModel(),
-    cancel: (id) => inline.cancel(id) || Boolean(away?.helpers.cancel(id)),
-    stop: () => away?.controller.abort(),
+    next,
+    unread: () => working.size > 0 || done.size > 0,
+    usage: () => helpers.usage(),
+    usageByModel: () => helpers.usageByModel(),
+    cancel: (id) => helpers.cancel(id),
   };
 }
 
@@ -286,5 +299,5 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
   }
 }
 
-module.exports = { activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, namedHelperModel,
+module.exports = { activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, namedHelperModel, waitTool,
   runToolWorker, workerBuild, workerFiles, workerInstructions, workerWeb };
