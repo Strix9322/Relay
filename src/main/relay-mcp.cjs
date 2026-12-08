@@ -98,7 +98,7 @@ const tools = [
     ['forget_fact', 'Remove something from the user\'s long-term memory when they ask you to forget it or say it is no longer true.', { text: string }, ['text']]] : []),
   ...(process.env.RELAY_COMMAND_TOOL === '1' ? [['run_command', 'Run a PowerShell or shell command, test, build, or script. Follow the current Relay mode and use only for the user’s task.', { command: string, timeout_seconds: integer }, ['command']]] : []),
   ...(process.env.RELAY_COMMAND_TOOL === '1' ? [
-    ['start_process', 'Start a long-running command in the background (dev server, watcher) and return its id and first output. For a long command that finishes (download, build, tests) set wait: true and end your reply: Relay calls you again with its output, so do not poll. Give it a short name. Printed local URLs can be opened with browser_open.', { command: string, name: string, wait: { type: 'boolean' } }, ['command']],
+    ['start_process', 'Start a long-running command in the background (dev server, watcher) and return its id and first output. Use run_command for commands that finish on their own. Printed local URLs can be opened with browser_open.', { command: string, name: string }, ['command']],
     ['process_output', 'Read output of a background process; pass since (the total from the previous result) for only new output and wait_seconds (max 30) to wait for it.', { id: string, since: integer, wait_seconds: integer }, ['id']],
     ['stop_process', 'Stop a background process.', { id: string }, ['id']],
     ['list_processes', 'List background processes with status and detected URLs.', {}, []],

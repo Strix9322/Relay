@@ -2438,7 +2438,6 @@ async function submitPrompt() {
   turn.shared = turns.size > 0;
   for (const other of turns.values()) other.shared = true;
   turns.set(turn.id, turn);
-  (window.relayTurnOwners ??= new Map()).set(turn.id, owner);   // background commands of this reply belong to this chat
   activeTurn = turn;
   promptField.value = '';
   setReplyTarget();

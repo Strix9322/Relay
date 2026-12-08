@@ -1047,15 +1047,6 @@
 :root[data-light] .question-other-input::placeholder { color: var(--text-muted); }
 :root[data-light] .question-skip { border: 0; background: transparent; color: var(--text-muted); }
 :root[data-light] .question-skip:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: var(--surface-hover); }
-:root[data-light] .command-wait { border: 1px solid var(--line); background: var(--surface-1); }
-:root[data-light] .command-wait-icon { color: var(--text-muted); }
-:root[data-light] .command-wait-title { color: var(--text); }
-:root[data-light] .command-wait-name { color: var(--text-muted); }
-:root[data-light] .command-wait-action { border: 0; background: transparent; color: var(--text); }
-:root[data-light] .command-wait-action:hover { background: var(--surface-hover); }
-:root[data-light] .command-wait-row { border-top: 1px solid var(--line); }
-:root[data-light] .command-wait-time { color: var(--text-muted); }
-:root[data-light] .command-wait-output { color: var(--text-muted); }
 /* tabs.css */
 :root[data-light] .titlebar .icon-button#app-menu, :root[data-light] .titlebar .icon-button#tab-overview, :root[data-light] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-light] .titlebar .icon-button#app-menu:hover, :root[data-light] .titlebar .icon-button#tab-overview:hover, :root[data-light] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -2612,15 +2603,6 @@
 :root[data-palette] .question-other-input::placeholder { color: var(--text-muted); }
 :root[data-palette] .question-skip { border: 0; background: transparent; color: var(--text-muted); }
 :root[data-palette] .question-skip:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: var(--surface-hover); }
-:root[data-palette] .command-wait { border: 1px solid var(--line); background: var(--surface-1); }
-:root[data-palette] .command-wait-icon { color: var(--text-muted); }
-:root[data-palette] .command-wait-title { color: var(--text); }
-:root[data-palette] .command-wait-name { color: var(--text-muted); }
-:root[data-palette] .command-wait-action { border: 0; background: transparent; color: var(--text); }
-:root[data-palette] .command-wait-action:hover { background: var(--surface-hover); }
-:root[data-palette] .command-wait-row { border-top: 1px solid var(--line); }
-:root[data-palette] .command-wait-time { color: var(--text-muted); }
-:root[data-palette] .command-wait-output { color: var(--text-muted); }
 /* tabs.css, dark palettes */
 :root[data-palette] .titlebar .icon-button#app-menu, :root[data-palette] .titlebar .icon-button#tab-overview, :root[data-palette] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-palette] .titlebar .icon-button#app-menu:hover, :root[data-palette] .titlebar .icon-button#tab-overview:hover, :root[data-palette] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
