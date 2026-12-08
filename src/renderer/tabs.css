@@ -6,7 +6,7 @@
 .titlebar .icon-button#app-menu:hover, .titlebar .icon-button#tab-overview:hover, .titlebar .icon-button#tab-add:hover { color: #fff; }
 #tab-overview { margin-right: 8px; }
 
-.tab-strip { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
+.tab-strip { position: relative; display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
 .tab-strip[data-fade-left] { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 36px); mask-image: linear-gradient(to right, transparent 0, #000 36px); }
 .tab-strip[data-fade-right] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent 100%); }
 .tab-strip[data-fade-left][data-fade-right] { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 36px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 36px, #000 calc(100% - 48px), transparent 100%); }
@@ -35,7 +35,7 @@
 .tab-close:hover { background: #ffffff1c; color: #fff; }
 .tab-sep { flex: none; width: 1px; height: 14px; background: var(--line-strong, #3a3a3a); }
 .tab:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
-.tab[data-dragging] { opacity: .45; }
+.tab[data-dragging] { opacity: .35; }
 
 /* Drop zone shown while a tab is dragged: let go over the conversation to open the tab beside it. */
 #tab-drop { position: fixed; inset: var(--titlebar, 44px) var(--frame-gap, 7px) var(--frame-gap, 7px); z-index: 140; display: none; }

@@ -1903,10 +1903,18 @@
       dragId = tab.id;
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', tab.id);
-      element.dataset.dragging = '';
+      // A tab on its own slides along the strip; one of a joined group only marks where it would land.
+      const cell = element.closest('.tab-cell');
+      if (cell && !cell.dataset.ids.includes(' ')) {
+        const box = cell.getBoundingClientRect();
+        dragCell = cell;
+        grab = event.clientX - box.left;
+        event.dataTransfer.setDragImage(cell, grab, event.clientY - box.top);
+      }
       // Set one frame later: changing the page inside dragstart can cancel the drag.
       requestAnimationFrame(() => {
         if (!dragId) return;
+        element.dataset.dragging = '';
         document.body.dataset.tabDrag = '1';
         window.dispatchEvent(new Event('resize'));
       });
@@ -1959,8 +1967,39 @@
   drop.append(hint);
   document.body.append(drop);
 
+  let dragCell = null;
+  let grab = 0; // where along the tab the pointer holds it
+
+  // The other tabs flow to their new places instead of jumping.
+  function glide(reorder) {
+    const cells = [...strip.children];
+    const from = cells.map((cell) => cell.getBoundingClientRect().left);
+    reorder();
+    cells.forEach((cell, index) => {
+      for (const running of cell.getAnimations()) if (running.id === 'glide') running.cancel();
+      const shift = from[index] - cell.getBoundingClientRect().left;
+      if (shift) cell.animate([{ translate: shift + 'px' }, { translate: '0px' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }).id = 'glide';
+    });
+  }
+
+  // A neighbour gives way once the dragged tab's leading edge passes its middle. The neighbour is the one moved in the
+  // page, so the dragged element stays put there and the drag is not lost.
+  function slide(clientX) {
+    const left = clientX - strip.getBoundingClientRect().left + strip.scrollLeft - grab;
+    const right = left + dragCell.offsetWidth;
+    const middle = (cell) => cell.offsetLeft + cell.offsetWidth / 2;
+    for (;;) {
+      const next = dragCell.nextElementSibling;
+      const previous = dragCell.previousElementSibling;
+      if (next && right > middle(next)) glide(() => dragCell.before(next));
+      else if (previous && left < middle(previous)) glide(() => dragCell.after(previous));
+      else return;
+    }
+  }
+
   function endDrag() {
     dragId = null;
+    dragCell = null;
     delete document.body.dataset.tabDrag;
     for (const cell of strip.querySelectorAll('[data-drop]')) delete cell.dataset.drop;
     drop.dataset.over = 'false';
@@ -1980,18 +2019,28 @@
     const fraction = (event.clientX - box.left) / Math.max(1, box.width);
     return { cell, target, side: fraction < 0.5 ? 'before' : 'after' };
   }
-  strip.addEventListener('dragover', (event) => {
+  // The whole bar takes the drag, so a tab can be pulled past the last one.
+  const bar = strip.parentElement;
+  bar.addEventListener('dragover', (event) => {
     if (!dragId) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
+    if (dragCell) { slide(event.clientX); return; }
     for (const cell of strip.querySelectorAll('[data-drop]')) delete cell.dataset.drop;
     const where = plan(event);
     if (where?.cell) where.cell.dataset.drop = where.side;
   });
-  strip.addEventListener('drop', (event) => {
+  // Where the sliding tab was left, said the way the model takes it.
+  function slidPlace() {
+    const next = dragCell.nextElementSibling;
+    const previous = dragCell.previousElementSibling;
+    if (next) return { target: model.get(next.dataset.ids.split(' ')[0]), side: 'before' };
+    return previous ? { target: model.get(previous.dataset.ids.split(' ').at(-1)), side: 'after' } : null;
+  }
+  bar.addEventListener('drop', (event) => {
     if (!dragId) return;
     event.preventDefault();
-    const where = plan(event);
+    const where = dragCell ? slidPlace() : plan(event);
     const id = dragId;
     endDrag();
     if (!where) return;
