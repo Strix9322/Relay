@@ -178,7 +178,7 @@ export function createWordEditor(container, initial = {}) {
   };
   const select = (title, options, read, apply, width = 110) => {
     const node = element('select', { class: 'word-select', title, 'aria-label': title, style: `width:${width}px`, onchange: () => { apply(node.value); editor.commands.focus(); } },
-      ...options.map(([value, label]) => element('option', { value }, label)));
+      ...options.map(([value, label, css]) => element('option', css ? { value, style: css } : { value }, label)));
     controls.push(() => { const value = String(read() ?? ''); if (![...node.options].some((option) => option.value === value)) node.append(element('option', { value }, value)); node.value = value; });
     return node;
   };
@@ -478,7 +478,7 @@ export function createWordEditor(container, initial = {}) {
     button('clipboard-text', 'Paste', async () => { try { const pasted = await navigator.clipboard.readText(); if (pasted) chain().insertContent(pasted).run(); } catch { /* the clipboard is not readable */ } }),
     painterButton(),
     button('scissors', 'Cut', () => document.execCommand('cut')), button('copy', 'Copy', () => document.execCommand('copy')), sep(),
-    select('Font', fonts.map((name) => [name, name]), () => (editor.getAttributes('textStyle').fontFamily ?? 'Calibri').split(',')[0].replace(/["']/g, ''), (value) => chain().setFontFamily(value).run(), 150),
+    select('Font', fonts.map((name) => [name, name, `font-family:'${name}'`]), () => (editor.getAttributes('textStyle').fontFamily ?? 'Calibri').split(',')[0].replace(/["']/g, ''), (value) => chain().setFontFamily(value).run(), 150),
     select('Size', sizes.map((size) => [String(size), String(size)]), () => String(sizeNow()), (value) => chain().setFontSize(value + 'pt').run(), 64),
     button('text-grow', 'Increase font size', () => chain().setFontSize(Math.min(96, sizeNow() + 1) + 'pt').run()), button('text-shrink', 'Decrease font size', () => chain().setFontSize(Math.max(6, sizeNow() - 1) + 'pt').run()),
     button('text-b', 'Bold (Ctrl+B)', () => chain().toggleBold().run(), () => editor.isActive('bold')),
