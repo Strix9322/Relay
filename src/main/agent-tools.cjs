@@ -477,7 +477,7 @@ async function runTool(call, context) {
       if (typeof context.askUser !== 'function') return { skipped: true, answers: {}, note: 'Interactive questions are unavailable here; proceed with sensible defaults.' };
       const questions = normalizeQuestions(args);
       if (!questions.length) return { error: 'Provide 1 to 5 questions, each with 2 to 4 options.' };
-      report({ label: questions.length === 1 ? 'Asking User · ' + questions[0].question.slice(0, 60) : `Asking User · ${questions.length} Questions` });
+      report({ label: 'Asking User' });
       const response = await context.askUser({ questions });
       if (!response || response.skipped) {
         return { skipped: true, answers: {}, note: 'The user skipped the questions. Proceed using sensible defaults.' };
