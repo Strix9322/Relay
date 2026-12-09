@@ -1320,8 +1320,9 @@ main:has(.chat-log[hidden]) .turn-stats { grid-row: 4; align-self: start; }
 .image-workspace { padding: 0; max-width: calc(100vw - 32px); max-height: calc(100dvh - 44px); color: inherit; background: transparent; border: 0; }
 .image-workspace::backdrop { background: #000c; }
 .image-workspace figure { margin: 0; }
-#image-preview { display: block; width: auto; height: auto; max-width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 100px); object-fit: contain; border-radius: 10px; outline: 1px solid var(--line-strong); outline-offset: -1px; }
-.image-workspace figcaption { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px 2px 2px; font-size: 12px; }
+.image-preview-frame { overflow: hidden; border-radius: 10px; outline: 1px solid var(--line-strong); outline-offset: -1px; }
+#image-preview { display: block; width: auto; height: auto; max-width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 100px); object-fit: contain; }
+.image-workspace figcaption { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px 2px 2px; font-size: 12px; }
 #image-workspace-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #image-download { flex: none; text-decoration: none; color: inherit; }
 img[role="button"] { cursor: zoom-in; }

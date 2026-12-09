@@ -384,7 +384,7 @@
 :root[data-light] #zoom-indicator { color: var(--muted); }
 :root[data-light] .image-workspace { color: inherit; background: transparent; border: 0; }
 :root[data-light] .image-workspace::backdrop { background: rgb(40 28 12 / 32%); }
-:root[data-light] #image-preview { outline: 1px solid var(--line-strong); }
+:root[data-light] .image-preview-frame { outline: 1px solid var(--line-strong); }
 :root[data-light] #image-download { color: inherit; }
 :root[data-light] .usage-dashboard-header { border-bottom: 1px solid var(--line); }
 :root[data-light] .usage-tabs { background: var(--surface-2); }
@@ -2037,7 +2037,7 @@
 :root[data-palette] #zoom-indicator { color: var(--muted); }
 :root[data-palette] .image-workspace { color: inherit; background: transparent; border: 0; }
 :root[data-palette] .image-workspace::backdrop { background: #000c; }
-:root[data-palette] #image-preview { outline: 1px solid var(--line-strong); }
+:root[data-palette] .image-preview-frame { outline: 1px solid var(--line-strong); }
 :root[data-palette] #image-download { color: inherit; }
 :root[data-palette] .usage-dashboard-header { border-bottom: 1px solid var(--line); }
 :root[data-palette] .usage-tabs { background: var(--surface-2); }
