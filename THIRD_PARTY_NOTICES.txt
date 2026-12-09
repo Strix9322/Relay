@@ -26545,3 +26545,8 @@ https://github.com/nodeca/pica
  * @link https://github.com/viliusle/miniPaint
  * @license MIT
  */
+
+/*
+ * DM Sans (src/renderer/fonts) - Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
+ * @license SIL Open Font License 1.1, see src/renderer/fonts/DM-Sans-LICENSE.txt
+ */

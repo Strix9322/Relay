@@ -1,9 +1,13 @@
+/* DM Sans (SIL Open Font License, see fonts/DM-Sans-LICENSE.txt), bundled so it works offline. */
+@font-face { font-family: 'DM Sans Variable'; font-style: normal; font-display: swap; font-weight: 100 1000; src: url(fonts/dm-sans-latin-ext-wght-normal.woff2) format('woff2-variations'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'DM Sans Variable'; font-style: normal; font-display: swap; font-weight: 100 1000; src: url(fonts/dm-sans-latin-wght-normal.woff2) format('woff2-variations'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
 :root {
   color-scheme: dark;
   --titlebar: 44px;
   --frame-gap: 7px;
   --workspace-bg: #0d0d0d;
-  font: 500 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  font: 400 14px/1.5 'DM Sans Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   color: #fff;
   background: #000;
 }
@@ -711,7 +715,7 @@ textarea::placeholder { color: #fff; opacity: 1; }
 .composer { background: var(--surface-1); transition: border-color 150ms; }
 .composer.dropping { border-color: var(--accent); border-style: dashed; }
 .chat-message.user { background: var(--surface-2); border-color: var(--line); }
-kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface-3); color: #ddd; font: 500 11px/1.4 'Segoe UI', system-ui, sans-serif; }
+kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface-3); color: #ddd; font: 500 11px/1.4 'DM Sans Variable', 'Segoe UI', system-ui, sans-serif; }
 
 /* ---------- Model menu ---------- */
 .model-picker { gap: 7px; font-weight: 500; }
@@ -871,7 +875,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 .chat-message.assistant:has(.work-status[data-working]) .message-actions { display: none; }
 .formatted-message pre { position: relative; padding: 12px 14px; border: 1px solid var(--line); background: #121212; font: 400 13px/1.5 'Cascadia Code', Consolas, monospace; }
 .chat-code { max-width: 100%; min-width: 0; margin: .65em 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #121212; }
-.chat-code-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 8px 5px 14px; background: var(--surface-2); color: var(--text-muted); font: 500 12px 'Segoe UI', sans-serif; }
+.chat-code-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 8px 5px 14px; background: var(--surface-2); color: var(--text-muted); font: 500 12px 'DM Sans Variable', 'Segoe UI', sans-serif; }
 .formatted-message .chat-code pre { margin: 0; border: 0; border-radius: 0; }
 .chat-code pre code.hljs { padding: 0; background: transparent; }
 .code-copy { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: inherit; font-size: 12px; }
@@ -1276,7 +1280,7 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 4px;
 .connector-call i { color:var(--accent); }
 /* Greeting on an empty chat */
 .greeting { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0 0 22px; color: #f1ede6;
-  font: 400 clamp(26px, 3.4vw, 36px)/1.2 'Tiempos Headline', 'Source Serif 4', Georgia, 'Times New Roman', serif; letter-spacing: -.01em; text-align: center; }
+  font: 500 clamp(26px, 3.4vw, 36px)/1.2 'DM Sans Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; letter-spacing: -.02em; text-align: center; }
 .greeting[hidden] { display: none; }
 .greeting img, .greeting i { width: 30px; height: 30px; flex: none; font-size: 28px; }
 main:has(.chat-log[hidden]) { align-content: center; }
@@ -1354,7 +1358,7 @@ body[data-incognito='true'] .composer:focus-within { border-color: #9c8cf566; }
 body[data-incognito='true'] .chat-title { font-style: italic; color: #c3b6ff; pointer-events: none; }
 body[data-incognito='true'] #send-message:enabled { background: #9c8cf5; color: #120d2b; }
 .greeting { flex-wrap: wrap; }
-.greeting small { flex-basis: 100%; margin-top: -4px; color: var(--text-muted); font: 400 13px/1.4 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; letter-spacing: 0; text-align: center; }
+.greeting small { flex-basis: 100%; margin-top: -4px; color: var(--text-muted); font: 400 13px/1.4 'DM Sans Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; letter-spacing: 0; text-align: center; }
 .greeting .ph-fill.ph-ghost { font-size: 30px; color: #c3b6ff; }
 
 /* ---------- Motion: incognito and the sidebar drawer ---------- */
@@ -2148,7 +2152,7 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .vm-block { margin-bottom: 10px; }
 .vm-cmd { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .vm-cmd code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e6e6e6; }
-.vm-who { flex: none; padding: 0 6px; border-radius: 6px; background: var(--surface-3); color: var(--text-muted); font: 600 10.5px/18px system-ui, sans-serif; text-transform: uppercase; }
+.vm-who { flex: none; padding: 0 6px; border-radius: 6px; background: var(--surface-3); color: var(--text-muted); font: 600 10.5px/18px 'DM Sans Variable', system-ui, sans-serif; text-transform: uppercase; }
 .vm-block[data-source='ai'] .vm-who { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
 .vm-exit { flex: none; padding: 0 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-muted); font-size: 11px; }
 .vm-exit[data-ok='true'] { background: #1f3a28; color: #72d69a; }
