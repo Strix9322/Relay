@@ -1,0 +1,64 @@
+/* Liquid glass: translucent, blurred surfaces with a bright edge and a soft specular sheen.
+   The tint comes from each theme's own surface colors, so every theme gets a matching glass.
+   Loaded last; the doubled :root keeps these rules above the per-theme overrides. */
+:root {
+  --glass-blur: blur(22px) saturate(1.7);
+  --glass-edge: rgb(255 255 255 / 16%);
+  --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 14%), rgb(255 255 255 / 0%) 42%, rgb(255 255 255 / 5%));
+  --glass-sheen-soft: linear-gradient(180deg, rgb(255 255 255 / 5%), rgb(255 255 255 / 0%) 55%);
+  --glass-light: inset 0 1px 0 rgb(255 255 255 / 22%), inset 0 -1px 0 rgb(0 0 0 / 25%);
+  --glass-drop: 0 18px 50px rgb(0 0 0 / 45%);
+}
+:root[data-light] {
+  --glass-edge: rgb(255 255 255 / 80%);
+  --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 55%), rgb(255 255 255 / 0%) 45%, rgb(255 255 255 / 18%));
+  --glass-sheen-soft: linear-gradient(180deg, rgb(255 255 255 / 40%), rgb(255 255 255 / 0%) 55%);
+  --glass-light: inset 0 1px 0 rgb(255 255 255 / 90%), inset 0 -1px 0 rgb(0 0 0 / 6%);
+  --glass-drop: 0 18px 50px rgb(40 28 12 / 20%);
+}
+
+/* Menus, dialogs and notifications */
+:root:root :is(.model-menu, .mode-menu, .tab-menu, .composer-tools, .toast) {
+  background: var(--glass-sheen), color-mix(in srgb, var(--surface-2) 62%, transparent);
+  border-color: var(--glass-edge);
+  box-shadow: var(--glass-light), var(--glass-drop);
+  backdrop-filter: var(--glass-blur);
+}
+:root:root .modal {
+  background: var(--glass-sheen), color-mix(in srgb, var(--surface-2) 74%, transparent);
+  border-color: var(--glass-edge);
+  box-shadow: var(--glass-light), var(--glass-drop);
+  backdrop-filter: var(--glass-blur);
+}
+:root:root .modal::backdrop { backdrop-filter: blur(5px); }
+
+/* Panes inside the big dialogs let the glass show through. */
+:root:root :is(.settings-nav, .model-rail, .model-footer) { background: color-mix(in srgb, var(--surface-1) 38%, transparent); }
+:root:root .settings-content { background: transparent; }
+:root:root .settings-top { background: color-mix(in srgb, var(--surface-1) 50%, transparent); backdrop-filter: blur(14px); }
+:root:root :is(.settings-card, .settings-text) { background: color-mix(in srgb, var(--surface-1) 45%, transparent); }
+
+/* The input box keeps its theme color; it gains the sheen and a blur over whatever scrolls under it. */
+:root:root .composer {
+  background-image: var(--glass-sheen-soft);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* Small floating pills and the active tab */
+:root:root :is(#composer-changes, #scroll-latest) {
+  background: var(--glass-sheen), color-mix(in srgb, var(--surface-1) 66%, transparent);
+  border-color: var(--glass-edge);
+  box-shadow: var(--glass-light), 0 6px 18px rgb(0 0 0 / 28%);
+  backdrop-filter: var(--glass-blur);
+}
+:root:root .tab-cell[data-active] .tab {
+  background-image: var(--glass-sheen);
+  box-shadow: var(--glass-light), 0 2px 8px rgb(0 0 0 / 28%);
+}
+
+/* Respect the system setting for less transparency: solid surfaces, no blur. */
+@media (prefers-reduced-transparency: reduce) {
+  :root:root :is(.model-menu, .mode-menu, .tab-menu, .composer-tools, .toast, .modal, .composer, #composer-changes, #scroll-latest) { backdrop-filter: none; }
+  :root:root :is(.model-menu, .mode-menu, .tab-menu, .composer-tools, .toast, .modal, #composer-changes, #scroll-latest) { background: var(--surface-2); }
+  :root:root .modal::backdrop { backdrop-filter: none; }
+}
