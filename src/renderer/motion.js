@@ -634,3 +634,63 @@
     play(fold, from, to);
   }, true);
 })();
+
+// A picture in the preview or in the file viewer zooms with the wheel (toward the pointer), pans by dragging while it is
+// enlarged, and goes back to its size on a double press.
+(() => {
+  const states = new WeakMap();
+  const state = (img) => { let s = states.get(img); if (!s) states.set(img, s = { scale: 1, x: 0, y: 0 }); return s; };
+  const paint = (img, s, easy) => {
+    img.style.transition = easy ? 'transform 120ms ease-out' : 'none';
+    img.style.transform = s.scale === 1 && !s.x && !s.y ? '' : `translate(${s.x}px, ${s.y}px) scale(${s.scale})`;
+    img.style.cursor = s.scale > 1 ? 'grab' : '';
+  };
+  const target = (event) => (event.target instanceof Element ? event.target.closest('.viewer-image, #image-preview') : null);
+  document.addEventListener('wheel', (event) => {
+    const img = target(event);
+    if (!img) return;
+    event.preventDefault();
+    const s = state(img);
+    const box = img.getBoundingClientRect();
+    const next = Math.min(8, Math.max(1, s.scale * Math.exp(-event.deltaY * 0.0016)));
+    const ratio = next / s.scale;
+    // The point under the pointer stays where it is while the picture grows around its center.
+    s.x += (event.clientX - (box.left + box.width / 2)) * (1 - ratio);
+    s.y += (event.clientY - (box.top + box.height / 2)) * (1 - ratio);
+    s.scale = next;
+    if (next === 1) { s.x = 0; s.y = 0; }
+    paint(img, s, true);
+  }, { capture: true, passive: false });
+  let drag = null;
+  document.addEventListener('pointerdown', (event) => {
+    const img = target(event);
+    if (!img || event.button !== 0) return;
+    const s = state(img);
+    if (s.scale <= 1) return;
+    drag = { img, s, x: event.clientX - s.x, y: event.clientY - s.y };
+    img.setPointerCapture?.(event.pointerId);
+    img.style.cursor = 'grabbing';
+    event.preventDefault();
+  }, true);
+  document.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    drag.s.x = event.clientX - drag.x;
+    drag.s.y = event.clientY - drag.y;
+    paint(drag.img, drag.s, false);
+  }, true);
+  const release = () => { if (drag) { drag.img.style.cursor = drag.s.scale > 1 ? 'grab' : ''; drag = null; } };
+  document.addEventListener('pointerup', release, true);
+  document.addEventListener('pointercancel', release, true);
+  document.addEventListener('dblclick', (event) => {
+    const img = target(event);
+    if (!img) return;
+    const s = state(img);
+    const box = img.getBoundingClientRect();
+    if (s.scale > 1) { s.scale = 1; s.x = 0; s.y = 0; }
+    else { s.scale = 2.5; s.x += (event.clientX - (box.left + box.width / 2)) * (1 - 2.5); s.y += (event.clientY - (box.top + box.height / 2)) * (1 - 2.5); }
+    paint(img, s, true);
+  }, true);
+  // A different picture in the preview starts at its own size.
+  const preview = document.getElementById('image-preview');
+  if (preview) new MutationObserver(() => { const s = state(preview); s.scale = 1; s.x = 0; s.y = 0; paint(preview, s, false); }).observe(preview, { attributes: true, attributeFilter: ['src'] });
+})();

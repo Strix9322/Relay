@@ -38,3 +38,13 @@
    it stays as a brighter thumb instead of a box. */
 #chat-scroll-position:focus, #chat-scroll-position:focus-visible { outline: none; }
 #chat-scroll-position:focus-visible::-webkit-slider-thumb { filter: brightness(1.5); }
+
+/* The arrows on both sides of the picture preview. */
+.image-nav { position: fixed; top: 50%; z-index: 2; display: grid; place-items: center; width: 46px; height: 46px; margin-top: -23px; padding: 0; border: 1px solid var(--glass-edge, #ffffff29); border-radius: 50%; background: var(--glass-sheen, none), color-mix(in srgb, var(--surface-2, #1c1c1f) 70%, transparent); color: var(--text, #fff); font-size: 20px; box-shadow: var(--glass-light, none), 0 8px 24px #0000004d; backdrop-filter: var(--glass-blur, blur(18px)); cursor: pointer; transition: transform 260ms cubic-bezier(.22, 1, .36, 1), background-color 180ms ease, opacity 180ms ease; }
+.image-nav[data-side='prev'] { left: 22px; }
+.image-nav[data-side='next'] { right: 22px; }
+.image-nav:hover { transform: scale(1.08); }
+.image-nav:active { transform: scale(.94); }
+.image-nav[hidden] { display: none; }
+.image-workspace figure, .viewer-center { overflow: hidden; }
+#image-preview, .viewer-image { touch-action: none; user-select: none; -webkit-user-drag: none; will-change: transform; }
