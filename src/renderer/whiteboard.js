@@ -998,10 +998,22 @@
     const shift = index * 28;
     return { id: uid(), key: uid(), type: 'image', src: picture.src, x1: cx - w / 2 + shift, y1: cy - h / 2 + shift, x2: cx + w / 2 + shift, y2: cy + h / 2 + shift, color: '#000000', width: 0 };
   }
-  async function addImages(blobs, at) {
+  async function addImages(blobs, at, { row = false } = {}) {
     const items = [];
-    for (const [index, blob] of blobs.entries()) { const item = await addImage(blob, at, index); if (item) items.push(item); }
+    for (const [index, blob] of blobs.entries()) { const item = await addImage(blob, at, row ? 0 : index); if (item) items.push(item); }
     if (!items.length) return;
+    if (row && items.length > 1) {
+      // Pages of one document go side by side, in order, the whole row centered on the view.
+      const gap = 28;
+      const [cx, cy] = at ?? centerOfView();
+      const total = items.reduce((sum, item) => sum + (item.x2 - item.x1), 0) + gap * (items.length - 1);
+      let left = cx - total / 2;
+      for (const item of items) {
+        const w = item.x2 - item.x1, h = item.y2 - item.y1;
+        Object.assign(item, { x1: left, x2: left + w, y1: cy - h / 2, y2: cy + h / 2 });
+        left += w + gap;
+      }
+    }
     for (const item of items) await pictureFor(item).done;
     addAndSelect(items);
     canvas.focus();
@@ -1539,10 +1551,15 @@
 
   // A picture from elsewhere in Relay (a PDF page, an image of the file viewer) as a data: address.
   async function addPicture(src) {
-    const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(src));
-    if (!match) return false;
-    await addImages([new Blob([Uint8Array.from(atob(match[2]), (char) => char.charCodeAt(0))], { type: match[1] })]);
-    return true;
+    const sources = Array.isArray(src) ? src : [src];
+    const blobs = [];
+    for (const one of sources) {
+      const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(one));
+      if (!match) return false;
+      blobs.push(new Blob([Uint8Array.from(atob(match[2]), (char) => char.charCodeAt(0))], { type: match[1] }));
+    }
+    await addImages(blobs, undefined, { row: blobs.length > 1 });
+    return blobs.length > 0;
   }
   window.relayBoard = { attach: attachBoard, active, retarget, beginTurn, finishTurn, reference, info, addPicture, hasTurn: (id) => boardTurn?.id === id };
 })();

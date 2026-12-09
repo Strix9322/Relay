@@ -360,8 +360,7 @@
       const view = el('div', { class: 'pdf-view' }, bar, inkBar, scroller);
 
       // The current page as a picture, with what was drawn on it (for the whiteboard).
-      if (here) here.boardSource = async () => {
-        const index = currentPage();
+      const boardPage = async (index) => {
         const page = await doc.getPage(index + 1);
         const [w, h] = sized(index);
         const k = Math.min(2.5, 1800 / Math.max(w, h));
@@ -376,6 +375,10 @@
         paint(ctx, index, k);
         return canvas.toDataURL('image/webp', 0.92);
       };
+      if (here) {
+        here.boardSource = () => boardPage(currentPage());
+        here.boardPages = { count: shownPages, current: () => currentPage(), render: boardPage };
+      }
 
       // The page sizes are read first so the scroll bar is right from the start.
       for (let i = 0; i < shownPages; i++) {
@@ -647,11 +650,11 @@
   window.isDocumentFile = isDocument;
 
   // Puts the picture (the current PDF page with its drawing, or the image) on the whiteboard, opening the board if needed.
-  boardButton.addEventListener('click', async () => {
-    if (!current?.boardSource || boardButton.disabled) return;
+  async function sendToBoard(makeSources) {
+    if (boardButton.disabled) return;
     boardButton.disabled = true;
     try {
-      const src = await current.boardSource();   // made first: opening the board takes this panel's place
+      const src = await makeSources();   // made first: opening the board takes this panel's place
       if (!window.relayBoard?.active()) {
         byId('whiteboard-mode')?.click();
         for (let waited = 0; waited < 3000 && !window.relayBoard?.active(); waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
@@ -660,6 +663,61 @@
     } catch (error) {
       window.showToast?.(errorText(error), { key: 'viewer-board', kind: 'info', duration: 5000 });
     } finally { boardButton.disabled = false; }
+  }
+  // "1-3, 5" -> [0, 1, 2, 4]; pages outside the document are left out.
+  function pageList(text, count) {
+    const picked = new Set();
+    for (const part of String(text).split(/[,;]+/).map((piece) => piece.trim()).filter(Boolean)) {
+      const range = /^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(part);
+      if (!range) return null;
+      const from = Number(range[1]), to = Number(range[2] ?? range[1]);
+      for (let page = Math.min(from, to); page <= Math.max(from, to); page++) if (page >= 1 && page <= count) picked.add(page - 1);
+    }
+    return [...picked].sort((a, b) => a - b);
+  }
+  const boardPagesMenu = (() => {
+    const menu = el('div', { class: 'board-pages', popover: 'auto', role: 'menu', 'aria-label': 'Pages to add to the whiteboard' });
+    const choice = (label, hint, run) => { const node = el('button', { type: 'button', role: 'menuitem', class: 'board-pages-choice' }, el('span', { text: label }), el('small', { text: hint })); node.addEventListener('click', () => { menu.hidePopover(); run(); }); return node; };
+    const input = el('input', { type: 'text', class: 'board-pages-input', placeholder: 'Pages, e.g. 1-3, 5', 'aria-label': 'Pages' });
+    const add = el('button', { type: 'submit', class: 'action-button' }, 'Add');
+    const form = el('form', { class: 'board-pages-form' }, input, add);
+    const limit = 12;
+    const addPages = (indices) => {
+      if (!indices?.length) { window.showToast?.('Type pages such as 1-3, 5.', { key: 'viewer-board', kind: 'info', duration: 4000 }); return; }
+      const wanted = indices.slice(0, limit);
+      if (indices.length > limit) window.showToast?.('Added the first ' + limit + ' of ' + indices.length + ' pages.', { key: 'viewer-board', kind: 'info', duration: 4000 });
+      void sendToBoard(async () => { const out = []; for (const index of wanted) out.push(await current.boardPages.render(index)); return out; });
+    };
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const list = pageList(input.value, current?.boardPages?.count ?? 0);
+      if (list === null || !list.length) { input.setCustomValidity?.(''); window.showToast?.('Type pages such as 1-3, 5.', { key: 'viewer-board', kind: 'info', duration: 4000 }); return; }
+      menu.hidePopover();
+      addPages(list);
+    });
+    menu.addEventListener('toggle', () => { if (menu.matches(':popover-open')) setTimeout(() => input.focus(), 30); });
+    document.body.append(menu);
+    return {
+      show() {
+        const pages = current.boardPages;
+        const here = pages.current() + 1;
+        menu.replaceChildren(
+          choice('This page', 'page ' + here, () => addPages([here - 1])),
+          choice('All pages', pages.count + (pages.count > limit ? ' (first ' + limit + ')' : ''), () => addPages([...Array(pages.count).keys()])),
+          el('div', { class: 'board-pages-or', text: 'or choose' }),
+          form,
+        );
+        input.value = '';
+        const box = boardButton.getBoundingClientRect();
+        Object.assign(menu.style, { top: Math.round(box.bottom + 8) + 'px', right: Math.round(Math.max(8, innerWidth - box.right)) + 'px', left: 'auto' });
+        menu.showPopover();
+      },
+    };
+  })();
+  boardButton.addEventListener('click', () => {
+    if (!current?.boardSource || boardButton.disabled) return;
+    if (current.boardPages?.count > 1) { boardPagesMenu.show(); return; }
+    void sendToBoard(() => current.boardSource());
   });
   byId('viewer-close').addEventListener('click', () => setViewer(false));
   byId('viewer-open').addEventListener('click', openExternally);
