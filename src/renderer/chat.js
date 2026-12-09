@@ -956,11 +956,14 @@ function setChatStatus(message) {
 function updateComposer() {
   const generating = Boolean(activeTurn);
   const hasDraft = Boolean(promptField.value.trim()) || attachedFiles.size > 0;
+  const lastMessage = (composer.dataset.mode === 'chat' ? chatMessages : messages).at(-1);
+  const resumable = !generating && !hasDraft && Boolean(selectedModel) && lastMessage?.role === 'assistant' && Boolean(lastMessage.interrupted);
+  sendMessage.toggleAttribute('data-resume', resumable); // the last run was interrupted and nothing is typed: the button carries on
   sendMessage.hidden = generating && !hasDraft;
-  sendMessage.disabled = !selectedModel || !hasDraft || Boolean(activeTurn?.sendNext);
-  const sendLabel = generating ? 'Send after the answer (Send now interrupts)' : 'Send';
+  sendMessage.disabled = !selectedModel || (!hasDraft && !resumable) || Boolean(activeTurn?.sendNext);
+  const sendLabel = resumable ? 'Run again' : generating ? 'Send after the answer (Send now interrupts)' : 'Send';
   sendMessage.setAttribute('aria-label', sendLabel);
-  sendMessage.title = selectedModel ? sendLabel + ' (Enter)' : 'Choose a model first';
+  sendMessage.title = selectedModel ? sendLabel + (resumable ? '' : ' (Enter)') : 'Choose a model first';
   stopMessage.hidden = !generating || hasDraft; // while the AI works, a draft turns the stop button into the send arrow
   promptField.readOnly = Boolean(activeTurn?.sendNext);
   attachButton.disabled = false; // files can be added while an answer is being written; they go with the next message
@@ -2512,6 +2515,8 @@ const pendingNotes = new Map();
 window.relayChatNote = (key, text) => { if (text) pendingNotes.set(key, String(text)); else pendingNotes.delete(key); };
 
 async function submitPrompt() {
+  // Nothing typed after an interrupted run: Send / Enter carries on instead.
+  if (!promptField.value.trim() && attachedFiles.size === 0 && !activeTurn && typeof resumeInterrupted === 'function' && resumeInterrupted()) return;
   const notes = [...pendingNotes.values()];
   const hiddenContext = [hiddenForNext, ...notes].filter(Boolean).join('\n\n');   // taken at once, so it can never end up on a later message
   hiddenForNext = '';
@@ -2691,7 +2696,10 @@ async function submitPrompt() {
       ...(result.subagentUsage?.length && { sub: result.subagentUsage.map((entry) => ({ provider: entry.provider, model: entry.model, input: entry.inputTokens ?? 0, output: entry.outputTokens ?? 0, cached: entry.cachedTokens ?? null, cacheWrite: entry.cacheWriteTokens ?? null })) }),
     } : null;
     if (usage) showMessageUsage(turn.response.row, usage);
-    if (!turn.effects && (result.error || (result.cancelled && !reply && !turn.sendNext))) {
+    // Stopped by the user before anything was written: the message stays in the chat and the run is marked as interrupted (with a play
+    // button), rather than the message being taken back into the input box.
+    const keepStopped = Boolean(result.cancelled && turn.stopRequested && !turn.sendNext && !result.error);
+    if (!turn.effects && !keepStopped && (result.error || (result.cancelled && !reply && !turn.sendNext))) {
       if (result.toolLog?.length) owner.pendingToolLog = [...(owner.pendingToolLog ?? []), ...result.toolLog].slice(-60);
       restoreDraft(result.error || '');
       if (typeof refreshLimitRing === 'function') void refreshLimitRing();
@@ -2702,14 +2710,14 @@ async function submitPrompt() {
     target.push(outgoing);
     delete owner.pendingToolLog;
     if (!(reply || turn.effects || !result.cancelled) && result.toolLog?.length) outgoing.toolLog = [...(outgoing.toolLog ?? []), ...result.toolLog];
-    if (reply || turn.effects || !result.cancelled) {
+    if (reply || turn.effects || !result.cancelled || keepStopped) {
       const response = { role: 'assistant', content: reply, label: result.label ?? model, provider, model, webEvidence: result.webEvidence, ...(usage && { usage }) };
       if (boardObservation && reply.trim() && !result.error && !result.cancelled && !result.notice && !turn.stopRequested) {
         response.boardObservation = boardObservation;
         for (const message of target) delete message.boardObservation;
       }
       // Stopped by the user, or failed part-way: the part that exists is kept and marked, with a way to carry on.
-      if (result.cancelled && !turn.sendNext && (reply.trim() || turn.effects)) response.interrupted = 'stopped';
+      if (result.cancelled && !turn.sendNext && (reply.trim() || turn.effects || keepStopped)) response.interrupted = 'stopped';
       else if (result.error && (reply.trim() || turn.effects)) { response.interrupted = 'failed'; response.interruptedWhy = String(result.error).slice(0, 300); }
       recordGeneratedImages(response, result.images);
       if (result.videos?.length) response.videos = result.videos;

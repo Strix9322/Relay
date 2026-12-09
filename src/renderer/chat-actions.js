@@ -566,10 +566,9 @@ settingsControls['use-memory'].addEventListener('change', renderGreeting);
 setInterval(renderGreeting, 60000);
 renderGreeting();
 
-// Under a reply that was cut short: a line that says so (stopped by the user, or the run failed) and a play button that carries on.
-// Carrying on is an ordinary, visible message ("Continue") in the chat, so the model gets what it needs to resume from what is
-// already written; nothing is sent behind the scenes.
-function showInterrupted(row, message, canContinue) {
+// Under a reply that was cut short: a line that says so (stopped by the user, or the run failed). Carrying on is done with the send
+// button of the input box, which turns into a play button (see updateComposer and resumeInterrupted).
+function showInterrupted(row, message) {
   row.querySelector(':scope > .run-interrupted')?.remove();
   const marker = document.createElement('div');
   marker.className = 'run-interrupted';
@@ -586,22 +585,17 @@ function showInterrupted(row, message, canContinue) {
   label.append(icon, title, why);
   const rule = () => Object.assign(document.createElement('span'), { className: 'run-interrupted-rule' });
   marker.append(rule(), label);
-  if (canContinue) {
-    const play = document.createElement('button');
-    play.type = 'button';
-    play.className = 'run-continue';
-    play.title = 'Continue';
-    play.setAttribute('aria-label', 'Continue');
-    play.innerHTML = '<i class="ph-fill ph-play" aria-hidden="true"></i>';
-    play.addEventListener('click', () => {
-      if (typeof activeTurn !== 'undefined' && activeTurn) return;
-      play.remove();
-      promptField.value = 'Continue';
-      updateComposer();
-      void submitPrompt();
-    });
-    marker.append(play);
-  }
   marker.append(rule());
   row.append(marker);
+}
+
+// Runs an interrupted request again, in place: the interrupted answer is taken away and the same request (already in the chat) is sent
+// again. Nothing is added to the chat, neither a visible message nor a hidden one. Used by the send button of the input box, which turns
+// into a play button after an interrupted run.
+function resumeInterrupted() {
+  if (activeTurn) return false;
+  const last = currentHistory().at(-1);
+  if (!(last?.role === 'assistant' && last.interrupted)) return false;
+  regenerate();
+  return true;
 }

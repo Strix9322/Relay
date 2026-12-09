@@ -112,6 +112,7 @@ contextBridge.exposeInMainWorld('relayProviders', {
   status: () => ipcRenderer.invoke('providers:status'),
   balance: (provider) => ipcRenderer.invoke('providers:balance', provider),
   models: (provider) => ipcRenderer.invoke('providers:models', provider),
+  modelsFresh: (provider) => ipcRenderer.invoke('providers:modelsFresh', provider),
   modelInfo: (provider) => ipcRenderer.invoke('providers:modelInfo', provider),
   priceList: (force) => ipcRenderer.invoke('providers:priceList', force === true),
   configure: (provider, key, options = {}) => ipcRenderer.invoke('providers:configure', { provider, key, ...options }),

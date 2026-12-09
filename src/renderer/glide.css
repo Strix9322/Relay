@@ -83,5 +83,8 @@
 .run-interrupted-label { display: inline-flex; align-items: center; gap: 6px; max-width: 70%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .run-interrupted-label b { color: var(--text, #e8e8e8); font-weight: 600; }
 .run-interrupted[data-kind='failed'] .run-interrupted-label > i { color: #f58b9a; }
-.run-continue { display: grid; flex: none; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: transparent; color: var(--text, #e8e8e8); font-size: 11px; cursor: pointer; }
-.run-continue:hover { background: var(--surface-hover); border-color: var(--accent); color: var(--accent); }
+
+/* The send button as a play button (the last run was interrupted and nothing is typed). */
+.send-play { display: none; font-size: 15px; }
+#send-message[data-resume] > svg { display: none; }
+#send-message[data-resume] > .send-play { display: block; }

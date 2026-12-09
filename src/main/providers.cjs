@@ -389,6 +389,17 @@ function createProviders() {
     throw new Error(`${provider.name} returned HTTP ${response.status}${typeof message === 'string' ? ': ' + message.slice(0, 300) : '.'}`);
   }
 
+  // What was kept of a provider's last good answer, put back as if it had just been read: the names, and what OpenRouter and Mistral say
+  // about each model (pictures, tools, kind, price).
+  function useCachedModels(id, cached, extra = []) {
+    const models = new Map();
+    for (const [model, capabilities] of cached.models) models.set(model, capabilities ?? undefined);
+    if (id === 'openrouter') modelInfoStore.set(id, new Map(cached.info ?? []));
+    for (const model of extra) if (!models.has(model)) models.set(model, undefined);
+    modelCapabilities.set(id, models);
+    return [...models.keys()].sort().slice(0, 2000);
+  }
+
   async function fetchModels(id, key, { baseUrl: overrideBase, customModels: extraRaw } = {}) {
     const provider = spec(id);
     const extra = extraRaw !== undefined ? parseCustomModels(extraRaw) : await customModelsFor(id);
@@ -445,14 +456,7 @@ function createProviders() {
     } catch (error) {
       // The provider did not answer in time or could not be reached (not a refused key or an empty account): its last good list is used.
       const cached = !overrideBase && !/rejected the API key|insufficient balance/i.test(String(error?.message)) ? readModelCache()[id] : null;
-      if (cached?.models?.length) {
-        for (const [model, capabilities] of cached.models) models.set(model, capabilities ?? undefined);
-        if (id === 'openrouter') modelInfoStore.set(id, new Map(cached.info ?? []));
-        fetched = true;
-        for (const model of extra) if (!models.has(model)) models.set(model, undefined);
-        modelCapabilities.set(id, models);
-        return [...models.keys()].sort().slice(0, 2000);
-      }
+      if (cached?.models?.length) return useCachedModels(id, cached, extra);
       // Never swallow auth / reachability errors unless fallback/custom models exist for a 404/405 /models endpoint.
       const missingEndpoint = /HTTP (?:400|404|405|501)\b/.test(String(error?.message));
       if (!missingEndpoint || (!provider.fallbackModels?.length && !extra.length)) throw error;
@@ -535,10 +539,23 @@ function createProviders() {
     return models;
   }
 
-  async function list(id) {
+  const refreshing = new Set();
+  async function list(id, fresh = false) {
     const key = await readKey(id);
     const configs = await loadConfigs();
     const keyless = Boolean(configs[id]?.keyless && configs[id]?.baseUrl);
+    // The first look at a list this session (when the provider is slow, or the network is busy) does not wait for the provider: the
+    // copy kept from the last time is shown at once and replaced by a fresh one as soon as it has arrived. "Refresh" asks for a fresh one.
+    const kept = !fresh && key && !cache.has(id) && !configs[id]?.baseUrl ? readModelCache()[id] : null;
+    if (kept?.models?.length) {
+      const names = useCachedModels(id, kept, await customModelsFor(id));
+      cache.set(id, names);
+      if (!refreshing.has(id)) {
+        refreshing.add(id);
+        void fetchModels(id, key).then((models) => cache.set(id, models)).catch(() => {}).finally(() => refreshing.delete(id));
+      }
+      return names;
+    }
     const models = (key || keyless) ? await fetchModels(id, key) : [];
     cache.set(id, models);
     return models;

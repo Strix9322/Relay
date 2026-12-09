@@ -14,7 +14,9 @@ const autoCompactLimit = (windowSize) => {
 const autoCompactOn = () => readLocal(autoCompactKey, true) !== false;
 const estimateTokens = (text) => Math.ceil(String(text).length / 3.6);
 
-function modelHistory(list) {
+function modelHistory(all) {
+  // A run stopped before anything was written leaves an empty marker message: it is not something the model said.
+  const list = all.some((message) => message.interrupted && !String(message.content ?? '').trim()) ? all.filter((message) => !(message.interrupted && !String(message.content ?? '').trim())) : all;
   const at = list.findLastIndex((message) => message.compact);
   if (at < 0) return list;
   return [

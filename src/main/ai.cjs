@@ -618,7 +618,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     return listModels();
   });
   for (const [action, handler] of Object.entries({
-    models: providers.list, modelInfo: providers.modelInfo, priceList: providers.priceList, status: async () => (await providers.status()).filter(entry => entry.id !== 'xai'),
+    models: providers.list, modelsFresh: (provider) => providers.list(provider, true), modelInfo: providers.modelInfo, priceList: providers.priceList, status: async () => (await providers.status()).filter(entry => entry.id !== 'xai'),
     configure: providers.configure, reasoning: providers.reasoning, console: providers.openConsole, balance: providers.balance,
   })) {
     contents.ipc.handle('providers:' + action, (event, value) => {
@@ -626,6 +626,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       return handler(value);
     });
   }
+
+  // OpenRouter's list is large; it is read in the background shortly after the start (and kept on disk), so the model menu has it ready.
+  setTimeout(() => { void providers.list('openrouter').catch(() => {}); }, 3000);
 
   loadOllamaConfig();
   if (process.platform === 'win32' && origin === defaultOrigin) {

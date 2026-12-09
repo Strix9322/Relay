@@ -378,7 +378,7 @@ async function refreshOpenrouterBalance() {
 async function loadCatalog(provider, force = false) {
   if (!force && catalogs.has(provider)) return catalogs.get(provider);
   if (!force && loading.has(provider)) return loading.get(provider);
-  const request = (provider === 'local' ? aiService.models() : isCliAgent(provider) ? agentsApi.models(provider) : providersApi.models(provider))
+  const request = (provider === 'local' ? aiService.models() : isCliAgent(provider) ? agentsApi.models(provider) : (force ? providersApi.modelsFresh(provider) : providersApi.models(provider)))
     .then(async (models) => {
       catalogs.set(provider, models);
       if (provider === 'openrouter') {
