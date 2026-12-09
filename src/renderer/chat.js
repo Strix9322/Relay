@@ -961,7 +961,7 @@ function updateComposer() {
   sendMessage.toggleAttribute('data-resume', resumable); // the last run was interrupted and nothing is typed: the button carries on
   sendMessage.hidden = generating && !hasDraft;
   sendMessage.disabled = !selectedModel || (!hasDraft && !resumable) || Boolean(activeTurn?.sendNext);
-  const sendLabel = resumable ? 'Run again' : generating ? 'Send after the answer (Send now interrupts)' : 'Send';
+  const sendLabel = resumable ? (String(lastMessage.content ?? '').trim() || lastMessage.trajectory?.steps?.length ? 'Continue' : 'Run again') : generating ? 'Send after the answer (Send now interrupts)' : 'Send';
   sendMessage.setAttribute('aria-label', sendLabel);
   sendMessage.title = selectedModel ? sendLabel + (resumable ? '' : ' (Enter)') : 'Choose a model first';
   stopMessage.hidden = !generating || hasDraft; // while the AI works, a draft turns the stop button into the send arrow

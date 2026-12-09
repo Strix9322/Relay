@@ -172,7 +172,9 @@ function decorate(row) {
     promptField.focus();
   }));
   if (row.classList.contains('assistant')) bar.append(actionButton('ph-git-branch', 'Branch into a new conversation', () => branchFromRow(row)));
-  row.append(bar);
+  // The "Run interrupted" line, if the reply has one, stays below the strip of buttons and numbers.
+  const interrupted = row.querySelector(':scope > .run-interrupted');
+  if (interrupted) interrupted.before(bar); else row.append(bar);
 }
 
 new MutationObserver((records) => {
@@ -589,13 +591,17 @@ function showInterrupted(row, message) {
   row.append(marker);
 }
 
-// Runs an interrupted request again, in place: the interrupted answer is taken away and the same request (already in the chat) is sent
-// again. Nothing is added to the chat, neither a visible message nor a hidden one. Used by the send button of the input box, which turns
-// into a play button after an interrupted run.
+// Carries on after an interrupted run, with the send button of the input box (it turns into a play button).
+// Nothing written yet (stopped while it was still thinking): the same request is run again in place, nothing is added to the chat.
+// Part of an answer is there: a "Continue" goes on from it.
 function resumeInterrupted() {
   if (activeTurn) return false;
   const last = currentHistory().at(-1);
   if (!(last?.role === 'assistant' && last.interrupted)) return false;
-  regenerate();
+  const nothingYet = !String(last.content ?? '').trim() && !last.trajectory?.steps?.length;
+  if (nothingYet) { regenerate(); return true; }
+  promptField.value = 'Continue';
+  updateComposer();
+  void submitPrompt();
   return true;
 }

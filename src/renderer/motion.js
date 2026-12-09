@@ -638,7 +638,19 @@
     const fold = summary?.parentElement;
     if (!fold || fold.tagName !== 'DETAILS' || !log.contains(fold) || lone(fold) !== summary) return;
     touched.set(fold, performance.now());
-    if (!fold.open || reduced.matches || event.type !== 'click') return;
+    if (reduced.matches || event.type !== 'click') return;
+    if (!fold.open) {
+      // Opening: the fold is opened here, by hand, and its move starts in the same moment. Left to the browser, the fold would show
+      // at its full size for a frame (the "toggle" event that starts the move comes after that frame): it would jump out, fall back to
+      // the closed size and then grow again.
+      event.preventDefault();
+      const closed = fold.getBoundingClientRect().height;
+      fold._openedHere = true;
+      fold.open = true;
+      const full = fold.getBoundingClientRect().height;
+      play(fold, sizes(fold, closed, 0)[1], sizes(fold, full, 0)[1]);
+      return;
+    }
     if (fold._folding) {
       // It is folding up and is pressed again: it opens again from the height it has reached.
       event.preventDefault();
@@ -663,6 +675,7 @@
   log.addEventListener('toggle', (event) => {
     const fold = event.target;
     if (!(fold instanceof HTMLDetailsElement) || !fold.open || reduced.matches) return;
+    if (fold._openedHere) { fold._openedHere = false; return; } // its move was started when it was pressed
     if (performance.now() - (touched.get(fold) ?? -1e9) > 700) return;
     const summary = lone(fold);
     if (!summary) return;
