@@ -1384,7 +1384,9 @@ function showGeneratedImages(row, images) {
 }
 
 function renderTurnReply(turn) {
+  const started = performance.now();
   renderMessage(turn.response.body, turn.reply, { workspaceLinks: true });
+  turn.renderCost = performance.now() - started; // the next streamed update waits longer when this one was slow
   if (turn === activeTurn) syncChatScrollPosition();
 }
 
@@ -1471,7 +1473,7 @@ aiService.onChatProgress((id, delta) => {
   turn.renderTimer = setTimeout(() => {
     turn.renderTimer = undefined;
     if (turns.get(id) === turn) renderTurnReply(turn);
-  }, 70);
+  }, Math.min(400, Math.max(70, (turn.renderCost ?? 0) * 3))); // a long answer is parsed again each time: keep that to about a quarter of the time
 });
 
 // Approvals are a small inline card in the chat, under the activity of the turn that asks, instead of

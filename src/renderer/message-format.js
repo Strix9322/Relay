@@ -106,5 +106,6 @@ function renderMessage(body, content, { workspaceLinks = false } = {}) {
   rawMessages.set(body, content);
   body.replaceChildren(fragment);
   body.classList.add('formatted-message');
-  window.renderMathInElement(body, { trust: false, maxExpand: 400, maxSize: 24, errorCallback: () => {} });
+  // Only scan for formulas when the text has a formula delimiter ($$, \( , \[ or \begin{): the scan walks every text node.
+  if (/\$\$|\\[([]|\\begin\{/.test(content)) window.renderMathInElement(body, { trust: false, maxExpand: 400, maxSize: 24, errorCallback: () => {} });
 }

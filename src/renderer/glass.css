@@ -38,11 +38,8 @@
 :root:root .settings-top { background: color-mix(in srgb, var(--surface-1) 50%, transparent); backdrop-filter: blur(14px); }
 :root:root :is(.settings-card, .settings-text) { background: color-mix(in srgb, var(--surface-1) 45%, transparent); }
 
-/* The input box keeps its theme color; it gains the sheen and a blur over whatever scrolls under it. */
-:root:root .composer {
-  background-image: var(--glass-sheen-soft);
-  backdrop-filter: var(--glass-blur);
-}
+/* The input box keeps its theme color and gains the sheen. (No blur: nothing scrolls under it, so a blur would only cost GPU time.) */
+:root:root .composer { background-image: var(--glass-sheen-soft); }
 
 /* Small floating pills and the active tab */
 :root:root :is(#composer-changes, #scroll-latest) {
@@ -58,7 +55,7 @@
 
 /* Respect the system setting for less transparency: solid surfaces, no blur. */
 @media (prefers-reduced-transparency: reduce) {
-  :root:root :is(.model-menu, .mode-menu, .tab-menu, .composer-tools, .toast, .modal, .composer, #composer-changes, #scroll-latest) { backdrop-filter: none; }
+  :root:root :is(.model-menu, .mode-menu, .tab-menu, .composer-tools, .toast, .modal, #composer-changes, #scroll-latest) { backdrop-filter: none; }
   :root:root :is(.model-menu, .mode-menu, .tab-menu, .composer-tools, .toast, .modal, #composer-changes, #scroll-latest) { background: var(--surface-2); }
   :root:root .modal::backdrop { backdrop-filter: none; }
 }
