@@ -26,7 +26,7 @@
   // together when a lot arrives at once (about eight steps for however much is new), so a fast answer stays calm and light on
   // the page. The block is rebuilt on every update, so the words that are still fading are wrapped again and carry on from
   // where they were.
-  const STEP = 80, TIME = 560, SPREAD = 560, MAX_STEPS = 8, FADE = SPREAD + TIME;
+  const STEP = 45, TIME = 380, SPREAD = 180, MAX_STEPS = 4, FADE = SPREAD + TIME; // short and even: no word is left blank while its neighbours are shown
   const textual = new Set(['P', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE']);
   const lengthsOf = (kids) => kids.map((kid) => kid.textContent.length);
   function wrapRange(block, from, to, elapsed) {
@@ -58,7 +58,7 @@
           group = document.createElement('span');
           fragment.append(group);
           const step = Math.floor(seen / size);
-          group.animate([{ opacity: 0, filter: 'blur(3px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: TIME, delay: Math.min(step * STEP, SPREAD), easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' }).currentTime = elapsed;
+          group.animate([{ opacity: 0 }, { opacity: 1 }], { duration: TIME, delay: Math.min(step * STEP, SPREAD), easing: 'ease-out', fill: 'backwards' }).currentTime = elapsed;
           inGroup = 0;
         }
         group.append(document.createTextNode(part));
@@ -89,7 +89,8 @@
     const kids = [...body.children];
     let state = streams.get(body);
     if (!state) {
-      const live = Boolean(body.closest('.chat-message')?._live); // a message that arrived just now, not one loaded from history
+      const row = body.closest('.chat-message');
+      const live = Boolean(row?._live) && row.classList.contains('assistant'); // an answer that is arriving now: not one loaded from history, and not the user's own message
       state = { count: live ? 0 : kids.length, running: new Map(), lengths: live ? kids.map(() => 0) : lengthsOf(kids), chunks: [] };
       streams.set(body, state);
       if (!live) return;
