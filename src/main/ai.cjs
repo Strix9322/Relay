@@ -1594,6 +1594,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       const nativeSearch = ['claude', 'codex', 'antigravity'].includes(provider);
       const cliComputer = ['claude', 'codex', 'antigravity'].includes(provider) ? turnComputer : undefined;
       const browserAllowed = browser && webPolicy !== 'off';
+      // The pointer in the browser carries the logo of the model that drives it.
+      browser?.setActor?.({ provider, model });
       // The virtual machine tools go to Claude Code and Codex through Relay's MCP server; the instructions below mention them.
       const cliVm = ['claude', 'codex', 'antigravity'].includes(provider) && mode !== 'chat' && vm?.available() ? vm : undefined;
       const cliOffice = ['claude', 'codex', 'antigravity'].includes(provider) && Boolean(ui);
@@ -1632,7 +1634,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         codeSuggest: suggestCode,
         tasks: carried,
         vm: cliVm, ui: cliUi ?? (cliBoardViewForUi ? ui : undefined), tabsUi: ui, photoAllowed, turnId: id,
-        computer: cliComputer, computerModel: model,
+        computer: cliComputer, computerModel: model, computerActor: { provider, model },
         whiteboard: cliBoardView, boardTurnId: cliBoardView ? id : undefined,
         // Claude Code and Codex search with their own built-in tools, so Relay's search_web / fetch_url are not offered to them.
         searchTurnId: hasRelayMcp && !nativeSearch && webPolicy !== 'off' ? id : undefined,
@@ -1924,11 +1926,12 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       content, boardReadId, inputTokens, outputTokens, webEvidence, cachedTokens: remote ? cachedTokens : null, cacheWriteTokens: remote ? cacheWriteTokens : null, steps, generationMs, contextTokens,
       contextWindow: remote ? null : numCtx ?? null, ...(lazyEarly && { toolGroups: [...loadedGroups] }), ...(connectorUnsupportedNotice && !extra.notice && { notice: connectorUnsupportedNotice }), ...extra,
     }, delegation);
+    browser?.setActor?.({ provider, model });
     const context = {
       localLight,
       get commandMode() { return live.commandMode; },
       whiteboard: modelBoardView ?? modelBoardDraw, boardDrawOnly: Boolean(modelBoardDraw), vm: turnVm, ui: turnUi ?? (modelBoardView ?? modelBoardDraw ? ui : undefined), tabsUi: ui, photoAllowed, turnId: id,
-      computer: modelComputer, computerModel: model,
+      computer: modelComputer, computerModel: model, computerActor: { provider, model },
       codeSuggest: mode === 'chat' && settings?.codeSuggest === true,
       tasks: openList(settings?.openTasks),
       autoMemory: autoMemory, get mode() { return live.mode; }, workspace, getWorkspace, search, signal, report, webPolicy, browser, userPrompt: latestPrompt,
@@ -1995,6 +1998,18 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       // The very high value is only a safety net against a runaway loop (the last two rounds are reserved for wrapping up).
       const roundLimit = tools ? 1000 : 2;
       let announceNudges = 0;
+      const recentRoundSigs = [];
+      let repeatStreak = 0;
+      const isLiveTool = (name) => name === computerTool[0]
+        || /^(?:browser_|vm_|office_|doc_|sheet_|slide_|design3d_|photo_|whiteboard_)/.test(name)
+        || ['update_tasks', waitTool.function.name, 'run_command', 'start_process', 'stop_process', 'process_output', 'list_processes', 'ask_user', 'relay_panel', 'mcp_call_tool', 'use_connector'].includes(name);
+      const roundCallSig = (list) => list.map((call) => {
+        const n = call?.function?.name ?? '';
+        const a = call?.function?.arguments && typeof call.function.arguments === 'object' ? { ...call.function.arguments } : {};
+        if (Number.isFinite(Number(a.x))) a.x = Math.round(Number(a.x) / 16);
+        if (Number.isFinite(Number(a.y))) a.y = Math.round(Number(a.y) / 16);
+        return n + ':' + JSON.stringify(a);
+      }).join('|');
       for (let round = 0; round < roundLimit; round++) {
         signal.throwIfAborted();
         if (round > 0 && takeSteers()) availableTools = tools;
@@ -2216,9 +2231,10 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
             continue;
           }
           const key = JSON.stringify([name, isBoardView ? call.function.arguments?.scope : call?.function?.arguments]);
-          // Failed calls are not cached, so a retry with the same arguments really runs again.
+          // Live/stateful tools (browser, VM, computer, processes, office, etc.) and failed calls are never served from cache.
           const isComputerCall = name === computerTool[0];
-          if (available && (isComputerCall || name === 'update_tasks' || name === waitTool.function.name || !toolResults.has(key) || toolResults.get(key)?.error)) {
+          const liveTool = isLiveTool(name);
+          if (available && (liveTool || !toolResults.has(key) || toolResults.get(key)?.error)) {
             steps++;
             const toolStarted = Date.now();
             const outcome = delegation && name === delegationTool.function.name ? await delegation.delegate(call.function.arguments)
@@ -2237,7 +2253,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
               const { image: _picture, ...kept } = outcome ?? {};
               toolLog.add({ tool: name, input: call.function.arguments, result: kept, error: Boolean(outcome?.error) });
             }
-            if (outcome.written || outcome.created || outcome.drew) toolResults.clear();
+            if (outcome.written || outcome.created || outcome.drew || name === 'run_command') toolResults.clear();
             toolResults.set(key, outcome);
             newCall = true;
           }
@@ -2278,6 +2294,18 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           if (last) last.content += '\n[Relay] The task list was not updated for a while. Still open: ' + openTasksText() + '. If any is done, send update_tasks with its number in completed and the one you are working on in current, together with your next step.';
         }
         conversation.push(...visualResults);
+        // Detect 1-step or 2-step stuck tool loops (e.g. clicking the same popup spot + screenshotting over and over).
+        const sig = roundCallSig(calls);
+        const repeated = sig === recentRoundSigs.at(-1) || (recentRoundSigs.length >= 2 && sig === recentRoundSigs.at(-2));
+        repeatStreak = repeated ? repeatStreak + 1 : 0;
+        recentRoundSigs.push(sig);
+        if (recentRoundSigs.length > 6) recentRoundSigs.shift();
+        if (repeatStreak === 5) {
+          conversation.push({ role: 'user', content: '[Relay] You have repeated the same tool action several times without progress. Try a completely different approach (for example browser_read, browser_press_key Escape, or browser_run_script) or stop and explain the blocker to the user.' });
+        } else if (repeatStreak >= 8) {
+          availableTools = undefined;
+          conversation.push({ role: 'user', content: '[Relay] Stopping repeated tool loop. Do not retry the same action; explain briefly what blocked you and give the user your answer now.' });
+        }
         if (!newCall) availableTools = undefined;
       }
       return result({ notice: 'The tool limit was reached. Continue with a new request.' });

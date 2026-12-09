@@ -99,4 +99,61 @@ function contextNearlyFull(history) {
   return Boolean(windowSize) && last.usage.contextTokens >= autoCompactLimit(windowSize);
 }
 
-if (typeof module !== 'undefined') module.exports = { modelHistory, estimateTokens, estimateContextMessages, contextNearlyFull, autoCompactAt, autoCompactTokens, autoCompactLimit };
+// ---------- Carrying on after an interrupted run (the play button): the same assistant message goes on, in place ----------
+// The model gets the partial answer (and the results of the tools it already ran) as it is, followed by a hidden request that is
+// never shown or stored. When nothing was written or done yet there is nothing to carry on from: the original request just runs again.
+const resumePrompt = 'Your previous reply was cut off. Carry on from exactly where it stopped: do not repeat what you already wrote or did (tool results above are still valid); if the last sentence was cut, finish it.';
+function resumeRequest(message) {
+  const written = String(message?.content ?? '').trim();
+  const logged = Array.isArray(message?.toolLog) && message.toolLog.length > 0;
+  if (!written && !logged && !message?.trajectory?.steps?.length) return null;
+  // An empty reply is left out of the model's history, so the results of its tools ride on the hidden request instead.
+  return { role: 'user', content: resumePrompt, ...(!written && logged && { toolLog: message.toolLog }) };
+}
+
+// New text joins the old one: a finished sentence or paragraph is followed by a new paragraph, a cut-off one is just carried on.
+function joinResumed(old, fresh) {
+  const before = String(old ?? '');
+  const after = String(fresh ?? '');
+  if (!after) return before;
+  if (!before.trim()) return after;
+  if (/\s$/.test(before) || /^\s/.test(after)) return before + after;
+  return /[.!?:;)\]`*_"”]$/.test(before) ? before + '\n\n' + after : before + after;
+}
+
+// How long the earlier part of the work took (the clock of the resumed message goes on from there).
+function resumedWorkMs(message) {
+  const { start, end } = message?.trajectory ?? {};
+  if (Number.isFinite(start) && Number.isFinite(end) && end >= start) return end - start;
+  return Number.isFinite(message?.usage?.seconds) ? message.usage.seconds * 1000 : 0;
+}
+
+// Usage of the whole message: what the first run used plus what the resumed run used.
+function mergeResumedUsage(old, fresh) {
+  if (!old || !fresh) return fresh ?? old ?? null;
+  const add = (key) => (Number.isFinite(old[key]) && Number.isFinite(fresh[key]) ? old[key] + fresh[key] : fresh[key] ?? null);
+  const sub = [...(old.sub ?? []), ...(fresh.sub ?? [])];
+  const merged = { ...fresh, input: (old.input ?? 0) + (fresh.input ?? 0), output: (old.output ?? 0) + (fresh.output ?? 0),
+    steps: (old.steps ?? 0) + (fresh.steps ?? 0), generationMs: (old.generationMs ?? 0) + (fresh.generationMs ?? 0),
+    cached: add('cached'), cacheWrite: add('cacheWrite'), seconds: Math.max(old.seconds ?? 0, fresh.seconds ?? 0), whole: true };
+  if (sub.length) merged.sub = sub;
+  if (old.compacted && !merged.compacted) merged.compacted = true;
+  return merged;
+}
+
+// Folds what the resumed run produced (`fresh`, a complete assistant message) into the interrupted message, in place,
+// so every reference to that message (the row, the history) stays valid. An `interrupted` mark only survives if the new run was cut short too.
+function mergeResumed(old, fresh) {
+  const merged = { ...old };
+  delete merged.interrupted;
+  delete merged.interruptedWhy;
+  delete merged.note;
+  for (const [key, value] of Object.entries(fresh)) if (value !== undefined) merged[key] = value;
+  for (const key of ['generatedImages', 'videos']) if (old[key]?.length) merged[key] = [...old[key], ...(fresh[key] ?? [])];
+  if (old.toolLog?.length || fresh.toolLog?.length) merged.toolLog = [...(old.toolLog ?? []), ...(fresh.toolLog ?? [])].slice(-60);
+  if (old.trajectory && fresh.trajectory) merged.trajectory = { ...fresh.trajectory, main: [...(old.trajectory.main ?? []), ...(fresh.trajectory.main ?? [])] };
+  for (const key of Object.keys(old)) delete old[key];
+  return Object.assign(old, merged);
+}
+
+if (typeof module !== 'undefined') module.exports = { modelHistory, estimateTokens, estimateContextMessages, contextNearlyFull, autoCompactAt, autoCompactTokens, autoCompactLimit, resumeRequest, joinResumed, resumedWorkMs, mergeResumedUsage, mergeResumed };

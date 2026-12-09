@@ -172,9 +172,7 @@ function decorate(row) {
     promptField.focus();
   }));
   if (row.classList.contains('assistant')) bar.append(actionButton('ph-git-branch', 'Branch into a new conversation', () => branchFromRow(row)));
-  // The "Run interrupted" line, if the reply has one, stays below the strip of buttons and numbers.
-  const interrupted = row.querySelector(':scope > .run-interrupted');
-  if (interrupted) interrupted.before(bar); else row.append(bar);
+  row.append(bar);
 }
 
 new MutationObserver((records) => {
@@ -568,40 +566,56 @@ settingsControls['use-memory'].addEventListener('change', renderGreeting);
 setInterval(renderGreeting, 60000);
 renderGreeting();
 
-// Under a reply that was cut short: a line that says so (stopped by the user, or the run failed). Carrying on is done with the send
-// button of the input box, which turns into a play button (see updateComposer and resumeInterrupted).
-function showInterrupted(row, message) {
-  row.querySelector(':scope > .run-interrupted')?.remove();
-  const marker = document.createElement('div');
-  marker.className = 'run-interrupted';
-  marker.dataset.kind = message.interrupted;
-  const label = document.createElement('span');
-  label.className = 'run-interrupted-label';
-  const icon = document.createElement('i');
-  icon.className = 'ph ' + (message.interrupted === 'failed' ? 'ph-warning-circle' : 'ph-stop-circle');
-  icon.setAttribute('aria-hidden', 'true');
-  const title = document.createElement('b');
-  title.textContent = message.interrupted === 'failed' ? 'Run failed' : 'Run interrupted';
-  const why = document.createElement('span');
-  why.textContent = ' · ' + (message.interrupted === 'failed' ? (message.interruptedWhy || 'Something went wrong').split('\n')[0].slice(0, 120) : 'Stopped by user');
-  label.append(icon, title, why);
-  const rule = () => Object.assign(document.createElement('span'), { className: 'run-interrupted-rule' });
-  marker.append(rule(), label);
-  marker.append(rule());
-  row.append(marker);
-}
-
-// Carries on after an interrupted run, with the send button of the input box (it turns into a play button).
-// Nothing written yet (stopped while it was still thinking): the same request is run again in place, nothing is added to the chat.
-// Part of an answer is there: a "Continue" goes on from it.
+// Carries on after an interrupted run, with the send button of the input box (it turns into a play button, see updateComposer).
+// The interrupted message itself goes on, in place: its Thinking / steps come alive again and what the model writes next is
+// added to it. Nothing is added to the chat (no "Continue" message, no new reply) and nothing marks the stop in the chat itself:
+// the interrupted state is only kept in the history, so the play button works after a restart too.
 function resumeInterrupted() {
   if (activeTurn) return false;
   const last = currentHistory().at(-1);
   if (!(last?.role === 'assistant' && last.interrupted)) return false;
-  const nothingYet = !String(last.content ?? '').trim() && !last.trajectory?.steps?.length;
-  if (nothingYet) { regenerate(); return true; }
-  promptField.value = 'Continue';
-  updateComposer();
-  void submitPrompt();
+  const row = [...chatLog.children].findLast((item) => assistantMessagesByRow.get(item) === last);
+  const body = row?.querySelector(':scope > .message-body');
+  if (!body) return false;
+  void submitPrompt({ resume: { message: last, view: { row, body } } });
   return true;
+}
+
+// What a resumed run starts from: the text, steps and results the message already has.
+function seedResumedTurn(turn, message) {
+  turn.reply = turn.resumeBase = String(message.content ?? '');
+  turn.steps = (message.trajectory?.steps ?? []).map((step) => ({ ...step }));
+  const keyed = (list, key) => new Map(list.filter((item) => item?.[key]).map((item) => [item[key], item]));
+  if (message.files?.length) turn.sharedFiles = keyed(message.files, 'path');
+  if (message.officeDocs?.length) turn.officeDocs = keyed(message.officeDocs, 'id');
+  if (message.designs?.length) turn.designs = keyed(message.designs, 'id');
+  if (message.visuals?.length) turn.visuals = [...message.visuals];
+  if (message.widgets?.length) turn.widgets = [...message.widgets];
+  turn.generatedImageCount = message.generatedImages?.length ?? 0;
+}
+
+// The folded "Worked for ..." line of the interrupted message becomes the live one again (dots, running clock) and its
+// steps and Thinking block go back into the live activity under the text.
+function reopenWork(turn) {
+  const { row, body } = turn.response;
+  let status = row.querySelector(':scope > .work-status');
+  const earlier = status?.querySelector('.activity-list') ?? null;
+  if (!status) {
+    status = document.createElement('div');
+    status.className = 'work-status';
+    body.before(status);
+  }
+  turn.workStatus = status;
+  turn.workDots = document.createElement('span');
+  turn.workDots.className = 'work-dots';
+  turn.workDots.dataset.phase = 'thinking';
+  turn.workDots.setAttribute('aria-hidden', 'true');
+  turn.workDots.append(...Array.from({ length: 3 }, () => document.createElement('i')));
+  turn.workTime = document.createElement('span');
+  status.replaceChildren(turn.workDots, turn.workTime);
+  const list = showActivity(turn);
+  if (earlier) list.replaceChildren(...earlier.childNodes);
+  turn.activitySteps = turn.steps?.length ?? 0;
+  if (list.querySelector('[data-thinking-step]')) turn.thinkingTitle = 'Thinking';
+  setActivityLine(turn, 'Thinking…', false);
 }

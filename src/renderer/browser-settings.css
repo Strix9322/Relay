@@ -1,0 +1,70 @@
+/* The browser's settings page (browser-settings.js): a page over the browser panel, in the manner of a browser's settings tab,
+   with Relay's own colors, so every theme shows it in its own look. */
+.bsp { position: absolute; inset: 0; z-index: 6; display: flex; min-width: 0; background: var(--surface-1); color: inherit; container: bsp / inline-size; }
+.bsp[hidden] { display: none; }
+
+.bsp-nav { flex: none; display: flex; flex-direction: column; gap: 2px; width: 232px; padding: 14px 12px; overflow-y: auto; border-right: 1px solid var(--line); }
+.bsp-nav-head { display: flex; align-items: center; justify-content: space-between; margin: 2px 6px 12px 10px; }
+.bsp-nav h2 { margin: 0; font-size: 20px; font-weight: 500; letter-spacing: -.01em; }
+.bsp-nav button[data-target] { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--text-muted); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.bsp-nav button[data-target] > i { flex: none; width: 18px; font-size: 17px; text-align: center; }
+.bsp-nav button[data-target]:hover { background: var(--surface-hover); color: #fff; }
+.bsp-nav button[data-target][aria-current='true'] { background: var(--surface-3); color: #fff; }
+
+.bsp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bsp-search { position: relative; flex: none; padding: 14px 28px 10px; }
+.bsp-search > i { position: absolute; left: 44px; top: 50%; margin-top: -2px; font-size: 15px; color: var(--text-muted); pointer-events: none; transform: translateY(-50%); }
+.bsp-search-field { width: 100%; max-width: 680px; height: 38px; margin: 0 auto; padding: 0 14px 0 38px; border: 1px solid var(--line-strong); border-radius: 19px; background: var(--surface-2); color: inherit; font: inherit; font-size: 13.5px; outline: none; }
+.bsp-search-field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.bsp-search-field::placeholder { color: var(--text-muted); }
+
+.bsp-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 28px 80px; }
+.bsp-content { max-width: 680px; margin: 0 auto; }
+.bsp-content > section { margin-top: 22px; }
+.bsp-content > section[hidden] { display: none; }
+.bsp-content h3 { margin: 0 0 10px; padding: 0 4px; color: var(--text-muted); font-size: 13px; font-weight: 500; letter-spacing: .01em; }
+
+.bsp-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); overflow: hidden; }
+.bsp-row { display: flex; align-items: center; gap: 18px; min-height: 58px; padding: 12px 18px; }
+.bsp-row[hidden] { display: none; }
+.bsp-row + .bsp-row { border-top: 1px solid var(--line); }
+.bsp-row-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.bsp-row-text strong { font-size: 14px; font-weight: 400; }
+.bsp-row-text small { color: var(--text-muted); font-size: 12.5px; line-height: 1.4; }
+.bsp-row-control { flex: none; display: flex; align-items: center; gap: 8px; }
+.bsp-row-control select { max-width: 190px; }
+.bsp-version { color: var(--text-muted); font-size: 12.5px; white-space: nowrap; }
+.bsp-empty { margin: 40px 0; color: var(--text-muted); text-align: center; }
+
+/* Extensions: a title with the actions, the editor of a script, and the list */
+.bsp-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.bsp-title-row h3 { margin: 0; }
+.bsp-actions { display: flex; gap: 8px; }
+.bsp-extensions { padding: 4px; }
+.bsp-extensions .ext-row { gap: 14px; padding: 10px 14px; border-radius: 9px; }
+.bsp-extensions .ext-row > i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--surface-3); color: #fff; font-size: 17px; }
+.bsp-extensions .ext-info strong { font-size: 14px; font-weight: 400; }
+.bsp-extensions .ext-info small { font-size: 12.5px; }
+.bsp-extensions .ext-controls .icon-button { opacity: 1; width: 28px; height: 28px; font-size: 15px; }
+.bsp-extensions:empty::after { content: 'No extensions yet.'; display: block; padding: 18px; color: var(--text-muted); }
+
+.bsp .bsp-editor { display: grid; gap: 10px; margin-bottom: 14px; padding: 18px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-2); }
+.bsp .bsp-editor[hidden] { display: none; }
+.bsp-editor-head { display: grid; gap: 2px; margin-bottom: 2px; }
+.bsp-editor-head strong { font-size: 14px; font-weight: 500; }
+.bsp-editor-head small { color: var(--text-muted); font-size: 12.5px; }
+.bsp-editor .resource-input { width: 100%; }
+.bsp-editor .ext-code { min-height: 150px; font: 12.5px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+.bsp-editor .ext-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* A narrow panel: the list of sections becomes a column of icons */
+@container bsp (max-width: 620px) {
+  .bsp-nav { width: 54px; padding-inline: 6px; align-items: center; }
+  .bsp-nav-head { margin: 2px 0 10px; justify-content: center; }
+  .bsp-nav h2 { display: none; }
+  .bsp-nav button[data-target] { width: 40px; padding: 0; justify-content: center; }
+  .bsp-nav button[data-target] > span { display: none; }
+  .bsp-search, .bsp-scroll { padding-inline: 16px; }
+  .bsp-search > i { left: 32px; }
+  .bsp-row { gap: 12px; padding-inline: 14px; }
+}

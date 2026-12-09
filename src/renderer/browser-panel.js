@@ -39,7 +39,7 @@ function syncBrowserBounds() {
       return box.right > x && box.left < x + width && box.bottom > y && box.top < y + height;
     });
     const dialogOpen = Boolean(document.querySelector('dialog[open]'));
-    const blocked = browserPanel.hidden || browserPanel.dataset.animating || overlapped || dialogOpen || document.querySelector('.workspace[data-resizing]') || document.body.dataset.tabDrag || document.body.dataset.home || document.body.dataset.tabSwitch;
+    const blocked = browserPanel.hidden || browserPanel.dataset.animating || browserPanel.dataset.settings === 'on' || overlapped || dialogOpen || document.querySelector('.workspace[data-resizing]') || document.body.dataset.tabDrag || document.body.dataset.home || document.body.dataset.tabSwitch;
     const measure = (element) => {
       const { x, y, width, height } = element.getBoundingClientRect();
       return width >= 1 && height >= 1 ? { x: Math.round(x), y: Math.round(y), width: Math.floor(width), height: Math.floor(height) } : null;
@@ -373,7 +373,7 @@ document.addEventListener('toggle', syncBrowserBounds, true);
 
   popover.addEventListener('beforetoggle', async (event) => {
     if (event.newState !== 'open') return;
-    const box = button.getBoundingClientRect();
+    const box = (window._cookieAnchor?.isConnected ? window._cookieAnchor : button).getBoundingClientRect();
     // Start at the button's left edge and stay fully on screen, wherever the button sits in the toolbar.
     const width = Math.min(340, window.innerWidth - 24);
     const top = Math.round(box.bottom + 6);
@@ -543,10 +543,11 @@ document.addEventListener('toggle', syncBrowserBounds, true);
       if (event.newState !== 'open') resetExtForm();
       syncBrowserBounds();
     });
-    const openExtensions = () => { if (!extPop.matches(':popover-open')) extPop.showPopover(); };
+    // Extensions are managed in the browser's settings page (a list, and a full editor for a new script), not in a small pop-up.
+    const openExtensions = () => window.openBrowserSettings?.('extensions');
     extButton.addEventListener('click', (event) => {
       if (event.detail > 0) extButton.blur();
-      if (extPop.matches(':popover-open')) extPop.hidePopover(); else openExtensions();
+      openExtensions();
     });
     const resetExtForm = () => {
       extForm.hidden = true;
@@ -798,7 +799,7 @@ document.addEventListener('toggle', syncBrowserBounds, true);
       { label: 'Find in page…', icon: 'magnifying-glass', disabled: !usable, run: openFind },
       { node: zoomRow },
       '-',
-      { label: 'Browser settings', icon: 'gear', run: () => settingsPop.showPopover() },
+      { label: 'Settings', icon: 'gear', run: () => window.openBrowserSettings?.() },
       { label: 'More tools', icon: 'wrench', submenu: [
         { label: 'Inspect page', icon: 'code', hint: 'F12', disabled: !usable, run: () => $('browser-devtools').click() },
         ...(browserDevtoolsState === 'detached' ? [{ label: 'Dock DevTools on the right', icon: 'sidebar-simple', run: () => devtoolsAction('dock') }] : []),

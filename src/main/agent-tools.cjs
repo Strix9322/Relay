@@ -239,7 +239,7 @@ async function runTool(call, context) {
 
   try {
     if (name === computerTool[0]) {
-      const result = await context.computer.run(args, { signal, label: context.computerModel, approve });
+      const result = await context.computer.run(args, { signal, label: context.computerModel, actor: context.computerActor, approve });
       if (!result.denied) {
         // Several actions in one call: each kind is named once, in order ("Clicked, Typed").
         const steps = Array.isArray(args.actions) && args.actions.length ? args.actions : [args];

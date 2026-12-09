@@ -3,6 +3,7 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
+const { actorLogo } = require('./actor-logo.cjs');
 
 const shortcut = 'CommandOrControl+Alt+Shift+F8';
 const pointerActions = new Set(['move', 'click', 'scroll']);
@@ -105,6 +106,43 @@ function attachComputer(owner) {
   owner.webContents.on('render-process-gone', () => stop(active));
   owner.on('hide', () => stop(active));
 
+  // The model's logo on the chip that travels with the pointer (drawn without an <img>, which the overlay's policy would not allow).
+  function chipScript(logo) {
+    return `(() => {
+      const chip = document.querySelector('#ai .chip'), mark = chip.querySelector('.mark');
+      const logo = ${JSON.stringify(logo)};
+      mark.classList.toggle('mono', logo.mono === true);
+      mark.replaceChildren();
+      if (logo.svg) mark.append(document.importNode(new DOMParser().parseFromString(logo.svg, 'image/svg+xml').documentElement, true));
+      else if (logo.png) {
+        const bytes = Uint8Array.from(atob(logo.png), (char) => char.charCodeAt(0));
+        createImageBitmap(new Blob([bytes], { type: 'image/png' })).then((bitmap) => {
+          const canvas = document.createElement('canvas'); canvas.width = canvas.height = 56; canvas.style.cssText = 'width:14px;height:14px;display:block';
+          const side = Math.max(bitmap.width, bitmap.height), w = bitmap.width * 56 / side, h = bitmap.height * 56 / side;
+          canvas.getContext('2d').drawImage(bitmap, (56 - w) / 2, (56 - h) / 2, w, h);
+          mark.append(canvas);
+        }).catch(() => {});
+      }
+      chip.classList.add('on');
+    })()`;
+  }
+
+  // The glow and the logo go with the pointer: they show up where the AI acts, glide the way the pointer does, and fade out when it is idle.
+  function movePointer(view, from, to, glide) {
+    if (view.window.isDestroyed()) return;
+    void view.window.webContents.executeJavaScript(`(() => {
+      const ai = document.getElementById('ai');
+      const place = (p) => 'translate(' + p.x + 'px,' + p.y + 'px)';
+      const from = ${JSON.stringify(from)}, to = ${JSON.stringify(to)}, glide = ${Number(glide)};
+      ai.getAnimations().forEach((animation) => animation.cancel());
+      if (glide > 0) ai.animate([{ transform: place(from) }, { transform: place(to) }], { duration: glide, easing: 'cubic-bezier(.645,.045,.355,1)' });
+      ai.style.transform = place(to);
+      ai.style.opacity = '1';
+      clearTimeout(window.hideAi);
+      window.hideAi = setTimeout(() => { ai.style.opacity = '0'; }, glide + 2600);
+    })()`).catch(() => {});
+  }
+
   async function showOverlays(session, label) {
     const displays = screen.getAllDisplays();
     await Promise.all(displays.map(async ({ id, bounds }, index) => {
@@ -126,6 +164,8 @@ function attachComputer(owner) {
       await window.loadFile(path.join(__dirname, 'computer-overlay.html'));
       session.controller.signal.throwIfAborted();
       await window.webContents.executeJavaScript(`document.getElementById('label').textContent = ${JSON.stringify(label + ' is using your computer')}`);
+      const logo = session.actor ? actorLogo(session.actor.provider, session.actor.model) : null;
+      if (logo) await window.webContents.executeJavaScript(chipScript(logo)).catch(() => {});
     }));
     for (const view of session.overlays.values()) {
       session.controller.signal.throwIfAborted();
@@ -153,7 +193,7 @@ function attachComputer(owner) {
     const distance = Math.hypot(to.x - from.x, to.y - from.y);
     const reduced = view.window.isDestroyed() ? true : false;
     const glide = distance < 2 || reduced ? 0 : Math.round(Math.max(230, Math.min(1050, distance * 1.18)));
-    return { to, glide };
+    return { from, to, glide };
   }
 
   const inputActions = ['open_app', 'move', 'click', 'scroll', 'type', 'key'];
@@ -196,6 +236,7 @@ function attachComputer(owner) {
       const moved = glideTo(view, bounds[0] + request.x, bounds[1] + request.y);
       point = moved.to;
       request.glide = moved.glide;
+      movePointer(view, moved.from, moved.to, moved.glide);
     } else if (action === 'key') {
       if (!validKey(args.key)) throw new Error('Choose a supported key or shortcut such as enter, ctrl+a, ctrl+shift+n, alt+f4, win+e or shift+delete. Win+R, Win+X, Win+L and Ctrl+Shift+Esc are not allowed.');
       request.key = args.key;
@@ -216,7 +257,7 @@ function attachComputer(owner) {
     return result;
   }
 
-  async function run(args, { signal, label, approve }) {
+  async function run(args, { signal, label, approve, actor }) {
     signal.throwIfAborted();
     if (ended.has(signal)) throw new Error('Computer access has ended for this reply.');
     const batch = Array.isArray(args.actions) ? args.actions : null;
@@ -228,7 +269,7 @@ function attachComputer(owner) {
     if (active && active.signal !== signal) throw new Error('Another reply is using the computer.');
     if (!active && action !== 'screenshot') throw new Error('Start with a screenshot.');
     if (!active) {
-      const session = { signal, overlays: new Map(), controller: new AbortController() };
+      const session = { signal, overlays: new Map(), controller: new AbortController(), actor };
       session.abort = () => stop(session);
       active = session;
       signal.addEventListener('abort', session.abort, { once: true });

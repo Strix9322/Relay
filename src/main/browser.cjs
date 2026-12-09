@@ -5,6 +5,7 @@ const { createCookieImport } = require('./cookie-import.cjs');
 const { createDiagnostics, inspectPage } = require('./browser-inspect.cjs');
 const { createPageStateStore, normalizeStateUrl, sanitizeState, buildCaptureScript, buildRestoreScript } = require('./browser-page-state.cjs');
 const { createBrowserExtensions } = require('./browser-extensions.cjs');
+const { actorLogo } = require('./actor-logo.cjs');
 
 // Signed-in sessions (imported or made in the panel) are kept between launches.
 const browserPartition = 'persist:relay-browser';
@@ -24,7 +25,7 @@ const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
 const { createLocalFiles } = require('./local-files.cjs');
 
-const agentMethods = ['open', 'prepare', 'read', 'follow', 'back', 'search', 'activePage', 'messageTarget', 'sendMessage', 'buttonTarget', 'clickButton', 'fieldTarget', 'typeField', 'privateActive', 'screenshot', 'clickAt', 'typeText', 'pressKey', 'scroll', 'hover', 'drag', 'forward', 'reload', 'tabAction', 'waitFor', 'findText', 'runScript', 'inspect', 'extensions'];
+const agentMethods = ['setActor', 'open', 'prepare', 'read', 'follow', 'back', 'search', 'activePage', 'messageTarget', 'sendMessage', 'buttonTarget', 'clickButton', 'fieldTarget', 'typeField', 'privateActive', 'screenshot', 'clickAt', 'typeText', 'pressKey', 'scroll', 'hover', 'drag', 'forward', 'reload', 'tabAction', 'waitFor', 'findText', 'runScript', 'inspect', 'extensions'];
 
 function attachBrowser(window, pagePath) {
   const contents = window.webContents;
@@ -804,40 +805,114 @@ function attachBrowser(window, pagePath) {
     };
   }
 
-  async function showPointer(page, x, y) {
-    await page.executeJavaScriptInIsolatedWorld(1001, [{ code: '(' + function (x, y) {
-      let pointer = document.getElementById('__relay_pointer');
-      if (!pointer) {
-        pointer = document.createElement('div');
-        pointer.id = '__relay_pointer';
-        pointer.setAttribute('aria-hidden', 'true');
-        // The AI's pointer: a soft rounded arrow in Relay's lime with a glow under it that breathes slowly. The arrow's tip is where it clicks.
-        pointer.style.cssText = 'position:fixed;z-index:2147483647;left:0;top:0;width:44px;height:44px;pointer-events:none;'
-          + 'transition:transform 280ms cubic-bezier(.2,.8,.25,1);transform:translate(' + (innerWidth / 2) + 'px,' + (innerHeight / 2) + 'px)';
-        const aura = document.createElement('div');
-        aura.style.cssText = 'position:absolute;left:-2px;top:-3px;width:42px;height:42px;border-radius:50%;'
-          + 'background:radial-gradient(circle,rgba(170,255,0,.62) 0%,rgba(170,255,0,.22) 42%,rgba(170,255,0,0) 72%);filter:blur(1.5px)';
-        pointer.append(aura);
-        try { aura.animate([{ opacity: .75, transform: 'scale(.88)' }, { opacity: 1, transform: 'scale(1.1)' }], { duration: 1500, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' }); } catch { /* the glow just stays still */ }
-        const arrow = document.createElement('div');
-        arrow.style.cssText = 'position:absolute;left:8px;top:8px;width:24px;height:24px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))';
-        // One outline, drawn twice: a wide dark one under, a lime one over it; the round joins and caps round every corner.
-        arrow.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">'
-          + '<path d="M5 4.4 L10.5 18.3 L12.8 12.7 L18.3 10.7 Z" fill="#111" stroke="#111" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>'
-          + '<path d="M5 4.4 L10.5 18.3 L12.8 12.7 L18.3 10.7 Z" fill="#aaff00" stroke="#aaff00" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>'
-          + '</svg>';
-        pointer.append(arrow);
-        document.documentElement.append(pointer);
-      }
-      pointer.style.transform = 'translate(' + (x - 13) + 'px,' + (y - 12) + 'px)';
-      const ripple = document.createElement('div');
-      ripple.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;left:' + (x - 14) + 'px;top:' + (y - 14) + 'px;width:28px;height:28px;'
-        + 'border-radius:50%;border:2px solid #aaff00;opacity:0;transition:transform 380ms ease-out,opacity 380ms ease-out;transform:scale(.4)';
-      document.documentElement.append(ripple);
-      setTimeout(() => { ripple.style.opacity = '1'; ripple.style.transform = 'scale(1.3)'; }, 260);
-      setTimeout(() => { ripple.style.opacity = '0'; }, 520);
-      setTimeout(() => ripple.remove(), 900);
-    } + ')(' + Number(x) + ',' + Number(y) + ')' }]).catch(() => {});
+  // The AI that is acting (its maker's logo travels with the pointer). Set by the chat for each turn.
+  let actor = null;
+  function setActor(next) { actor = next && next.model ? { provider: String(next.provider ?? ''), model: String(next.model) } : null; }
+
+  // The AI's pointer: a soft rounded arrow in Relay's lime with a glow under it and the logo of the model that is acting beside it.
+  // It shows up where the AI acts, glides from the previous spot to the new one, and fades away when the AI is idle.
+  // Returns how long the glide takes, so the caller waits for the arrival before it clicks.
+  async function showPointer(page, x, y, options = {}) {
+    const logo = actor ? actorLogo(actor.provider, actor.model) : null;
+    const payload = { ms: options.ms, linear: options.linear === true, press: options.press, click: options.click === true, ripple: options.ripple !== false, hold: options.hold,
+      key: actor ? actor.provider + ':' + actor.model : '', logo };
+    try {
+      const glide = await page.executeJavaScriptInIsolatedWorld(1001, [{ code: '(' + function (x, y, o) {
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const parse = (markup) => { const doc = new DOMParser().parseFromString(markup, 'image/svg+xml'); return doc.documentElement.localName === 'svg' ? document.importNode(doc.documentElement, true) : null; };
+        let pointer = document.getElementById('__relay_pointer');
+        const first = !pointer;
+        if (first) {
+          pointer = document.createElement('div');
+          pointer.id = '__relay_pointer';
+          pointer.setAttribute('aria-hidden', 'true');
+          pointer.style.cssText = 'position:fixed;z-index:2147483647;left:0;top:0;width:52px;height:44px;pointer-events:none;opacity:0;transition:opacity 240ms ease';
+          const aura = document.createElement('div');
+          aura.style.cssText = 'position:absolute;left:-2px;top:-3px;width:42px;height:42px;border-radius:50%;'
+            + 'background:radial-gradient(circle,rgba(170,255,0,.62) 0%,rgba(170,255,0,.22) 42%,rgba(170,255,0,0) 72%);filter:blur(1.5px)';
+          pointer.append(aura);
+          try { aura.animate([{ opacity: .75, transform: 'scale(.88)' }, { opacity: 1, transform: 'scale(1.1)' }], { duration: 1500, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' }); } catch (error) { /* the glow just stays still */ }
+          const arrow = document.createElement('div');
+          arrow.className = 'arrow';
+          arrow.style.cssText = 'position:absolute;left:8px;top:8px;width:24px;height:24px;transform-origin:5px 4px;transition:transform 130ms ease;filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))';
+          // One outline, drawn twice: a wide dark one under, a lime one over it; the round joins and caps round every corner.
+          const svg = document.createElementNS(svgNS, 'svg');
+          svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '24'); svg.setAttribute('height', '24');
+          for (const [fill, width] of [['#111', 5], ['#aaff00', 2.6]]) {
+            const path = document.createElementNS(svgNS, 'path');
+            path.setAttribute('d', 'M5 4.4 L10.5 18.3 L12.8 12.7 L18.3 10.7 Z');
+            path.setAttribute('fill', fill); path.setAttribute('stroke', fill); path.setAttribute('stroke-width', String(width));
+            path.setAttribute('stroke-linejoin', 'round'); path.setAttribute('stroke-linecap', 'round');
+            svg.append(path);
+          }
+          arrow.append(svg);
+          pointer.append(arrow);
+          document.documentElement.append(pointer);
+        }
+        // The logo of the model that acts, on a small dark chip with Relay's lime edge.
+        if (pointer.dataset.key !== o.key) {
+          pointer.dataset.key = o.key;
+          pointer.querySelector('.chip')?.remove();
+          if (o.logo) {
+            const chip = document.createElement('div');
+            chip.className = 'chip';
+            chip.style.cssText = 'position:absolute;left:27px;top:23px;width:21px;height:21px;border-radius:7px;display:grid;place-items:center;overflow:hidden;'
+              + 'background:rgba(14,15,12,.95);border:1px solid rgba(170,255,0,.4);box-shadow:0 2px 8px rgba(0,0,0,.45),0 0 10px rgba(170,255,0,.18)';
+            const mark = document.createElement('div');
+            mark.style.cssText = 'width:13px;height:13px;display:block;line-height:0' + (o.logo.mono ? ';filter:invert(1);color:#000' : '');
+            if (o.logo.svg) { const svg = parse(o.logo.svg); if (svg) mark.append(svg); }
+            else if (o.logo.png) {
+              try {
+                const bytes = Uint8Array.from(atob(o.logo.png), (char) => char.charCodeAt(0));
+                // A bitmap drawn on a canvas, so a page's image rules (CSP) cannot block it.
+                createImageBitmap(new Blob([bytes], { type: 'image/png' })).then((bitmap) => {
+                  const canvas = document.createElement('canvas');
+                  canvas.width = canvas.height = 52;
+                  canvas.style.cssText = 'width:13px;height:13px;display:block';
+                  const side = Math.max(bitmap.width, bitmap.height);
+                  canvas.getContext('2d').drawImage(bitmap, (52 - bitmap.width * 52 / side) / 2, (52 - bitmap.height * 52 / side) / 2, bitmap.width * 52 / side, bitmap.height * 52 / side);
+                  mark.append(canvas);
+                }).catch(() => {});
+              } catch (error) { /* no logo then */ }
+            }
+            chip.append(mark);
+            pointer.append(chip);
+          }
+        }
+        const had = pointer.dataset.x !== undefined;
+        const fromX = Number(pointer.dataset.x), fromY = Number(pointer.dataset.y);
+        const place = (px, py) => 'translate(' + (px - 13) + 'px,' + (py - 12) + 'px)';
+        let glide = 0;
+        pointer.getAnimations().forEach((animation) => { if (animation.effect?.target === pointer) animation.cancel(); });
+        if (had) {
+          const distance = Math.hypot(x - fromX, y - fromY);
+          glide = o.ms ?? (distance < 3 ? 0 : Math.max(240, Math.min(720, Math.round(190 + distance * 0.75))));
+          if (glide > 0 && distance >= 1) pointer.animate([{ transform: place(fromX, fromY) }, { transform: place(x, y) }], { duration: glide, easing: o.linear ? 'linear' : 'cubic-bezier(.45,.05,.2,1)' });
+        }
+        pointer.style.transform = place(x, y);
+        pointer.dataset.x = String(x); pointer.dataset.y = String(y);
+        pointer.style.opacity = '1';
+        const arrow = pointer.querySelector('.arrow');
+        if (arrow && o.press !== undefined) arrow.style.transform = o.press ? 'scale(.84)' : 'scale(1)';
+        if (o.click && arrow) {
+          setTimeout(() => { arrow.style.transform = 'scale(.8)'; }, glide + 20);
+          setTimeout(() => { arrow.style.transform = 'scale(1)'; }, glide + 190);
+        }
+        clearTimeout(window.__relayPointerHide);
+        window.__relayPointerHide = setTimeout(() => { pointer.style.opacity = '0'; }, glide + (o.hold ?? 2600));
+        if (o.ripple) {
+          const ripple = document.createElement('div');
+          ripple.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;left:' + (x - 14) + 'px;top:' + (y - 14) + 'px;width:28px;height:28px;'
+            + 'border-radius:50%;border:2px solid #aaff00;opacity:0;transition:transform 380ms ease-out,opacity 380ms ease-out;transform:scale(.4)';
+          document.documentElement.append(ripple);
+          setTimeout(() => { ripple.style.opacity = '1'; ripple.style.transform = 'scale(1.3)'; }, glide + 40);
+          setTimeout(() => { ripple.style.opacity = '0'; }, glide + 300);
+          setTimeout(() => ripple.remove(), glide + 700);
+        }
+        return glide;
+      } + ')(' + Number(x) + ',' + Number(y) + ',' + JSON.stringify(payload) + ')' }]);
+      return Number.isFinite(glide) ? glide : 0;
+    } catch { return 0; }
   }
 
   async function clickAt(x, y, { double = false, button = 'left', modifiers = [] } = {}, signal) {
@@ -847,8 +922,8 @@ function attachBrowser(window, pagePath) {
       throw new Error(`Coordinates must be inside the page view (0–${size.width} × 0–${size.height}).`);
     }
     if (!['left', 'right', 'middle'].includes(button)) button = 'left';
-    await showPointer(page, x, y);
-    await delay(280, undefined, { signal });
+    const glide = await showPointer(page, x, y, { click: true });
+    await delay(glide + 90, undefined, { signal });
     page.focus();
     const mods = (Array.isArray(modifiers) ? modifiers : []).map((mod) => String(mod).toLowerCase()).filter((mod) => ['shift', 'control', 'alt', 'meta'].includes(mod));
     page.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), modifiers: mods });
@@ -874,8 +949,8 @@ function attachBrowser(window, pagePath) {
   async function hover(x, y, signal) {
     const { page, url } = activeView();
     [x, y] = pointInView(x, y);
-    await showPointer(page, x, y);
-    await delay(200, undefined, { signal });
+    const glide = await showPointer(page, x, y);
+    await delay(glide + 70, undefined, { signal });
     page.focus();
     // A few intermediate moves, because menus and tooltips react to a moving pointer. The DevTools
     // protocol moves the pointer reliably even when the window is not focused.
@@ -909,8 +984,8 @@ function attachBrowser(window, pagePath) {
     if (!['left', 'right', 'middle'].includes(button)) button = 'left';
     const flag = { left: 1, right: 2, middle: 4 }[button];
     const count = Math.max(4, Math.min(80, Number.isSafeInteger(steps) ? steps : 24));
-    await showPointer(page, x1, y1);
-    await delay(250, undefined, { signal });
+    const glide = await showPointer(page, x1, y1, { ripple: false });
+    await delay(glide + 110, undefined, { signal });
     page.focus();
     const debug = page.debugger;
     let attachedHere = false;
@@ -925,11 +1000,16 @@ function attachBrowser(window, pagePath) {
       await send('Input.setInterceptDrags', { enabled: true });
       await mouse('mouseMoved', x1, y1, 0);
       await mouse('mousePressed', x1, y1, flag);
+      // The shown pointer presses and travels the same path while the real mouse events run.
+      const travel = count * 26;
+      const travelStart = Date.now();
+      void showPointer(page, x2, y2, { ms: travel, linear: true, press: true, ripple: false, hold: 4000 });
       for (let step = 1; step <= count && !intercepted; step++) {
         signal?.throwIfAborted();
         await mouse('mouseMoved', Math.round(x1 + ((x2 - x1) * step) / count), Math.round(y1 + ((y2 - y1) * step) / count), flag);
         await delay(18, undefined, { signal });
       }
+      await delay(Math.max(0, travel - (Date.now() - travelStart)), undefined, { signal });
       if (intercepted) {
         mode = 'html5';
         for (const type of ['dragEnter', 'dragOver']) await send('Input.dispatchDragEvent', { type, x: x2, y: y2, data: intercepted });
@@ -937,6 +1017,7 @@ function attachBrowser(window, pagePath) {
         await send('Input.dispatchDragEvent', { type: 'drop', x: x2, y: y2, data: intercepted });
       }
       await mouse('mouseReleased', x2, y2, 0);
+      void showPointer(page, x2, y2, { press: false, click: false, ms: 0 });
     } catch (error) {
       try { await mouse('mouseReleased', x2, y2, 0); } catch { /* the page is gone */ }
       throw new Error('Drag failed: ' + error.message);
@@ -1389,7 +1470,7 @@ function attachBrowser(window, pagePath) {
     toggleDevTools, detachDevTools, dockDevTools, closeDevTools,
     open, prepare, read, follow, back, search, activePage, messageTarget, sendMessage, buttonTarget, clickButton, fieldTarget, typeField,
     privateActive: () => privateTabs.has(activeTab),
-    screenshot, clickAt, typeText, pressKey, scroll, hover, drag, forward, reload, tabAction, waitFor, findText, runScript, inspect,
+    setActor, screenshot, clickAt, typeText, pressKey, scroll, hover, drag, forward, reload, tabAction, waitFor, findText, runScript, inspect,
   };
   }
 
@@ -1575,6 +1656,7 @@ function attachBrowser(window, pagePath) {
       agent[method] = (...args) => {
         const current = session();
         // Only loads a saved tab; what the AI then does with it is checked by the call that follows.
+        if (method === 'setActor') return current.setActor(...args);
         if (method === 'prepare') return current.prepare(...args);
         if (method === 'extensions') return runExtensionAction(args[0], { fromAi: true });
         if (method === 'open' && needsConsent(args[0])) return Promise.reject(new Error(localNetwork));

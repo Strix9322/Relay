@@ -126,57 +126,43 @@ public static class RelayDesktop {
         }
     }
 
-    private static PointF[] Curve(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3) {
-        return new[] { new PointF(x0, y0), new PointF(x1, y1), new PointF(x2, y2), new PointF(x3, y3) };
-    }
-    // The pointer: a rounded arrow, blue with a black centre, turned 45 degrees (tip at the upper left like the system arrow).
-    private static GraphicsPath PointerShape(bool inner) {
+    // The pointer: the same soft rounded arrow as the one the AI uses in the browser, in Relay's blue (a dark outline under the blue).
+    // Its tip is the hot spot. The model's logo and the glow under the pointer are drawn by the overlay.
+    private static GraphicsPath PointerShape() {
         var path = new GraphicsPath();
-        if (!inner) {
-            path.AddBezier(13.6f, 4.3f, 15f, 1.2f, 19f, 1.2f, 20.4f, 4.3f);
-            path.AddLine(20.4f, 4.3f, 32f, 25.6f);
-            path.AddBezier(32f, 25.6f, 34.2f, 29.7f, 30.9f, 33.4f, 26.6f, 32f);
-            path.AddLine(26.6f, 32f, 19.3f, 29.5f);
-            path.AddBezier(19.3f, 29.5f, 17.9f, 29.05f, 17.0f, 28.9f, 17.0f, 28.9f);
-            path.AddBezier(17.0f, 28.9f, 16.1f, 28.9f, 15.4f, 29.1f, 14.7f, 29.5f);
-            path.AddLine(14.7f, 29.5f, 7.4f, 32f);
-            path.AddBezier(7.4f, 32f, 3.1f, 33.4f, -0.2f, 29.7f, 2f, 25.6f);
-        } else {
-            path.AddBezier(16.1f, 5.6f, 16.5f, 4.6f, 17.5f, 4.6f, 17.9f, 5.6f);
-            path.AddLine(17.9f, 5.6f, 29.6f, 27f);
-            path.AddBezier(29.6f, 27f, 30.8f, 29.8f, 29.3f, 29.8f, 27.5f, 29.3f);
-            path.AddLine(27.5f, 29.3f, 20.2f, 26.8f);
-            path.AddBezier(20.2f, 26.8f, 18.4f, 26.2f, 15.6f, 26.2f, 13.8f, 26.8f);
-            path.AddLine(13.8f, 26.8f, 6.5f, 29.3f);
-            path.AddBezier(6.5f, 29.3f, 4.7f, 29.8f, 3.2f, 29.8f, 4.4f, 27f);
-        }
+        path.AddPolygon(new[] { new PointF(5f, 4.4f), new PointF(10.5f, 18.3f), new PointF(12.8f, 12.7f), new PointF(18.3f, 10.7f) });
         path.CloseFigure();
         return path;
     }
     private static IntPtr MakeCursor() {
         const int size = 32;
-        const float tip = 4.5f;
+        const int tip = 5;
         using (var bitmap = new Bitmap(size, size, PixelFormat.Format32bppArgb))
         using (var graphics = Graphics.FromImage(bitmap)) {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.Clear(Color.Transparent);
             using (var matrix = new Matrix()) {
                 matrix.Translate(tip, tip);
-                matrix.Rotate(-45f);
-                matrix.Scale(0.62f, 0.62f);
-                matrix.Translate(-17f, -2f);
+                matrix.Scale(1.45f, 1.45f);
+                matrix.Translate(-5f, -4.4f);
                 graphics.Transform = matrix;
-                using (var outer = PointerShape(false))
-                using (var blue = new SolidBrush(Color.FromArgb(255, 85, 175, 255))) graphics.FillPath(blue, outer);
-                using (var middle = PointerShape(true))
-                using (var dark = new SolidBrush(Color.FromArgb(255, 6, 8, 11))) graphics.FillPath(dark, middle);
+                using (var shape = PointerShape())
+                using (var darkBrush = new SolidBrush(Color.FromArgb(255, 17, 17, 17)))
+                using (var darkPen = new Pen(Color.FromArgb(255, 17, 17, 17), 5f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (var blueBrush = new SolidBrush(Color.FromArgb(255, 85, 175, 255)))
+                using (var bluePen = new Pen(Color.FromArgb(255, 85, 175, 255), 2.6f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round }) {
+                    graphics.FillPath(darkBrush, shape);
+                    graphics.DrawPath(darkPen, shape);
+                    graphics.FillPath(blueBrush, shape);
+                    graphics.DrawPath(bluePen, shape);
+                }
             }
             IntPtr icon = bitmap.GetHicon();
             IconInfo info;
             if (!GetIconInfo(icon, out info)) { DestroyIcon(icon); throw new InvalidOperationException("Windows could not build the Relay pointer."); }
             info.IsIcon = false;
-            info.HotX = 4;
-            info.HotY = 4;
+            info.HotX = tip;
+            info.HotY = tip;
             IntPtr cursor = CreateIconIndirect(ref info);
             DeleteObject(info.Mask);
             DeleteObject(info.Color);

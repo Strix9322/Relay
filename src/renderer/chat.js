@@ -878,7 +878,6 @@ function selectConversation(conversation) {
         if (message.role === 'assistant') {
           assistantMessagesByRow.set(view.row, message);
           restoreWorkSummary(view, message);
-          if (message.interrupted && typeof showInterrupted === 'function') showInterrupted(view.row, message, index === history.length - 1);
         }
         if (message.silent) view.row.dataset.silent = '';
         if (message.generatedImages?.length) void restoreGeneratedImages(view.row, message);
@@ -1577,7 +1576,8 @@ aiService.onChatProgress((id, delta) => {
   turn.hideCompactingBanner?.();
   turn.hideCompactingBanner = null;
   turn.workDots.dataset.phase = 'writing';
-  turn.reply += delta;
+  // A resumed message goes on after the text it already has.
+  turn.reply = turn.resumeBase !== undefined && turn.reply === turn.resumeBase ? joinResumed(turn.resumeBase, delta) : turn.reply + delta;
   if (!turn.stopRequested && turn === activeTurn) setChatStatus('');
   if (turn.renderTimer !== undefined) return;
   turn.renderTimer = setTimeout(() => {
@@ -2485,7 +2485,8 @@ function onSteered(turn, token) {
   if (!item || item.delivered) return;
   // Taken in: the bubble moves up under the previous message (after the ones taken in before it), not staying below the answer.
   const earlier = (turn.queue ?? []).filter((entry) => entry.delivered && entry.row?.isConnected).at(-1);
-  const anchor = earlier?.row ?? turn.user?.row ?? turn.user;
+  // (A resumed message has no user bubble of its own: the one before its reply is the anchor.)
+  const anchor = earlier?.row ?? turn.user?.row ?? turn.user ?? turn.response?.row?.previousElementSibling;
   item.delivered = true;
   if (item.row && anchor?.after) anchor.after(item.row);
   item.row?.classList.remove('queued');
@@ -2514,25 +2515,31 @@ function deliverQueued(turn) {
 const pendingNotes = new Map();
 window.relayChatNote = (key, text) => { if (text) pendingNotes.set(key, String(text)); else pendingNotes.delete(key); };
 
-async function submitPrompt() {
+// `options.resume` (from resumeInterrupted): an interrupted assistant message that carries on in place, instead of a new message being sent.
+async function submitPrompt(options) {
+  const resume = options?.resume ?? null;
   // Nothing typed after an interrupted run: Send / Enter carries on instead.
-  if (!promptField.value.trim() && attachedFiles.size === 0 && !activeTurn && typeof resumeInterrupted === 'function' && resumeInterrupted()) return;
-  const notes = [...pendingNotes.values()];
-  const hiddenContext = [hiddenForNext, ...notes].filter(Boolean).join('\n\n');   // taken at once, so it can never end up on a later message
-  hiddenForNext = '';
-  if (!activeTurn) pendingNotes.clear();
-  const silent = silentNext;
-  silentNext = false;
+  if (!resume && !promptField.value.trim() && attachedFiles.size === 0 && !activeTurn && typeof resumeInterrupted === 'function' && resumeInterrupted()) return;
+  const notes = resume ? [] : [...pendingNotes.values()];
+  const hiddenContext = [resume ? '' : hiddenForNext, ...notes].filter(Boolean).join('\n\n');   // taken at once, so it can never end up on a later message
+  if (!resume) hiddenForNext = '';
+  if (!activeTurn && !resume) pendingNotes.clear();
+  const silent = resume ? false : silentNext;
+  if (!resume) silentNext = false;
   window.setChatTab?.('chat');
-  window.clearDoneTasks?.();
-  window.clearFinishedAgents?.();
+  if (!resume) {
+    window.clearDoneTasks?.();
+    window.clearFinishedAgents?.();
+  }
   const model = selectedModel;
   const provider = selectedProvider;
   // A message may be only files: the names then stand as its text.
-  const typedText = promptField.value.trim();
+  const typedText = resume ? '' : promptField.value.trim();
   // A message may be only files: their names then stand as the text for the model, but are not shown in the bubble.
-  const text = typedText || [...attachedFiles].map((file) => file.name).join(', ');
-  if (!text || !model) return;
+  // A resumed run has no text of its own: the request it answers stands in for it (for the settings of the run).
+  const resumedRequest = resume ? currentHistory().findLast((message) => message.role === 'user') : null;
+  const text = resume ? String(resumedRequest?.promptText ?? resumedRequest?.content ?? '') : typedText || [...attachedFiles].map((file) => file.name).join(', ');
+  if ((!text && !resume) || !model) return;
   if (activeTurn) {
     // The AI is still working: the message waits under the answer and goes out when it is done (or at once with "Send now").
     if (typeof isLocalCommand === 'function' && isLocalCommand(text)) { resolveComposerInput(text); return; }
@@ -2542,9 +2549,9 @@ async function submitPrompt() {
   // With an image model picked, the chat model gets an ordinary message with the order to draw with that model. Only with
   // "Prompt" unticked does the text go to the image model as it is.
   // Commands (/restart ...) and skills are never a picture.
-  const picture = window.relayImageMode?.active() && !/^[/$]/.test(text) ? { ...window.relayImageMode.state } : null;
+  const picture = !resume && window.relayImageMode?.active() && !/^[/$]/.test(text) ? { ...window.relayImageMode.state } : null;
   if (picture && !picture.improve) { closeComposerTools(); void window.relayImageMode.submit(text); return; }
-  const parsed = /^[/$]/.test(text) ? resolveComposerInput(text) : { text };
+  const parsed = !resume && /^[/$]/.test(text) ? resolveComposerInput(text) : { text };
   if (!parsed || !model) return;
   if (window.relayCurrentLimitHit?.(provider, model)) {
     window.relayRevealLimitBanner?.();
@@ -2563,6 +2570,14 @@ async function submitPrompt() {
   const replyingTo = replyTarget;
   const files = [...attachedFiles];
   const turn = { id: crypto.randomUUID(), wallStart: Date.now(), startedAt: performance.now(), stopRequested: false, user: null, response: null, effects: 0, reply: '', model, provider };
+  turn.runStartedAt = turn.startedAt;
+  if (resume) {
+    // The clock of the message goes on from the work it already took; its text, steps and results are the starting point.
+    const earlier = resumedWorkMs(resume.message);
+    turn.wallStart -= earlier;
+    turn.startedAt -= earlier;
+    seedResumedTurn(turn, resume.message);
+  }
   turn.owner = owner;
   owner.turn = turn;
   // Chats that work at the same time cannot tell whose command wrote a file.
@@ -2571,8 +2586,10 @@ async function submitPrompt() {
   turns.set(turn.id, turn);
   activeTurn = turn;
   promptField.value = '';
-  setReplyTarget();
-  clearAttachments();
+  if (!resume) {
+    setReplyTarget();
+    clearAttachments();
+  }
   updateComposer();
   promptField.focus();
   setChatStatus('');
@@ -2580,6 +2597,15 @@ async function submitPrompt() {
   function restoreDraft(message) {
     turn.releaseTasks?.();
     if (turn.previousUpdatedAt) owner.updatedAt = turn.previousUpdatedAt;   // nothing was added after all
+    if (resume) {
+      // The interrupted message stays as it was (and can be resumed again): only the text of the failed attempt is taken back.
+      if (turn.response) renderMessage(turn.response.body, resume.message.content ?? '', { workspaceLinks: true });
+      if (message) {
+        if (shown()) setChatStatus(message);
+        else window.showToast(`${owner.title}: ${message}`, { key: 'chat-status-' + turn.id });
+      }
+      return;
+    }
     turn.user?.row.remove();
     turn.response?.row.remove();
     if (!shown()) {
@@ -2603,37 +2629,45 @@ async function submitPrompt() {
     if (autoCompactOn() && contextNearlyFull(history)) await compactContext({ auto: true });
     await hydrateImages(history);
     const messageText = parsed.key ? await window.relayAgents.resolve(parsed.key) + '\n\n' + parsed.text : parsed.text;
-    const outgoing = await buildMessage(messageText, files);
-    outgoing.promptText = typedText;
-    if (silent) outgoing.silent = true;
-    if (hiddenContext) outgoing.hidden = hiddenContext.slice(0, 16000);
-    if (picture) outgoing.hidden = [outgoing.hidden, window.relayImageMode.order(picture)].filter(Boolean).join('\n\n');
-    if (replyingTo) outgoing.replyTo = replyingTo.text;
+    // A resumed run sends a hidden request after the partial answer (never shown or stored); null: the original request just runs again.
+    const outgoing = resume ? resumeRequest(resume.message) : await buildMessage(messageText, files);
+    if (!resume) {
+      outgoing.promptText = typedText;
+      if (silent) outgoing.silent = true;
+      if (hiddenContext) outgoing.hidden = hiddenContext.slice(0, 16000);
+      if (picture) outgoing.hidden = [outgoing.hidden, window.relayImageMode.order(picture)].filter(Boolean).join('\n\n');
+      if (replyingTo) outgoing.replyTo = replyingTo.text;
+    }
     if (turn.stopRequested) {
       restoreDraft('');
       return;
     }
     const previous = history.findLast((message) => message.role === 'assistant' && message.provider);
-    if (previous) appendHandoff(previous, { provider, model });
+    if (previous && !resume) appendHandoff(previous, { provider, model });
     followChatBottom = true;
-    turn.user = appendMessage('user', typedText, files);
-    if (silent) turn.user.row.dataset.silent = '';
+    if (!resume) {
+      turn.user = appendMessage('user', typedText, files);
+      if (silent) turn.user.row.dataset.silent = '';
+    }
     // The lists sort by the last edit: a chat moves to the top when it is written to, not only when the answer ends.
     turn.previousUpdatedAt = owner.updatedAt;
     owner.updatedAt = Date.now();
     renderConversations();
-    turn.response = appendMessage('assistant', '');
+    turn.response = resume ? resume.view : appendMessage('assistant', '');
     turn.releaseTasks = window.carryTasks?.(owner, turn.response.row);
-    turn.workStatus = document.createElement('div');
-    turn.workStatus.className = 'work-status';
-    turn.workDots = document.createElement('span');
-    turn.workDots.className = 'work-dots';
-    turn.workDots.dataset.phase = 'thinking';
-    turn.workDots.setAttribute('aria-hidden', 'true');
-    turn.workDots.append(...Array.from({ length: 3 }, () => document.createElement('i')));
-    turn.workTime = document.createElement('span');
-    turn.workStatus.append(turn.workDots, turn.workTime);
-    turn.response.body.before(turn.workStatus);
+    if (resume) reopenWork(turn);
+    else {
+      turn.workStatus = document.createElement('div');
+      turn.workStatus.className = 'work-status';
+      turn.workDots = document.createElement('span');
+      turn.workDots.className = 'work-dots';
+      turn.workDots.dataset.phase = 'thinking';
+      turn.workDots.setAttribute('aria-hidden', 'true');
+      turn.workDots.append(...Array.from({ length: 3 }, () => document.createElement('i')));
+      turn.workTime = document.createElement('span');
+      turn.workStatus.append(turn.workDots, turn.workTime);
+      turn.response.body.before(turn.workStatus);
+    }
     updateWorkStatus(turn);
     turn.workTimer = setInterval(() => updateWorkStatus(turn), 250);
     const settings = { ...settingsForTurn(model, mode, parsed.text, provider), commandMode: agentMode.value };
@@ -2652,10 +2686,10 @@ async function submitPrompt() {
     if (owner.todos?.some((task) => task.status !== 'completed')) settings.openTasks = owner.todos;
     settings.codeSuggest = mode === 'chat' && !owner.incognito && !owner.codeDeclined;
     // Tool results of an attempt that ended without a reply go with this message.
-    if (owner.pendingToolLog?.length) outgoing.toolLog = owner.pendingToolLog;
-    const result = await aiService.chat({ id: turn.id, model, mode, provider, messages: [...modelHistory(history), outgoing].map(forModel), settings });
+    if (!resume && owner.pendingToolLog?.length) outgoing.toolLog = owner.pendingToolLog;
+    const result = await aiService.chat({ id: turn.id, model, mode, provider, messages: [...modelHistory(history), ...(outgoing ? [outgoing] : [])].map(forModel), settings });
     // Code mode was accepted before the model answered: this turn is withdrawn and the same message is sent again in Code.
-    if (result.codeRestart && !turn.stopRequested && shown()) {
+    if (result.codeRestart && !resume && !turn.stopRequested && shown()) {
       turn.codeRestart = true;
       restoreDraft('');
       return;
@@ -2664,7 +2698,10 @@ async function submitPrompt() {
     const boardObservation = window.relayBoard?.finishTurn(turn.id, result.boardReadId);
     clearTimeout(turn.renderTimer);
     // A stopped answer returns only the rounds that were finished; what already streamed in the round that was cut stays.
-    const reply = turn.reply = result.cancelled ? (result.content || turn.reply || '') : result.content ?? turn.reply;
+    // A resumed run only returns what it wrote itself: that goes after the text the message already had.
+    const reply = turn.reply = resume
+      ? joinResumed(turn.resumeBase, result.cancelled ? (result.content || turn.reply.slice(turn.resumeBase.length)) : result.content ?? turn.reply.slice(turn.resumeBase.length))
+      : result.cancelled ? (result.content || turn.reply || '') : result.content ?? turn.reply;
     renderTurnReply(turn);
     for (const card of turn.response.row.querySelectorAll('.image-progress')) {
       clearInterval(card.timer);
@@ -2687,19 +2724,21 @@ async function submitPrompt() {
         if (typeof recordUsageTurn === 'function') recordUsageTurn(helper.provider, helper.model, mode, helper);
       }
     }
-    const usage = result.inputTokens || result.outputTokens ? {
+    const runUsage = result.inputTokens || result.outputTokens ? {
       input: result.inputTokens ?? 0, output: result.outputTokens ?? 0, seconds: Math.round((performance.now() - turn.startedAt) / 1000),
-      cached: result.cachedTokens ?? null, cacheWrite: result.cacheWriteTokens ?? null, at: Date.now(), steps: result.steps ?? 0, generationMs: result.generationMs || performance.now() - turn.startedAt,
+      cached: result.cachedTokens ?? null, cacheWrite: result.cacheWriteTokens ?? null, at: Date.now(), steps: result.steps ?? 0, generationMs: result.generationMs || performance.now() - turn.runStartedAt,
       contextTokens: result.contextTokens || (result.inputTokens ?? 0) + (result.outputTokens ?? 0),
       contextWindow: result.contextWindow ?? null, provider, model, whole: true,
       ...(result.compacted && { compacted: true }),
       ...(result.subagentUsage?.length && { sub: result.subagentUsage.map((entry) => ({ provider: entry.provider, model: entry.model, input: entry.inputTokens ?? 0, output: entry.outputTokens ?? 0, cached: entry.cachedTokens ?? null, cacheWrite: entry.cacheWriteTokens ?? null })) }),
     } : null;
+    // The statistics of a resumed message cover the whole message: what it used before plus this run.
+    const usage = resume ? mergeResumedUsage(resume.message.usage, runUsage) : runUsage;
     if (usage) showMessageUsage(turn.response.row, usage);
     // Stopped by the user before anything was written: the message stays in the chat and the run is marked as interrupted (with a play
     // button), rather than the message being taken back into the input box.
     const keepStopped = Boolean(result.cancelled && turn.stopRequested && !turn.sendNext && !result.error);
-    if (!turn.effects && !keepStopped && (result.error || (result.cancelled && !reply && !turn.sendNext))) {
+    if (!resume && !turn.effects && !keepStopped && (result.error || (result.cancelled && !reply && !turn.sendNext))) {
       if (result.toolLog?.length) owner.pendingToolLog = [...(owner.pendingToolLog ?? []), ...result.toolLog].slice(-60);
       restoreDraft(result.error || '');
       if (typeof refreshLimitRing === 'function') void refreshLimitRing();
@@ -2707,18 +2746,20 @@ async function submitPrompt() {
     }
 
     const target = liveHistory();
-    target.push(outgoing);
-    delete owner.pendingToolLog;
-    if (!(reply || turn.effects || !result.cancelled) && result.toolLog?.length) outgoing.toolLog = [...(outgoing.toolLog ?? []), ...result.toolLog];
-    if (reply || turn.effects || !result.cancelled || keepStopped) {
-      const response = { role: 'assistant', content: reply, label: result.label ?? model, provider, model, webEvidence: result.webEvidence, ...(usage && { usage }) };
+    if (!resume) {
+      target.push(outgoing);
+      delete owner.pendingToolLog;
+      if (!(reply || turn.effects || !result.cancelled) && result.toolLog?.length) outgoing.toolLog = [...(outgoing.toolLog ?? []), ...result.toolLog];
+    }
+    if (resume || reply || turn.effects || !result.cancelled || keepStopped) {
+      let response = { role: 'assistant', content: reply, label: result.label ?? model, provider, model, webEvidence: result.webEvidence, ...(usage && { usage }) };
       if (boardObservation && reply.trim() && !result.error && !result.cancelled && !result.notice && !turn.stopRequested) {
         response.boardObservation = boardObservation;
         for (const message of target) delete message.boardObservation;
       }
       // Stopped by the user, or failed part-way: the part that exists is kept and marked, with a way to carry on.
-      if (result.cancelled && !turn.sendNext && (reply.trim() || turn.effects || keepStopped)) response.interrupted = 'stopped';
-      else if (result.error && (reply.trim() || turn.effects)) { response.interrupted = 'failed'; response.interruptedWhy = String(result.error).slice(0, 300); }
+      if (result.cancelled && !turn.sendNext && (reply.trim() || turn.effects || keepStopped || resume)) response.interrupted = 'stopped';
+      else if (result.error && (reply.trim() || turn.effects || resume)) { response.interrupted = 'failed'; response.interruptedWhy = String(result.error).slice(0, 300); }
       recordGeneratedImages(response, result.images);
       if (result.videos?.length) response.videos = result.videos;
       if (turn.visuals?.length) response.visuals = turn.visuals;
@@ -2730,12 +2771,15 @@ async function submitPrompt() {
       if (turn.designs?.size) response.designs = [...turn.designs.values()];
       response.trajectory = { start: turn.wallStart, end: Date.now(), main: result.trajectory ?? [], steps: turn.steps ?? [] };
       if (result.toolLog?.length) response.toolLog = result.toolLog;
+      // A resumed run is folded into the message it carried on (in place, so the row and the history keep pointing at it).
+      if (resume) response = mergeResumed(resume.message, response);
       assistantMessagesByRow.set(turn.response.row, response);
       // Messages the agent took in while it worked come before its reply, which answers them too.
-      for (const item of turn.queue ?? []) if (item.delivered && item.message) target.push(item.message);
-      target.push(response);
+      const taken = (turn.queue ?? []).filter((item) => item.delivered && item.message).map((item) => item.message);
+      const at = resume ? target.indexOf(response) : -1;
+      if (at >= 0) target.splice(at, 0, ...taken);
+      else target.push(...taken, response);
       attachTurnFiles(turn, response);
-      if (response.interrupted && typeof showInterrupted === 'function') showInterrupted(turn.response.row, response, true);
     } else {
       turn.response.row.remove();
       for (const item of turn.queue ?? []) if (item.delivered && item.message) target.push(item.message);
