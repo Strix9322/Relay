@@ -821,6 +821,7 @@
 :root[data-light] .pdf-page { box-shadow: 0 1px 10px rgb(40 28 12 / 7.3%); }
 :root[data-light] .pdf-swatch[data-value='#ffffff'][aria-pressed='true'] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone-ink) 48.2%, var(--tone-paper)), 0 0 0 4px color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] .chat-tabs { border-bottom: 1px solid var(--line); }
+:root[data-light] main:has(.composer[data-mode='chat']) .chat-tabs { border-bottom-color: transparent; }
 :root[data-light] main:has(.composer[data-mode='code']):has(.chat-log:not([hidden])), :root[data-light] main:has(.chat-tools-bar:not([hidden])) { --chat-tabs-offset: calc(var(--panel-header-height) + 10px); }
 :root[data-light] .chat-tabs > button[role='tab'] { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); }
 :root[data-light] .chat-tabs > button[role='tab']:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -2380,6 +2381,7 @@
 :root[data-palette] .pdf-page { box-shadow: 0 1px 10px #0005; }
 :root[data-palette] .pdf-swatch[data-value='#ffffff'][aria-pressed='true'] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone-ink) 48.2%, var(--tone-paper)), 0 0 0 4px color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] .chat-tabs { border-bottom: 1px solid var(--line); }
+:root[data-palette] main:has(.composer[data-mode='chat']) .chat-tabs { border-bottom-color: transparent; }
 :root[data-palette] main:has(.composer[data-mode='code']):has(.chat-log:not([hidden])), :root[data-palette] main:has(.chat-tools-bar:not([hidden])) { --chat-tabs-offset: calc(var(--panel-header-height) + 10px); }
 :root[data-palette] .chat-tabs > button[role='tab'] { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); }
 :root[data-palette] .chat-tabs > button[role='tab']:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }

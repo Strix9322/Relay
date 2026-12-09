@@ -811,12 +811,25 @@ function attachBrowser(window, pagePath) {
         pointer = document.createElement('div');
         pointer.id = '__relay_pointer';
         pointer.setAttribute('aria-hidden', 'true');
-        pointer.style.cssText = 'position:fixed;z-index:2147483647;left:0;top:0;width:22px;height:22px;pointer-events:none;'
-          + 'transition:transform 260ms cubic-bezier(.2,.8,.25,1);filter:drop-shadow(0 1px 2px rgba(0,0,0,.6));transform:translate(' + (innerWidth / 2) + 'px,' + (innerHeight / 2) + 'px)';
-        pointer.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 2l7.5 19 2.6-7.9L21 10.5z" fill="#aaff00" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+        // The AI's pointer: a soft rounded arrow in Relay's lime with a glow under it that breathes slowly. The arrow's tip is where it clicks.
+        pointer.style.cssText = 'position:fixed;z-index:2147483647;left:0;top:0;width:44px;height:44px;pointer-events:none;'
+          + 'transition:transform 280ms cubic-bezier(.2,.8,.25,1);transform:translate(' + (innerWidth / 2) + 'px,' + (innerHeight / 2) + 'px)';
+        const aura = document.createElement('div');
+        aura.style.cssText = 'position:absolute;left:-2px;top:-3px;width:42px;height:42px;border-radius:50%;'
+          + 'background:radial-gradient(circle,rgba(170,255,0,.62) 0%,rgba(170,255,0,.22) 42%,rgba(170,255,0,0) 72%);filter:blur(1.5px)';
+        pointer.append(aura);
+        try { aura.animate([{ opacity: .75, transform: 'scale(.88)' }, { opacity: 1, transform: 'scale(1.1)' }], { duration: 1500, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' }); } catch { /* the glow just stays still */ }
+        const arrow = document.createElement('div');
+        arrow.style.cssText = 'position:absolute;left:8px;top:8px;width:24px;height:24px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))';
+        // One outline, drawn twice: a wide dark one under, a lime one over it; the round joins and caps round every corner.
+        arrow.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">'
+          + '<path d="M5 4.4 L10.5 18.3 L12.8 12.7 L18.3 10.7 Z" fill="#111" stroke="#111" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>'
+          + '<path d="M5 4.4 L10.5 18.3 L12.8 12.7 L18.3 10.7 Z" fill="#aaff00" stroke="#aaff00" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>'
+          + '</svg>';
+        pointer.append(arrow);
         document.documentElement.append(pointer);
       }
-      pointer.style.transform = 'translate(' + (x - 3) + 'px,' + (y - 2) + 'px)';
+      pointer.style.transform = 'translate(' + (x - 13) + 'px,' + (y - 12) + 'px)';
       const ripple = document.createElement('div');
       ripple.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;left:' + (x - 14) + 'px;top:' + (y - 14) + 'px;width:28px;height:28px;'
         + 'border-radius:50%;border:2px solid #aaff00;opacity:0;transition:transform 380ms ease-out,opacity 380ms ease-out;transform:scale(.4)';

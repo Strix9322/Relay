@@ -2531,6 +2531,7 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .chat-tabs { display: none; position: absolute; top: 0; left: 0; right: 0; z-index: 2; height: var(--panel-header-height); align-items: center; padding: 0 max(16px, calc((100% - 660px) / 2 + 4px)); gap: 22px; border-bottom: 1px solid var(--line); }
 main:has(.composer[data-mode='code']):has(.chat-log:not([hidden])) .chat-tabs, main:has(.chat-tools-bar:not([hidden])) .chat-tabs { display: flex; }
 main:has(.composer[data-mode='chat']) .chat-tabs > button[role='tab'] { display: none; }
+main:has(.composer[data-mode='chat']) .chat-tabs { border-bottom-color: transparent; } /* Chat mode has no tabs, so no line under the bar either */
 main:has(> #incognito-toggle:not([hidden])) .chat-tabs { padding-right: 60px; }
 main:has(.composer[data-mode='code']):has(.chat-log:not([hidden])), main:has(.chat-tools-bar:not([hidden])) {
   --chat-tabs-offset: calc(var(--panel-header-height) + 10px);
