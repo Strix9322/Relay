@@ -22,9 +22,11 @@
     ], { duration: between(380, 560), easing: spring });
   }
 
-  // Text of an answer that is being written appears word by word: each word fades in a little after the one before it. The
-  // block is rebuilt on every update, so the words that are still fading are wrapped again and carry on from where they were.
-  const WORD_STEP = 26, WORD_TIME = 420, SPREAD = 520, FADE = SPREAD + WORD_TIME;
+  // Text of an answer that is being written fades in a few words at a time: one or two words when it comes slowly, more
+  // together when a lot arrives at once (about eight steps for however much is new), so a fast answer stays calm and light on
+  // the page. The block is rebuilt on every update, so the words that are still fading are wrapped again and carry on from
+  // where they were.
+  const STEP = 80, TIME = 560, SPREAD = 560, MAX_STEPS = 8, FADE = SPREAD + TIME;
   const textual = new Set(['P', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE']);
   const lengthsOf = (kids) => kids.map((kid) => kid.textContent.length);
   function wrapRange(block, from, to, elapsed) {
@@ -38,21 +40,30 @@
       position += length;
       if (position >= to) break;
     }
-    let order = 0;
-    for (const [node, first, last] of pieces) {
+    // Cut the new text out of its text nodes and split it into words (each with the space after it).
+    const cut = pieces.map(([node, first, last]) => {
       const middle = first > 0 ? node.splitText(first) : node;
       if (last - first < middle.nodeValue.length) middle.splitText(last - first);
-      const parts = middle.nodeValue.match(/\S+\s*|\s+/g) ?? [];
+      return { middle, parts: middle.nodeValue.match(/\S+\s*|\s+/g) ?? [] };
+    });
+    const total = cut.reduce((sum, { parts }) => sum + parts.filter((part) => part.trim()).length, 0);
+    const size = Math.max(1, Math.ceil(total / MAX_STEPS)); // words that appear together
+    let seen = 0;
+    for (const { middle, parts } of cut) {
       const fragment = document.createDocumentFragment();
+      let group = null, inGroup = 0;
       for (const part of parts) {
-        const span = document.createElement('span');
-        span.textContent = part;
-        if (part.trim()) {
-          const motion = span.animate([{ opacity: 0, filter: 'blur(3px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: WORD_TIME, delay: Math.min(order * WORD_STEP, SPREAD), easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' });
-          motion.currentTime = elapsed;
-          order++;
+        if (!part.trim()) { (group ?? fragment).append(document.createTextNode(part)); continue; }
+        if (!group || inGroup >= size) {
+          group = document.createElement('span');
+          fragment.append(group);
+          const step = Math.floor(seen / size);
+          group.animate([{ opacity: 0, filter: 'blur(3px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: TIME, delay: Math.min(step * STEP, SPREAD), easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' }).currentTime = elapsed;
+          inGroup = 0;
         }
-        fragment.append(span);
+        group.append(document.createTextNode(part));
+        inGroup++;
+        seen++;
       }
       middle.replaceWith(fragment);
     }

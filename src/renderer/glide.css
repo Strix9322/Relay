@@ -33,3 +33,8 @@
 .scroll-lens { position: fixed; top: 0; z-index: 2; width: 0; height: 0; pointer-events: none; opacity: 0; transition: opacity 200ms ease; }
 .scroll-lens[data-shown] { opacity: 1; }
 .scroll-lens i { position: fixed; left: inherit; display: block; width: 0; height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--tone-ink, #ffffff) 78%, transparent); transition: width 110ms ease-out, opacity 110ms ease-out; }
+
+/* The ticked bar showed a white box around itself when it was clicked (the browser's focus ring). It is for keyboard users, so
+   it stays as a brighter thumb instead of a box. */
+#chat-scroll-position:focus, #chat-scroll-position:focus-visible { outline: none; }
+#chat-scroll-position:focus-visible::-webkit-slider-thumb { filter: brightness(1.5); }
