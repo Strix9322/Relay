@@ -42,11 +42,11 @@
 :root:root .composer { background-image: var(--glass-sheen-soft); }
 
 /* Small floating pills and the active tab */
+/* These two float over the scrolling chat. A blur there has to be redrawn on every scrolled frame, which can leave ghost copies of the text on some GPUs, so they are a nearly solid glass without it. */
 :root:root :is(#composer-changes, #scroll-latest) {
-  background: var(--glass-sheen), color-mix(in srgb, var(--surface-1) 66%, transparent);
+  background: var(--glass-sheen), color-mix(in srgb, var(--surface-1) 90%, transparent);
   border-color: var(--glass-edge);
   box-shadow: var(--glass-light), 0 6px 18px rgb(0 0 0 / 28%);
-  backdrop-filter: var(--glass-blur);
 }
 :root:root .tab-cell[data-active] .tab {
   background-image: var(--glass-sheen);
