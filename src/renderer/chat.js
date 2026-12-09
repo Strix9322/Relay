@@ -24,13 +24,19 @@ function syncChatScrollPosition() {
   if (scrollFrame !== undefined) return;
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = undefined;
+    let drifting = false;
     if (followChatBottom && !chatLog.hidden) {
-      chatLog.scrollTop = chatLog.scrollHeight;
+      // Follow the end of the chat with a soft, slightly uneven glide instead of a jump; a long way (a chat that was
+      // just opened) or reduced motion still goes there at once.
+      const gap = chatLog.scrollHeight - chatLog.clientHeight - chatLog.scrollTop;
+      if (gap > 700 || gap < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) chatLog.scrollTop = chatLog.scrollHeight;
+      else { chatLog.scrollTop += Math.max(1, gap * (0.16 + Math.random() * 0.12)); drifting = true; }
       previousChatScrollTop = chatLog.scrollTop;
     }
     const distance = chatLog.scrollHeight - chatLog.clientHeight;
     chatScrollPosition.hidden = chatLog.hidden || distance < 2;
     if (!chatScrollPosition.hidden) chatScrollPosition.value = Math.round(chatLog.scrollTop / distance * 1000);
+    if (drifting) syncChatScrollPosition();
   });
 }
 
