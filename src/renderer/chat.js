@@ -2735,14 +2735,18 @@ promptField.addEventListener('keydown', (event) => {
 modelPicker.addEventListener('change', () => {
   updateComposer();
   if (activeTurn && activeTurn.model !== undefined && (selectedModel !== activeTurn.model || selectedProvider !== activeTurn.provider)) {
-    const activeLabel = typeof modelDisplay === 'function' ? modelDisplay(activeTurn.model, activeTurn.provider).label : activeTurn.model;
-    const chip = document.createElement('span');
-    chip.className = 'toast-model-chip';
-    if (typeof modelMark === 'function') chip.append(modelMark(activeTurn.model, activeTurn.provider, 14));
-    chip.append(document.createTextNode(activeLabel));
-    window.showToast('The new model is used from your next message. The current answer finishes with ' + activeLabel + '.', {
+    const labelOf = (model, provider) => typeof modelDisplay === 'function' ? modelDisplay(model, provider).label : model;
+    const chipOf = (model, provider) => {
+      const chip = document.createElement('span');
+      chip.className = 'toast-model-chip';
+      if (typeof modelMark === 'function') chip.append(modelMark(model, provider, 14));
+      chip.append(document.createTextNode(labelOf(model, provider)));
+      return chip;
+    };
+    const activeLabel = labelOf(activeTurn.model, activeTurn.provider), nextLabel = labelOf(selectedModel, selectedProvider);
+    window.showToast(nextLabel + ' will be used from your next message. The current answer finishes with ' + activeLabel + '.', {
       key: 'model-change', kind: 'info', duration: 5000,
-      parts: ['The new model is used from your next message. The current answer finishes with ', chip, '.'],
+      parts: [chipOf(selectedModel, selectedProvider), ' will be used from your next message. The current answer finishes with ', chipOf(activeTurn.model, activeTurn.provider), '.'],
     });
   }
 });
