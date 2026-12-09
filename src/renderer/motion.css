@@ -55,5 +55,30 @@
   }
   @starting-style { :is(.attachments li, .composer-tools) { opacity: 0; transform: translateY(8px) scale(.94); } }
 
+  /* Switches: the knob stretches while it is pressed and settles with a hint of spring; the track changes color softly. */
+  .switch { transition: background-color 280ms var(--ease-glide), box-shadow 220ms ease; }
+  .switch::after { transition: transform 420ms var(--ease-spring), width 180ms ease, background-color 280ms var(--ease-glide); }
+  .switch:not(:disabled):hover { box-shadow: 0 0 0 4px #ffffff0d; }
+  .switch:not(:disabled):active::after { width: 19px; }
+  .switch:checked:not(:disabled):active::after { transform: translateX(11px); }
+
+  /* Folds open and close instead of snapping (not inside the chat, where the scroll position logic reacts to the size at once). */
+  :root { interpolate-size: allow-keywords; }
+  details:not(.chat-log details)::details-content { block-size: 0; overflow: clip; transition: block-size 360ms var(--ease-glide), content-visibility 360ms allow-discrete; }
+  details[open]:not(.chat-log details)::details-content { block-size: auto; }
+
+  /* Arrows that turn when something opens */
+  :where(.activity-caret, .work-caret, .thinking-caret, .agents-head .ph-caret-down, .agents-fold i, .editor-problem-file > summary > .ph-caret-right) { transition: transform 300ms var(--ease-glide); }
+
+  /* A new page of the settings, and the trajectory, fade up into place when they are shown */
+  :is(.settings-section, .trajectory-view) { transition: opacity 280ms ease, transform 460ms var(--ease-glide); }
+  @starting-style { :is(.settings-section, .trajectory-view):not([hidden]) { opacity: 0; transform: translateY(8px); } }
+
+  /* Cards lift a little under the pointer; pictures swell slightly */
+  .file-card { transition: transform 320ms var(--ease-out), box-shadow 320ms var(--ease-out), border-color 200ms ease, background-color 200ms ease; }
+  .file-card:hover { transform: translateY(-1px); box-shadow: 0 8px 20px #0000003d; }
+  :is(.message-images, .generated-images) img { transition: transform 380ms var(--ease-out), background-color 150ms; }
+  :is(.message-images, .generated-images) img:hover { transform: scale(1.025); }
+
   /* The "chat message arrives" entry is done in motion.js (only for live messages, not for a loaded history). */
 }
