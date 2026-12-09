@@ -56,6 +56,9 @@ function updateScrollBar() {
   const distance = chatLog.scrollHeight - chatLog.clientHeight;
   chatScrollPosition.hidden = chatLog.hidden || distance < 2;
   if (!chatScrollPosition.hidden && !scrollBar.dragging && !scrollBar.frame) chatScrollPosition.value = Math.round(chatLog.scrollTop / distance * 1000);
+  // Soft edges: the chat fades out where more of it is hidden above or below.
+  chatLog.toggleAttribute("data-fade-top", !chatLog.hidden && chatLog.scrollTop > 6);
+  chatLog.toggleAttribute("data-fade-bottom", !chatLog.hidden && distance - chatLog.scrollTop > 6);
 }
 window.relayChatBar = updateScrollBar;
 
