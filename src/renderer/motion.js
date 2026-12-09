@@ -173,7 +173,9 @@
   document.addEventListener('wheel', (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.shiftKey || event.altKey || reduced.matches) return;
     if (Math.abs(event.deltaY) < 50 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return; // a touchpad or a sideways move
-    if (event.target instanceof Element && event.target.closest('textarea, input, select, .monaco-editor, .xterm, canvas, webview, iframe')) return;
+    // The PDF pages keep the browser's own wheel scrolling: it runs apart from the page's busy moments (a page being drawn),
+    // where a scroll moved by script would stutter with them.
+    if (event.target instanceof Element && event.target.closest('textarea, input, select, .monaco-editor, .xterm, canvas, webview, iframe, .pdf-scroll')) return;
     const node = scrollable(event.target, event.deltaY);
     if (!node) return;
     event.preventDefault();

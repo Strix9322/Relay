@@ -165,7 +165,7 @@
     async pdf(file) {
       const pdfjs = await import('../../vendor/pdf.min.mjs');
       pdfjs.GlobalWorkerOptions.workerSrc = new URL('../../vendor/pdf.worker.min.mjs', document.baseURI).href;
-      const doc = await pdfjs.getDocument({ data: file.bytes.slice(), useSystemFonts: true, isEvalSupported: false }).promise;
+      const doc = await pdfjs.getDocument({ data: file.bytes.slice(), useSystemFonts: true, isEvalSupported: false, enableHWA: true }).promise;
       const here = current;
       here?.cleanups.push(() => { void doc.destroy(); });
       const total = doc.numPages;
@@ -299,6 +299,9 @@
           await page.render({ canvas, viewport, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined }).promise;
           if (rendered.get(index) !== mark) return;
           holder.replaceChildren(canvas, text, makeInk(index, viewport.width, viewport.height, ratio));
+          // The picture is on screen; the selectable text is built in a free moment, and only if the page is still wanted.
+          await new Promise((resolve) => (window.requestIdleCallback ? requestIdleCallback(resolve, { timeout: 700 }) : setTimeout(resolve, 60)));
+          if (rendered.get(index) !== mark) return;
           await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport }).render();
         } catch { /* a page that cannot be drawn stays blank */ }
       }
@@ -307,10 +310,13 @@
       const firstBelow = (y) => { let low = 0, high = holders.length - 1, found = holders.length; while (low <= high) { const mid = (low + high) >> 1; if (holders[mid].offsetTop + holders[mid].offsetHeight >= y) { found = mid; high = mid - 1; } else low = mid + 1; } return found; };
       const lastAbove = (y) => { let low = 0, high = holders.length - 1, found = -1; while (low <= high) { const mid = (low + high) >> 1; if (holders[mid].offsetTop <= y) { found = mid; low = mid + 1; } else high = mid - 1; } return found; };
       const queue = new Set();
-      let drawing = 0;
+      let drawing = 0, lastScroll = 0, waiting = 0;
       function pump() {
-        // Two pages at a time, the one nearest to the reader first.
-        while (drawing < 2 && queue.size) {
+        // While the pages are moving nothing new is started (drawing a page blocks the page for a moment and would make the
+        // scroll stutter); it begins when they stop. One page at a time, the one nearest to the reader first.
+        const moving = performance.now() - lastScroll < 110;
+        if (moving && queue.size) { clearTimeout(waiting); waiting = setTimeout(pump, 120); return; }
+        while (drawing < 1 && queue.size) {
           const centre = currentPage();
           let best = -1;
           for (const index of queue) if (best < 0 || Math.abs(index - centre) < Math.abs(best - centre)) best = index;
@@ -349,6 +355,7 @@
       }
       let scrollFrame = 0;
       scroller.addEventListener('scroll', () => {
+        lastScroll = performance.now();
         if (scrollFrame) return;
         scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; if (document.activeElement !== pageInput) pageInput.value = String(currentPage() + 1); update(); });
       }, { passive: true });
