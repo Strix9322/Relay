@@ -1,0 +1,19 @@
+/* Sliding selectors (see the last block of motion.js). The marker is one element that moves between the items; the items
+   stop painting their own selection while it is there. This part is not tied to "reduce motion": the marker still shows
+   the current item, it just does not move. */
+.glide-mark { position: absolute; left: 0; top: 0; z-index: 0; width: 0; height: 0; opacity: 0; pointer-events: none; will-change: transform, width, height; }
+.glide-mark[data-kind='pill'], .glide-mark[data-kind='tab'] { border-radius: 8px; background: var(--glide-color, var(--surface-3)); }
+.glide-mark[data-kind='tab'] { box-shadow: inset 0 0 0 1px #ffffff14; }
+.glide-mark[data-kind='bar'] { border-radius: 0 3px 3px 0; background: var(--accent); }
+.glide-mark[data-kind='underline'] { border-radius: 2px; background: var(--glide-color, var(--link, #6ea8fe)); }
+
+/* No fade on the background and border of the items of these groups: the marker does that job, and its color is read from the item. */
+.glide-pill button { position: relative; z-index: 1; transition: color 180ms ease, opacity 180ms ease; }
+.glide-underline > button[role='tab'] { transition: color 180ms ease; }
+.glide-tabs .tab-cell { transition: none; }
+
+/* The items hand their selection over to the marker. */
+.glide-on .rail-button[aria-pressed='true']::before { display: none; }
+.glide-on.glide-pill button[aria-pressed='true'], .glide-on.glide-pill button[aria-current='page'] { background: transparent !important; box-shadow: none !important; }
+.glide-on.glide-underline > button[role='tab'][aria-selected='true'] { border-bottom-color: transparent !important; }
+.glide-on.glide-tabs .tab-cell[data-active] { background: transparent !important; box-shadow: none !important; }
