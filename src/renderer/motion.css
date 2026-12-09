@@ -86,3 +86,6 @@
 
   /* The "chat message arrives" entry is done in motion.js (only for live messages, not for a loaded history). */
 }
+
+/* While a tool panel slides, the chat beside it is narrowed on every frame, which re-wraps every message. The ones far above the end are left out of that (their size is remembered from before), and everything is laid out once when the slide is over. */
+html[data-panel-sliding] .chat-log > .chat-message:not(:nth-last-child(-n+3)) { content-visibility: auto; contain-intrinsic-size: auto 140px; }
