@@ -41,13 +41,13 @@
   .editor-completion-dialog { transition-duration: 140ms, 200ms, 200ms, 200ms; }
 
   /* Popover menus */
-  :is(.mode-menu, .tab-menu) {
+  :is([popover]:not(#toasts, .model-menu)) {
     opacity: 0;
     transform: translateY(8px) scale(.97);
     transition: opacity 160ms ease, transform 300ms var(--ease-out), overlay 300ms allow-discrete, display 300ms allow-discrete;
   }
-  :is(.mode-menu, .tab-menu):popover-open { opacity: 1; transform: none; }
-  @starting-style { :is(.mode-menu, .tab-menu):popover-open { opacity: 0; transform: translateY(8px) scale(.97); } }
+  :is([popover]:not(#toasts, .model-menu)):popover-open { opacity: 1; transform: none; }
+  @starting-style { :is([popover]:not(#toasts, .model-menu)):popover-open { opacity: 0; transform: translateY(8px) scale(.97); } }
 
   /* Things that appear in place: attachments and the tool strip (the changes pill and the to-newest arrow are moved frame by frame by scroll-drop.js, so they must not be eased here) */
   :is(.attachments li, .composer-tools) {

@@ -621,7 +621,7 @@ async function renderModelList() {
     const sources = tab === 'search' ? withLocal(connectedProviders) : [tab];
     if (sources.some((source) => !catalogs.has(source))) {
       modelStatus.textContent = 'Loading models…';
-      if (!modelList.children.length || tab !== 'search') modelList.replaceChildren();
+      if (!modelOptionNodes().length || tab !== 'search') modelList.replaceChildren();
     }
     const errors = [];
     await Promise.all(sources.map((source) => loadCatalog(source).catch((error) => { errors.push([source, error]); return []; })));
@@ -661,8 +661,9 @@ async function renderModelList() {
   highlight(activeIndex, false);
 }
 
+const modelOptionNodes = () => [...modelList.children].filter((node) => !node.classList.contains('glide-mark'));
 function highlight(index, scroll = true) {
-  const options = [...modelList.children];
+  const options = modelOptionNodes();
   options.forEach((option, position) => option.classList.toggle('active', position === index));
   activeIndex = index;
   if (options[index]) {
@@ -673,13 +674,13 @@ function highlight(index, scroll = true) {
 
 modelSearch.addEventListener('input', () => void renderModelList());
 modelSearch.addEventListener('keydown', (event) => {
-  const count = modelList.children.length;
+  const count = modelOptionNodes().length;
   if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')
       && menuTab === 'favorites' && !modelSearch.value.trim() && count > 1) {
-    const current = modelList.children[activeIndex];
+    const current = modelOptionNodes()[activeIndex];
     const delta = event.key === 'ArrowDown' ? 1 : -1;
     const nextIndex = activeIndex + delta;
-    const neighbor = modelList.children[nextIndex];
+    const neighbor = modelOptionNodes()[nextIndex];
     if (current && neighbor) {
       event.preventDefault();
       const source = { provider: current.dataset.provider, model: current.dataset.model };
@@ -696,7 +697,7 @@ modelSearch.addEventListener('keydown', (event) => {
     highlight((activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + count) % count);
   } else if (event.key === 'Enter') {
     event.preventDefault();
-    const option = modelList.children[activeIndex] ?? modelList.children[0];
+    const option = modelOptionNodes()[activeIndex] ?? modelOptionNodes()[0];
     if (option?.classList.contains('locked')) {
       modelStatus.textContent = modelLock(option.dataset.provider, option.dataset.model) || lockReason(option.dataset.provider);
     } else if (option) {

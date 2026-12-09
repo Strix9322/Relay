@@ -21,12 +21,50 @@
     ], { duration: between(380, 560), easing: spring });
   }
 
+  // Text of an answer that is still being written fades in where it was added. The block is rebuilt on every update, so
+  // the pieces that are still fading are wrapped again and carry on from where they were.
+  const FADE = 520;
+  const lengthsOf = (kids) => kids.map((kid) => kid.textContent.length);
+  function wrapRange(block, from, to, elapsed) {
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const pieces = [];
+    let position = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const length = node.nodeValue.length;
+      const start = Math.max(from, position), end = Math.min(to, position + length);
+      if (end > start && !node.parentElement?.closest('.katex')) pieces.push([node, start - position, end - position]);
+      position += length;
+      if (position >= to) break;
+    }
+    for (const [node, start, end] of pieces) {
+      const middle = start > 0 ? node.splitText(start) : node;
+      if (end - start < middle.nodeValue.length) middle.splitText(end - start);
+      const span = document.createElement('span');
+      middle.replaceWith(span);
+      span.append(middle);
+      const fade = span.animate([{ opacity: 0, filter: 'blur(2px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: FADE, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+      fade.currentTime = elapsed;
+    }
+  }
+  function textFade(state, kids, now) {
+    const was = state.lengths ?? [];
+    kids.forEach((kid, index) => {
+      if (index >= state.count) return; // a new block comes in whole, see below
+      const length = kid.textContent.length, before = was[index] ?? length;
+      if (length > before && length - before <= 500) (state.chunks ??= []).push({ index, from: before, to: length, start: now });
+    });
+    state.lengths = lengthsOf(kids);
+    state.chunks = (state.chunks ?? []).filter((chunk) => now - chunk.start < FADE && chunk.index < kids.length);
+    for (const chunk of state.chunks) wrapRange(kids[chunk.index], chunk.from, chunk.to, now - chunk.start);
+  }
+
   function blocksIn(body) {
     const kids = [...body.children];
     const state = streams.get(body);
-    if (!state) { streams.set(body, { count: kids.length, running: new Map() }); return; }
+    if (!state) { streams.set(body, { count: kids.length, running: new Map(), lengths: lengthsOf(kids), chunks: [] }); return; }
     const now = performance.now();
-    if (kids.length - state.count > 6) { state.count = kids.length; state.running.clear(); return; } // a whole answer at once: no wave
+    if (kids.length - state.count > 6) { state.count = kids.length; state.running.clear(); state.lengths = lengthsOf(kids); state.chunks = []; return; } // a whole answer at once: no wave
+    textFade(state, kids, now);
     kids.forEach((kid, index) => {
       let run = state.running.get(index);
       if (!run && index >= state.count) {
@@ -142,7 +180,7 @@
   const same = (a, b) => a && b && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
   const frame = (r) => ({ transform: `translate(${r.x}px, ${r.y}px)`, width: r.w + 'px', height: r.h + 'px' });
 
-  function slidingSelector({ host, item, isActive, kind, hostClass = '', color = null, watch = host, ready = () => true }) {
+  function slidingSelector({ host, item, isActive, kind, hostClass = '', color = null, watch = host, ready = () => true, events = [], attrs = [] }) {
     if (!host) return;
     const mark = document.createElement('i');
     mark.className = 'glide-mark';
@@ -162,15 +200,26 @@
       return value;
     };
 
+    // The selected item's own border, read with the host's override switched off (an item without one gives none).
+    const ringOf = (el) => {
+      host.classList.remove('glide-on');
+      const style = getComputedStyle(el);
+      const width = parseFloat(style.borderTopWidth) || 0;
+      const ring = width > 0 && style.borderTopStyle !== 'none' ? `inset 0 0 0 ${width}px ${style.borderTopColor}` : 'none';
+      host.classList.add('glide-on');
+      return ring;
+    };
+
     function update(animate) {
       if (mark.parentNode !== host) host.prepend(mark);
       const el = [...host.querySelectorAll(item)].find(isActive);
       if (!el || !el.offsetWidth || !ready()) { mark.style.opacity = '0'; last = null; return; }
       const at = offsetIn(host, el);
       if (!at) return;
-      const next = shapes[kind](at, el);
+      const next = (shapes[kind] ?? shapes.pill)(at, el);
       const paint = colorOf(el);
       if (paint) mark.style.setProperty('--glide-color', paint);
+      if (kind === 'pill') mark.style.setProperty('--glide-ring', ringOf(el));
       if (same(next, last)) return;
       const from = last;
       Object.assign(mark.style, frame(next), { opacity: '1' });
@@ -190,14 +239,28 @@
       // Our own marker being added or removed is not a change of the group.
       if (records.every((r) => r.type === 'childList' && [...r.addedNodes, ...r.removedNodes].every((n) => n === mark))) return;
       update(true);
-    }).observe(watch, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-current', 'aria-selected', 'data-active', 'hidden'] });
+    }).observe(watch, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-current', 'aria-selected', 'aria-checked', 'data-active', 'hidden', ...attrs] });
+    for (const type of events) host.addEventListener(type, () => update(true), { passive: true });
     new ResizeObserver(() => update(false)).observe(host);
     host.addEventListener('scroll', () => update(false), { capture: true, passive: true });
     update(false);
     return update;
   }
 
+  window.relayGlide = slidingSelector;
   const hostOf = (selector) => document.querySelector(selector);
+  // Some groups are built later than this script runs: wait for them to appear.
+  const whenPresent = (selector, make) => {
+    const found = document.querySelector(selector);
+    if (found) { make(found); return; }
+    const watcher = new MutationObserver(() => { const element = document.querySelector(selector); if (element) { watcher.disconnect(); make(element); } });
+    watcher.observe(document.body, { childList: true, subtree: true });
+  };
+  whenPresent('#home-project-tabs', (host) => slidingSelector({ host, item: 'button', isActive: (el) => el.getAttribute('aria-selected') === 'true', kind: 'pill', hostClass: 'glide-pill', color: 'backgroundColor' }));
+  whenPresent('#home-filters', (host) => slidingSelector({ host, item: '.home-filter', isActive: (el) => el.getAttribute('aria-pressed') === 'true', kind: 'pill', hostClass: 'glide-pill', color: 'backgroundColor' }));
+  whenPresent('#reasoning-list', (host) => slidingSelector({ host, item: 'button', isActive: (el) => el.getAttribute('aria-checked') === 'true', kind: 'pill', hostClass: 'glide-pill', color: 'backgroundColor' }));
+  // The highlight in the model list follows the pointer and the keyboard from row to row.
+  whenPresent('#model-list', (host) => slidingSelector({ host, item: '.model-option', isActive: (el) => el.matches(':hover') || (!host.matches(':hover') && el.classList.contains('active')), kind: 'hover', hostClass: 'glide-hover', attrs: ['class'], events: ['pointerover', 'pointerleave'] }));
   slidingSelector({ host: hostOf('#model-rail'), item: '.rail-button', isActive: (el) => el.getAttribute('aria-pressed') === 'true', kind: 'bar' });
   slidingSelector({ host: hostOf('.settings-nav'), item: 'button', isActive: (el) => el.getAttribute('aria-current') === 'page', kind: 'pill', hostClass: 'glide-pill', color: 'backgroundColor' });
   slidingSelector({ host: hostOf('.workspace-modes'), item: 'button', isActive: (el) => el.getAttribute('aria-pressed') === 'true', kind: 'pill', hostClass: 'glide-pill', color: 'backgroundColor' });
@@ -265,4 +328,117 @@
   document.addEventListener('beforetoggle', (event) => {
     if (event.newState === 'open' && pressed && performance.now() - pressed.time < 600) openers.set(event.target, pressed.button);
   }, true);
+})();
+
+// Every other tab list and radio group in Relay (the tools, the editors, the dialogs) gets the same sliding marker, found
+// by its role. The kind is chosen from how the selected item looks: a filled item becomes a gliding pill, an underlined one
+// a gliding underline. Anything that shows its selection some other way is left as it was.
+(() => {
+  const handled = new WeakSet();
+  const alpha = (color) => {
+    const slash = /\/\s*([\d.]+%?)\s*\)/.exec(color);
+    if (slash) return slash[1].endsWith('%') ? parseFloat(slash[1]) / 100 : parseFloat(slash[1]);
+    const rgba = /rgba\(([^)]+)\)/.exec(color);
+    if (rgba) return parseFloat(rgba[1].split(',')[3] ?? '1');
+    return color && color !== 'transparent' ? 1 : 0;
+  };
+  const on = (el) => el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-pressed') === 'true';
+  function discover() {
+    for (const host of document.querySelectorAll('[role="tablist"], [role="radiogroup"]')) {
+      if (handled.has(host) || host.classList.contains('glide-on') || host.id === 'tab-strip' || !host.offsetWidth) continue;
+      const items = [...host.querySelectorAll('[role="tab"], [role="radio"], :scope > button')];
+      const active = items.find(on);
+      if (!active) continue;
+      const style = getComputedStyle(active);
+      let kind = null;
+      if (alpha(style.backgroundColor) > 0.03) kind = 'pill';
+      else if (parseFloat(style.borderBottomWidth) >= 1.5 && alpha(style.borderBottomColor) > 0.1) kind = 'underline';
+      handled.add(host);
+      if (!kind) continue;
+      window.relayGlide?.({ host, item: '[role="tab"], [role="radio"], button', isActive: on, kind, hostClass: kind === 'pill' ? 'glide-pill' : 'glide-underline', color: kind === 'pill' ? 'backgroundColor' : 'borderBottomColor' });
+    }
+  }
+  let queued = 0;
+  const schedule = () => { if (!queued) queued = setTimeout(() => { queued = 0; discover(); }, 120); };
+  const chat = document.getElementById('chat-log');
+  new MutationObserver((records) => { if (records.some((r) => !(chat && chat.contains(r.target)))) schedule(); }).observe(document.body, { childList: true, subtree: true });
+  schedule();
+})();
+
+// Panels that change height (the context card, the subagents dock, the results list) grow and shrink smoothly instead of snapping.
+// A change of their content is noticed as it happens: the new height is measured before anything is painted and the panel
+// plays from the old height to the new one.
+(() => {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const heights = new WeakMap();
+  const watched = new WeakSet();
+  const natural = (element) => element.getBoundingClientRect().height;
+  function changed(element) {
+    if (element._heightGlide?.playState === 'running') return; // the size seen now is the animated one
+    const before = heights.get(element);
+    const height = natural(element);
+    heights.set(element, height);
+    if (before === undefined || reduced.matches || element.hidden || before < 8 || height < 8 || Math.abs(height - before) < 4) return;
+    const box = getComputedStyle(element).boxSizing === 'border-box';
+    const pad = box ? 0 : height - parseFloat(getComputedStyle(element).height);
+    const glide = element.animate([{ height: (before - pad) + 'px', overflow: 'clip' }, { height: (height - pad) + 'px', overflow: 'clip' }], { duration: 400, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    element._heightGlide = glide;
+    glide.onfinish = glide.oncancel = () => { element._heightGlide = null; heights.set(element, natural(element)); };
+  }
+  const scan = () => {
+    for (const element of document.querySelectorAll('#context-panel, #agents-dock, #results-panel, #limit-popover, .chat-side-cards > *')) {
+      if (watched.has(element)) continue;
+      watched.add(element);
+      heights.set(element, natural(element));
+      new MutationObserver(() => changed(element)).observe(element, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-collapsed', 'hidden', 'open'] });
+    }
+  };
+  scan();
+  setInterval(scan, 1500);
+})();
+
+// Hovering the ticked bar beside the chat shows what is there: the question and the start of the answer at that place.
+(() => {
+  const bar = document.getElementById('chat-scroll-position');
+  const chat = document.getElementById('chat-log');
+  if (!bar || !chat) return;
+  const card = document.createElement('div');
+  card.className = 'scroll-peek';
+  card.setAttribute('aria-hidden', 'true');
+  const title = document.createElement('strong');
+  const text = document.createElement('p');
+  card.append(title, text);
+  document.body.append(card);
+  const words = (row) => (row?.querySelector('.message-body')?.textContent ?? row?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const rowsOf = () => [...chat.querySelectorAll(':scope > .chat-message')];
+  let frame = 0, lastY = 0;
+  function show() {
+    frame = 0;
+    const box = bar.getBoundingClientRect();
+    if (!box.height) return;
+    const fraction = Math.min(1, Math.max(0, (lastY - box.top) / box.height));
+    const target = fraction * Math.max(0, chat.scrollHeight - chat.clientHeight) + chat.clientHeight * 0.3;
+    const view = chat.getBoundingClientRect();
+    const rows = rowsOf();
+    if (!rows.length) return;
+    let index = rows.findIndex((row) => row.getBoundingClientRect().bottom - view.top + chat.scrollTop > target);
+    if (index < 0) index = rows.length - 1;
+    // The question that started this part of the chat, and the start of what answered it.
+    let ask = index;
+    while (ask > 0 && !rows[ask].classList.contains('user')) ask--;
+    const reply = rows.slice(ask + 1).find((row) => row.classList.contains('assistant'));
+    const question = words(rows[ask]);
+    title.textContent = (question || (rows[ask].classList.contains('user') ? 'Attachment' : 'Reply')).slice(0, 80);
+    const answer = words(reply ?? (rows[ask].classList.contains('assistant') ? rows[ask] : null));
+    text.textContent = answer.slice(0, 220);
+    text.hidden = !answer;
+    card.dataset.shown = '1';
+    const height = card.offsetHeight;
+    card.style.left = Math.round(box.right + 14) + 'px';
+    card.style.top = Math.round(Math.min(window.innerHeight - height - 8, Math.max(8, lastY - height / 2))) + 'px';
+  }
+  bar.addEventListener('pointermove', (event) => { lastY = event.clientY; if (!frame) frame = requestAnimationFrame(show); });
+  bar.addEventListener('pointerenter', (event) => { lastY = event.clientY; if (!frame) frame = requestAnimationFrame(show); });
+  bar.addEventListener('pointerleave', () => { delete card.dataset.shown; });
+  bar.addEventListener('pointerup', () => { if (!bar.matches(':hover')) delete card.dataset.shown; });
 })();
