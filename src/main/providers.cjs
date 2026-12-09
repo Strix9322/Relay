@@ -400,6 +400,33 @@ function createProviders() {
     return [...models.keys()].sort().slice(0, 2000);
   }
 
+  // Fetches OpenRouter's live weekly popularity ranking from openrouter.ai/rankings (best-effort, cached with models).
+  async function fetchOpenrouterRankings() {
+    try {
+      const response = await fetch('https://openrouter.ai/rankings', {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) return new Map();
+      const html = await response.text();
+      const ranks = new Map();
+      let rank = 1;
+      const add = (slug) => {
+        const key = String(slug ?? '').toLowerCase();
+        if (!key || ranks.has(key)) return;
+        ranks.set(key, rank);
+        const base = key.replace(/-\d{8}$/, '');
+        if (base !== key && !ranks.has(base)) ranks.set(base, rank);
+        rank++;
+      };
+      for (const match of html.matchAll(/\\?"permaslug\\?":\\?"([a-z0-9-]+\/[a-z0-9._:-]+)\\?"/gi)) add(match[1]);
+      if (!ranks.size) {
+        for (const match of html.matchAll(/\\?"model_permaslug\\?":\\?"([a-z0-9-]+\/[a-z0-9._:-]+)\\?"/gi)) add(match[1]);
+      }
+      return ranks;
+    } catch { return new Map(); }
+  }
+
   async function fetchModels(id, key, { baseUrl: overrideBase, customModels: extraRaw } = {}) {
     const provider = spec(id);
     const extra = extraRaw !== undefined ? parseCustomModels(extraRaw) : await customModelsFor(id);
@@ -407,14 +434,16 @@ function createProviders() {
     const info = new Map();
     let fetched = false;
     try {
-      // OpenRouter's plain list holds only models that answer with text: the picture-only ones are asked for by themselves, at the
-      // same time (not after the first has finished), so the wait is the longer of the two, not their sum.
+      // OpenRouter's plain list holds only models that answer with text: the picture-only ones and weekly popularity rankings
+      // are fetched in parallel so the wait is the longer request, not their sum.
       const picturesRequest = id === 'openrouter'
         ? request(id, 'models?output_modalities=image', key, AbortSignal.timeout(30000), undefined, overrideBase).then((answer) => answer.json()).then((body) => body.data).catch(() => null)
         : null;
+      const rankingsRequest = id === 'openrouter' ? fetchOpenrouterRankings() : null;
       const response = await request(id, id === 'anthropic' ? 'models?limit=1000' : 'models', key, AbortSignal.timeout(40000), undefined, overrideBase);
       const payload = await response.json();
       let data = Array.isArray(payload) ? payload : (payload.data ?? payload.models);
+      const rankings = rankingsRequest ? await rankingsRequest : null;
       if (picturesRequest && Array.isArray(data)) {
         const pictures = await picturesRequest; // the text models stay usable without them
         const known = new Set(data.map((entry) => entry.id));
@@ -436,12 +465,17 @@ function createProviders() {
             const output = Array.isArray(entry.architecture?.output_modalities) ? entry.architecture.output_modalities : ['text'];
             // OpenRouter reports -1 for routers whose price depends on the model they pick.
             const variable = [entry.pricing?.prompt, entry.pricing?.completion].some((value) => Number(value) < 0);
+            const canonical = String(entry.canonical_slug ?? '').toLowerCase();
+            const baseId = model.toLowerCase().replace(/:free$/, '').replace(/-\d{8}$/, '');
+            const rank = rankings?.get(canonical) ?? rankings?.get(model.toLowerCase()) ?? rankings?.get(baseId) ?? null;
             info.set(model, {
               name: String(entry.name ?? '').replace(/^[^:]{1,40}:\s*/, '') || null,
               prompt: nonnegative(entry.pricing?.prompt), completion: nonnegative(entry.pricing?.completion), image: nonnegative(entry.pricing?.image),
               imageOutput: nonnegative(entry.pricing?.image_output ?? entry.pricing?.image_token),
               cacheRead: nonnegative(entry.pricing?.input_cache_read),
               context: nonnegative(entry.context_length), output, input: entry.architecture?.input_modalities ?? ['text'], variable,
+              ...(rank !== null && { rank }),
+              ...(Number.isFinite(Number(entry.created)) && { created: Number(entry.created) }),
               // OpenRouter's own routers can answer with a picture but are chat models.
               kind: output.includes('video') ? 'video' : output.includes('image') && !model.startsWith('openrouter/') ? 'image' : output.includes('audio') && !output.includes('text') ? 'audio' : 'text',
             });

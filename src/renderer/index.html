@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="pcb.css">
     <link rel="stylesheet" href="photo-editor.css">
     <link rel="stylesheet" href="connectors.css">
+    <link rel="stylesheet" href="skills.css">
     <link rel="stylesheet" href="theme-light.css">
     <link rel="stylesheet" href="glass.css">
     <link rel="stylesheet" href="motion.css">
@@ -93,8 +94,10 @@
     <script src="photo-editor.js" defer></script>
     <script src="tab-model.js" defer></script>
     <script src="connectors-ui.js" defer></script>
+    <script src="skills-ui.js" defer></script>
     <script src="tabs.js" defer></script>
     <script src="setup.js" defer></script>
+    <script src="updater.js" defer></script>
     <script src="motion.js" defer></script>
   </head>
   <body>
@@ -121,6 +124,7 @@
           <button type="button" id="whiteboard-mode" class="icon-button" aria-label="Whiteboard" title="Whiteboard" aria-pressed="false"><i class="ph ph-chalkboard-simple" aria-hidden="true"></i></button>
         </div>
         <span id="zoom-indicator" role="status" aria-label="Zoom level" hidden></span>
+        <button type="button" id="app-update-btn" class="update-pill" popovertarget="app-update-pop" aria-label="Update available" title="Update available" hidden><i class="ph ph-arrow-circle-up" aria-hidden="true"></i><span id="app-update-pill-label">Update available</span></button>
         <button type="button" id="bar-browser" class="icon-button" aria-label="Browser" aria-expanded="false" title="Browser"><i class="ph ph-globe" aria-hidden="true"></i></button>
         <button type="button" id="bar-whiteboard" class="icon-button" aria-label="Whiteboard" aria-expanded="false" title="Whiteboard"><i class="ph ph-chalkboard-simple" aria-hidden="true"></i></button>
         <button type="button" id="toggle-terminal" class="icon-button" aria-label="Toggle terminal" aria-controls="terminal-panel" aria-expanded="false" title="Toggle terminal" hidden><i class="ph ph-terminal-window" aria-hidden="true"></i></button>
@@ -129,6 +133,28 @@
         <button type="button" id="open-editor" class="icon-button" aria-label="Code Editor" title="Code Editor" hidden><i class="ph ph-folder-open" aria-hidden="true"></i></button>
       </div>
     </header>
+    <div id="app-update-pop" class="update-pop" popover="auto" role="dialog" aria-labelledby="app-update-heading">
+      <header class="update-pop-head">
+        <div class="update-pop-title">
+          <i class="ph-fill ph-sparkle" aria-hidden="true"></i>
+          <div>
+            <strong id="app-update-heading">Update available</strong>
+            <small id="app-update-sub"></small>
+          </div>
+        </div>
+        <button type="button" id="app-update-close" class="icon-button" aria-label="Close" title="Close"><i class="ph ph-x" aria-hidden="true"></i></button>
+      </header>
+      <ul id="app-update-list" class="update-pop-list"></ul>
+      <div id="app-update-progress" class="update-pop-progress" hidden>
+        <div class="update-pop-bar"><div id="app-update-bar-fill" class="update-pop-bar-fill"></div></div>
+        <small id="app-update-status"></small>
+      </div>
+      <p id="app-update-error" class="update-pop-error" hidden></p>
+      <footer class="update-pop-foot">
+        <button type="button" id="app-update-later" class="action-button">Later</button>
+        <button type="button" id="app-update-install" class="action-button primary">Update &amp; Restart</button>
+      </footer>
+    </div>
     <div class="workspace">
       <aside id="sidebar" class="sidebar" aria-label="Chats" hidden>
         <nav class="sidebar-nav" aria-label="Workspace navigation">
@@ -405,21 +431,26 @@
         <div id="extensions-popover" class="browser-pop extensions-pop" popover="auto" role="dialog" aria-label="Extensions">
           <header>
             <strong>Extensions</strong>
+            <button type="button" id="extensions-quick-settings" class="link-button">Settings</button>
+            <button type="button" id="extensions-quick-new" class="link-button">New</button>
+          </header>
+          <div id="extensions-quick-list" class="extensions-list"></div>
+          <div hidden>
             <button type="button" id="extensions-new" class="link-button">New</button>
             <button type="button" id="extensions-load" class="link-button">Load…</button>
-          </header>
-          <form id="extension-form" class="ext-form" hidden>
-            <input id="ext-id" type="hidden">
-            <input id="ext-name" class="resource-input" placeholder="Name" maxlength="80" required>
-            <input id="ext-matches" class="resource-input" placeholder="Sites (* or example.com)" value="*">
-            <textarea id="ext-css" class="resource-input ext-code" rows="3" placeholder="CSS" spellcheck="false"></textarea>
-            <textarea id="ext-js" class="resource-input ext-code" rows="3" placeholder="JavaScript" spellcheck="false"></textarea>
-            <div class="ext-form-actions">
-              <button type="button" id="ext-cancel" class="action-button small">Cancel</button>
-              <button type="submit" class="action-button primary small">Save</button>
-            </div>
-          </form>
-          <div id="extensions-list" class="extensions-list"></div>
+            <form id="extension-form" class="ext-form" hidden>
+              <input id="ext-id" type="hidden">
+              <input id="ext-name" class="resource-input" placeholder="Name" maxlength="80" required>
+              <input id="ext-matches" class="resource-input" placeholder="Sites (* or example.com)" value="*">
+              <textarea id="ext-css" class="resource-input ext-code" rows="3" placeholder="CSS" spellcheck="false"></textarea>
+              <textarea id="ext-js" class="resource-input ext-code" rows="3" placeholder="JavaScript" spellcheck="false"></textarea>
+              <div class="ext-form-actions">
+                <button type="button" id="ext-cancel" class="action-button small">Cancel</button>
+                <button type="submit" class="action-button primary small">Save</button>
+              </div>
+            </form>
+            <div id="extensions-list" class="extensions-list"></div>
+          </div>
         </div>
         <div id="browser-find" class="browser-find" hidden>
           <input id="browser-find-input" class="resource-input" placeholder="Find in page" aria-label="Find in page" autocomplete="off" spellcheck="false">
@@ -729,6 +760,7 @@
         <h4 class="settings-nav-group">Agents</h4>
         <button type="button" data-section="providers"><i class="ph ph-plugs-connected" aria-hidden="true"></i>Providers</button>
         <button type="button" data-section="ollama"><i class="ph ph-cpu" aria-hidden="true"></i>Local models</button>
+        <button type="button" data-section="skills"><i class="ph ph-sparkle" aria-hidden="true"></i>Skills</button>
         <button type="button" data-section="memory"><i class="ph ph-brain" aria-hidden="true"></i>Memory</button>
         <button type="button" data-section="browser"><i class="ph ph-globe-simple" aria-hidden="true"></i>Browser &amp; web</button>
         <button type="button" data-section="images"><i class="ph ph-image" aria-hidden="true"></i>Images</button>
@@ -857,13 +889,17 @@
           </form>
         </section>
 
+        <section class="settings-section skills-section" data-section="skills" hidden>
+          <h3>Skills</h3>
+          <div id="settings-skills-mount"></div>
+        </section>
+
         <section class="settings-section memory-section" data-section="memory" hidden>
           <div id="app-memory"></div>
           <div id="memory-home">
             <h3>Memory</h3>
             <div class="settings-card">
               <label class="setting-row"><span>Automatic memory<small>The AI saves lasting preferences and facts on its own, and forgets them when you ask (“remember that…”, “forget that…”). Stored on this device.</small></span><input id="auto-memory" type="checkbox" class="switch" checked></label>
-              <label class="setting-row"><span>Memory recall limit<small>How many saved facts go with each request.</small></span><select id="memory-limit"><option>4</option><option>8</option><option selected>16</option><option>32</option><option>64</option></select></label>
             </div>
             <div class="memory-tabs" role="tablist" aria-label="Memory">
               <button type="button" role="tab" data-memory-tab="chat" aria-selected="true">Chats</button>
@@ -872,16 +908,18 @@
               <button type="button" id="memory-organize" class="chip-button" title="Sort the facts into topics again with the model chosen in the chat"><i class="ph ph-sparkle" aria-hidden="true"></i>Organize</button>
             </div>
             <div id="memory-table" class="memory-table"></div>
-            <details class="memory-transfer">
-              <summary>Import from ChatGPT or Claude, or export</summary>
-              <p class="modal-note">In ChatGPT or Claude, send the prompt below, then paste the answer here. One fact per line; lists, bullets and dates are cleaned up.</p>
-              <div class="resource-actions"><button id="memory-copy-prompt" class="action-button" type="button">Copy the export prompt</button></div>
-              <textarea id="memory-import-text" class="resource-input settings-text" rows="4" placeholder="Paste the list of memories here"></textarea>
-              <div class="resource-actions">
-                <button id="memory-import" class="action-button primary" type="button">Import</button>
-                <button id="memory-export" class="action-button" type="button">Copy all my memory</button>
+            <div class="memory-add-card" id="memory-home-add">
+              <div class="memory-add-head"><strong>Add memory</strong></div>
+              <textarea id="memory-home-text" class="resource-input settings-text" rows="2" maxlength="600" placeholder="Add a lasting preference or fact…"></textarea>
+              <div class="skills-field">
+                <span class="skills-field-label">Applies to providers</span>
+                <div id="memory-home-providers" class="skills-provider-pills"></div>
               </div>
-            </details>
+              <div class="memory-add-foot">
+                <select id="memory-home-scope" class="resource-input" aria-label="Memory scope"><option value="global">Everywhere</option><option value="chat">Chat</option><option value="code">Code</option><option value="project">Current project</option></select>
+                <button id="save-memory-home" class="action-button primary" type="button">Save memory</button>
+              </div>
+            </div>
           </div>
           <div id="memory-detail" hidden>
             <div class="memory-detail-head">
@@ -892,6 +930,10 @@
             <ul id="memory-list" class="memory-list" aria-label="Saved memories"></ul>
             <label class="field-label" for="memory-text">Add a fact here</label>
             <textarea id="memory-text" class="resource-input settings-text" rows="2" maxlength="600"></textarea>
+            <div class="skills-field">
+              <span class="skills-field-label">Applies to providers</span>
+              <div id="memory-detail-providers" class="skills-provider-pills"></div>
+            </div>
             <div class="resource-actions">
               <select id="memory-scope" class="resource-input" aria-label="Memory scope"><option value="global">Everywhere</option><option value="chat">Chat</option><option value="code">Code</option><option value="project">Current project</option></select>
               <button id="save-memory" class="action-button primary" type="button">Save</button>
@@ -912,9 +954,6 @@
             <label class="setting-row"><span>Address bar search engine<small>What the Relay browser opens when you type words instead of an address.</small></span><select id="settings-browser-engine"><option value="google">Google</option><option value="bing">Bing</option><option value="duckduckgo">DuckDuckGo</option></select></label>
             <label class="setting-row"><span>Save browsing history<small>Pages you open in the Relay browser.</small></span><input id="settings-browser-history" type="checkbox" class="switch"></label>
           </div>
-          <h4 class="subsection-title">Web search keys</h4>
-          <p class="section-intro">Without a key, Relay uses a basic keyless search. A free key gives models better results. Keys are stored encrypted on this device.</p>
-          <div id="search-keys" class="settings-card"></div>
         </section>
 
         <section class="settings-section" data-section="images" hidden>

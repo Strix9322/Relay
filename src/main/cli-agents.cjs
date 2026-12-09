@@ -579,6 +579,19 @@ function createCliAgents({ describeWidget } = {}) {
     let turnId = null;
     let failure = '';
     let thinkingShown = false;
+    const streamedReasoningItems = new Set();
+    let reasoningHasContent = false;
+    function emitCodexThinkingDelta(itemId, delta) {
+      const clean = String(delta ?? '').replace(/\*\*/g, '');
+      if (!clean) return;
+      if (itemId) streamedReasoningItems.add(itemId);
+      if (!thinkingShown) {
+        thinkingShown = true;
+        report({ thinking: true, title: clean.trim().split('\n')[0].slice(0, 100) || 'Thinking' });
+      }
+      reasoningHasContent = true;
+      report({ thinkingText: clean });
+    }
     let thoughtBuffer = '';
     let thoughtSent = 0;
     let messageOpen = false;
@@ -613,11 +626,30 @@ function createCliAgents({ describeWidget } = {}) {
           }
           messageOpen = false;
         }
-      } else if (item.type === 'reasoning' && !thinkingShown) {
-        const summary = [item.summary, item.text, item.content].flat().filter((part) => typeof part === 'string').join(' ');
-        thinkingShown = true;
-        report({ thinking: true, title: summary.replace(/\*\*/g, '').split('\n')[0].slice(0, 100) || 'Thinking' });
-        if (summary.trim()) report({ thinkingText: summary.replace(/\*\*/g, '') });
+      } else if (item.type === 'reasoning') {
+        const summary = [item.summary, item.text, item.content].flat().filter((part) => typeof part === 'string').join('\n').replace(/\*\*/g, '').trim();
+        if (started) {
+          if (!thinkingShown) {
+            thinkingShown = true;
+            report({ thinking: true, title: summary.split('\n')[0].slice(0, 100) || 'Thinking' });
+          } else if (reasoningHasContent) {
+            report({ thinkingText: '\n\n' });
+          }
+          if (summary && !(item.id && streamedReasoningItems.has(item.id))) {
+            if (item.id) streamedReasoningItems.add(item.id);
+            reasoningHasContent = true;
+            report({ thinkingText: summary });
+          }
+        } else if (summary && !(item.id && streamedReasoningItems.has(item.id))) {
+          if (!thinkingShown) {
+            thinkingShown = true;
+            report({ thinking: true, title: summary.split('\n')[0].slice(0, 100) || 'Thinking' });
+          } else if (reasoningHasContent) {
+            report({ thinkingText: '\n\n' });
+          }
+          reasoningHasContent = true;
+          report({ thinkingText: summary });
+        }
       } else if (item.type === 'imageGeneration') {
         if (started) report({ imageProgress: { id: item.id, started: Date.now() } });
         else {
@@ -669,6 +701,10 @@ function createCliAgents({ describeWidget } = {}) {
           messageOpen = 'streaming';
           content += text;
           progress(text);
+        } else if ((message.method === 'item/reasoning/summaryTextDelta' || message.method === 'item/reasoning/textDelta') && typeof params.delta === 'string' && params.delta) {
+          emitCodexThinkingDelta(params.itemId ?? params.item_id, params.delta);
+        } else if (message.method === 'item/reasoning/summaryPartAdded' && reasoningHasContent) {
+          report({ thinkingText: '\n\n' });
         } else if (message.method === 'item/started') {
           onItem(true, params.item);
         } else if (message.method === 'item/completed') onItem(false, params.item);
@@ -718,7 +754,7 @@ function createCliAgents({ describeWidget } = {}) {
         threadId, input: [...input, ...attached.map((file) => ({ type: 'localImage', path: file }))], cwd, approvalPolicy: 'never',
         sandboxPolicy: sandbox === 'read-only' ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false },
         ...(model && model !== 'default' && { model }),
-        ...(typeof think === 'string' && think !== 'off' && { effort: think }),
+        ...(typeof think === 'string' && think !== 'off' && { effort: think, summary: 'auto' }),
       });
       turnId = turn?.turn?.id ?? null;
       // turn/steer adds input to the running turn; Codex takes it in at its next step (after the tool that is running).
@@ -840,10 +876,17 @@ function createCliAgents({ describeWidget } = {}) {
           return;
         }
         if (item.type === 'mcp_tool_call' && item.server !== 'relay') connectorEvent(report, item, event.type !== 'item.completed');
-        if (item.type === 'reasoning' && !thinkingShown && item.text) {
-          thinkingShown = true;
-          report({ thinking: true, title: item.text.replace(/\*\*/g, '').split('\n')[0].slice(0, 100) });
-          report({ thinkingText: item.text.replace(/\*\*/g, '') });
+        if (item.type === 'reasoning' && item.text && event.type === 'item.completed') {
+          const clean = item.text.replace(/\*\*/g, '').trim();
+          if (clean) {
+            if (!thinkingShown) {
+              thinkingShown = true;
+              report({ thinking: true, title: clean.split('\n')[0].slice(0, 100) });
+              report({ thinkingText: clean });
+            } else {
+              report({ thinkingText: '\n\n' + clean });
+            }
+          }
         }
         if (event.type !== 'item.completed') {
           if (event.type === 'item.started' && item.type === 'command_execution') report({ label: 'Using Shell · Running Command', runningCommand: { text: String(item.command) } });
@@ -961,6 +1004,8 @@ function createCliAgents({ describeWidget } = {}) {
     let usage = {};
     let failure = '';
     let thinkingShown = false;
+    let streamedThinkingThisMsg = false;
+    let claudeHasThought = false;
     let thoughtBuffer = '';
     let thoughtSent = 0;
     let newMessage = false;
@@ -1006,6 +1051,7 @@ function createCliAgents({ describeWidget } = {}) {
           if (event.parent_tool_use_id) return;
           if (inner.type === 'message_start') {
             newMessage = true;
+            streamedThinkingThisMsg = false;
             firstOutput ??= Date.now();
           }
           if (inner.type === 'content_block_delta' && inner.delta?.type === 'text_delta') {
@@ -1017,18 +1063,36 @@ function createCliAgents({ describeWidget } = {}) {
             if (!thinkingShown) {
               thinkingShown = true;
               report({ thinking: true, title: 'Thinking' });
+            } else if (!streamedThinkingThisMsg && claudeHasThought) {
+              thoughtBuffer += '\n\n';
             }
+            streamedThinkingThisMsg = true;
             if (inner.delta.thinking) {
+              claudeHasThought = true;
               thoughtBuffer += inner.delta.thinking;
               if (Date.now() - thoughtSent > 150) { report({ thinkingText: thoughtBuffer }); thoughtBuffer = ''; thoughtSent = Date.now(); }
             }
-          } else if (inner.type === 'content_block_stop' && thoughtBuffer) {
+          } else if ((inner.type === 'content_block_stop' || inner.type === 'message_stop') && thoughtBuffer) {
             report({ thinkingText: thoughtBuffer });
             thoughtBuffer = '';
           }
         } else if (event.type === 'assistant' && !event.parent_tool_use_id) {
           if (event.message?.usage) lastCall = event.message.usage;
           for (const block of event.message?.content ?? []) {
+            if (block.type === 'thinking' && block.thinking && !streamedThinkingThisMsg) {
+              const clean = String(block.thinking).trim();
+              if (clean) {
+                if (!thinkingShown) {
+                  thinkingShown = true;
+                  report({ thinking: true, title: 'Thinking' });
+                  report({ thinkingText: clean });
+                } else {
+                  report({ thinkingText: (claudeHasThought ? '\n\n' : '') + clean });
+                }
+                claudeHasThought = true;
+              }
+              continue;
+            }
             if (block.type !== 'tool_use') continue;
             tools.set(block.id, block);
             const input = block.input ?? {};

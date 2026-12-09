@@ -172,7 +172,9 @@ function decorate(row) {
     promptField.focus();
   }));
   if (row.classList.contains('assistant')) bar.append(actionButton('ph-git-branch', 'Branch into a new conversation', () => branchFromRow(row)));
-  row.append(bar);
+  // The "Run interrupted" line, if the reply has one, stays below the strip of buttons and numbers.
+  const interrupted = row.querySelector(':scope > .run-interrupted');
+  if (interrupted) interrupted.before(bar); else row.append(bar);
 }
 
 new MutationObserver((records) => {
@@ -566,10 +568,34 @@ settingsControls['use-memory'].addEventListener('change', renderGreeting);
 setInterval(renderGreeting, 60000);
 renderGreeting();
 
+// Under a reply that was cut short: a line that says so (stopped by the user, Relay restarted mid-run, or the run failed).
+// Carrying on is done with the send button of the input box, which turns into a play button (see updateComposer and resumeInterrupted).
+function showInterrupted(row, message) {
+  row.querySelector(':scope > .run-interrupted')?.remove();
+  const marker = document.createElement('div');
+  marker.className = 'run-interrupted';
+  marker.dataset.kind = message.interrupted;
+  const label = document.createElement('span');
+  label.className = 'run-interrupted-label';
+  const icon = document.createElement('i');
+  icon.className = 'ph ' + (message.interrupted === 'failed' ? 'ph-warning-circle' : message.interrupted === 'restarted' ? 'ph-arrow-clockwise' : 'ph-stop-circle');
+  icon.setAttribute('aria-hidden', 'true');
+  const title = document.createElement('b');
+  title.textContent = message.interrupted === 'failed' ? 'Run failed' : 'Run interrupted';
+  const why = document.createElement('span');
+  const reason = message.interrupted === 'failed'
+    ? (message.interruptedWhy || 'Something went wrong').split('\n')[0].slice(0, 120)
+    : message.interrupted === 'restarted' ? 'Relay restarted' : 'Stopped by user';
+  why.textContent = ' · ' + reason;
+  label.append(icon, title, why);
+  const rule = () => Object.assign(document.createElement('span'), { className: 'run-interrupted-rule' });
+  marker.append(rule(), label, rule());
+  row.append(marker);
+}
+
 // Carries on after an interrupted run, with the send button of the input box (it turns into a play button, see updateComposer).
 // The interrupted message itself goes on, in place: its Thinking / steps come alive again and what the model writes next is
-// added to it. Nothing is added to the chat (no "Continue" message, no new reply) and nothing marks the stop in the chat itself:
-// the interrupted state is only kept in the history, so the play button works after a restart too.
+// added to it. Nothing is added to the chat (no "Continue" message, no new reply) and the "Run interrupted" line clears as soon as it resumes.
 function resumeInterrupted() {
   if (activeTurn) return false;
   const last = currentHistory().at(-1);
@@ -598,6 +624,7 @@ function seedResumedTurn(turn, message) {
 // steps and Thinking block go back into the live activity under the text.
 function reopenWork(turn) {
   const { row, body } = turn.response;
+  row.querySelector(':scope > .run-interrupted')?.remove();
   let status = row.querySelector(':scope > .work-status');
   const earlier = status?.querySelector('.activity-list') ?? null;
   if (!status) {

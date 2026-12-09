@@ -9,7 +9,7 @@ composerThinking.hidden = true;
 
 const settingsControls = Object.fromEntries([
   'context-window', 'generation-limit', 'local-light-mode', 'local-compact-live', 'default-code-mode', 'code-web',
-  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'memory-limit', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'show-chat-stats', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
+  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'show-chat-stats', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
 ].map((id) => [id, document.getElementById(id)]));
 
 function readLocal(key, fallback) {
@@ -184,11 +184,12 @@ function renderBrowserSection() {
   const engine = localStorage.getItem('relay-browser-search-engine');
   browserEngine.value = ['google', 'bing', 'duckduckgo'].includes(engine) ? engine : 'google';
   browserHistory.checked = localStorage.getItem('relay-browser-history-enabled') !== 'false';
-  void renderSearchKeys();
+  if (searchKeysCard) void renderSearchKeys();
 }
 browserEngine.addEventListener('change', () => localStorage.setItem('relay-browser-search-engine', browserEngine.value));
 browserHistory.addEventListener('change', () => localStorage.setItem('relay-browser-history-enabled', String(browserHistory.checked)));
 async function renderSearchKeys() {
+  if (!searchKeysCard) return;
   let list = [];
   try { list = await aiService.searchKeys(); } catch (error) { searchKeysCard.replaceChildren(element('p', 'modal-note', aiError(error))); return; }
   searchKeysCard.replaceChildren(...list.map((service) => {
@@ -257,6 +258,7 @@ let currentSettingsSection = 'general';
 const sectionRenderers = {
   providers: () => renderProviderCards(!lastProviderCheck || Date.now() - lastProviderCheck > 60000),
   ollama: () => renderOllamaSection(),
+  skills: () => window.relaySkillsUI?.render({ bodyEl: document.getElementById('settings-skills-mount'), context: 'settings' }),
   images: () => renderImageGenerators(),
   voice: () => renderVoiceSection(),
   browser: () => renderBrowserSection(),
@@ -989,8 +991,13 @@ function renderMemoryTable() {
   };
   const parts = [...block('You', rows.you), ...block('Topics', rows.topics), ...block('Projects', rows.projects), ...block('New', rows.loose)];
   if (!parts.length) {
-    const empty = element('div', 'mcp-empty');
-    empty.append(element('strong', '', 'Nothing saved yet'), element('small', '', 'Relay remembers lasting facts as you chat, or tell it below, e.g. “remember that I prefer short answers”.'));
+    const empty = element('div', 'memory-empty');
+    const iconBox = element('div', 'memory-empty-icon');
+    const brain = document.createElement('i');
+    brain.className = 'ph ph-brain';
+    brain.setAttribute('aria-hidden', 'true');
+    iconBox.append(brain);
+    empty.append(iconBox, element('strong', '', 'Nothing saved yet'), element('small', '', 'Relay remembers lasting facts as you chat, or you can add one below for all providers or specific ones.'));
     table.replaceChildren(empty);
   } else table.replaceChildren(...parts);
   for (const tab of document.querySelectorAll('[data-memory-tab]')) tab.setAttribute('aria-selected', String(tab.dataset.memoryTab === memoryTab));
@@ -1093,6 +1100,40 @@ document.getElementById('memory-ask').addEventListener('submit', async (event) =
   renderMemory();
   input.focus();
 });
+let memoryHomeProviders = ['all'];
+let memoryDetailProviders = ['all'];
+function renderMemoryProviderPills(container, selected, onChange) {
+  if (!container) return;
+  const list = window.relaySkills?.allProviders?.() ?? Object.entries(providerInfo).map(([id, info]) => [id, info?.name || id]);
+  const isAll = !selected.length || selected.includes('all');
+  const items = [['all', 'All providers'], ...list];
+  container.replaceChildren(...items.map(([id, label]) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'skills-provider-pill';
+    btn.setAttribute('aria-pressed', String(id === 'all' ? isAll : (!isAll && selected.includes(id))));
+    if (id === 'all') {
+      const globe = document.createElement('i');
+      globe.className = 'ph ph-globe-simple';
+      globe.setAttribute('aria-hidden', 'true');
+      btn.append(globe);
+    }
+    btn.append(label);
+    btn.addEventListener('click', () => {
+      let next;
+      if (id === 'all') next = ['all'];
+      else {
+        const set = new Set(selected.filter((p) => p !== 'all'));
+        if (set.has(id)) set.delete(id); else set.add(id);
+        next = set.size ? [...set] : ['all'];
+      }
+      onChange(next);
+      renderMemoryProviderPills(container, next, onChange);
+    });
+    return btn;
+  }));
+}
+
 function renderMemory() {
   memoryStamp();
   const list = document.getElementById('memory-list');
@@ -1102,14 +1143,26 @@ function renderMemory() {
   if (memoryOpen && !memoryRowNotes().length) memoryOpen = null;
   home.hidden = Boolean(memoryOpen);
   detail.hidden = !memoryOpen;
+  renderMemoryProviderPills(document.getElementById('memory-home-providers'), memoryHomeProviders, (next) => { memoryHomeProviders = next; });
+  renderMemoryProviderPills(document.getElementById('memory-detail-providers'), memoryDetailProviders, (next) => { memoryDetailProviders = next; });
   if (!memoryOpen) { renderMemoryTable(); return; }
   document.getElementById('memory-detail-title').textContent = memoryOpen.name;
   document.getElementById('memory-detail-about').textContent = memoryOpen.kind === 'topic' ? memoryAbout.topics?.[memoryOpen.name] ?? '' : memoryOpen.kind === 'group' ? memoryAbout.you?.[memoryOpen.name.toLowerCase()] ?? '' : '';
   list.replaceChildren(...memoryRowNotes().map((entry) => {
     const item = document.createElement('li');
+    const body = document.createElement('div');
+    body.style.flex = '1';
     const text = document.createElement('span');
     text.textContent = entry.text;
     text.title = (entry.label ?? ({ chat: 'Chat', code: 'Code', global: 'Everywhere', project: 'Project' }[entry.scope] ?? 'Everywhere')) + (entry.at ? ' · ' + updatedText(entry.at) : '');
+    body.append(text);
+    const providers = Array.isArray(entry.providers) && entry.providers.length ? entry.providers : ['all'];
+    const meta = element('div', 'memory-item-meta');
+    for (const p of providers) {
+      const label = p === 'all' ? 'All providers' : (providerInfo[p]?.name ?? p);
+      meta.append(element('span', 'skill-provider-badge' + (p === 'all' ? ' all' : ''), label));
+    }
+    body.append(meta);
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'action-button';
@@ -1139,22 +1192,23 @@ function renderMemory() {
       };
       field.focus();
     };
-    item.append(text, edit, remove);
+    item.append(body, edit, remove);
     return item;
   }));
 }
 
-function remember(text, scope) {
+function remember(text, scope, providers = ['all']) {
   const project = scope === 'project' ? currentProject() : undefined;
   if (scope === 'project' && !project) return 'Choose a workspace in Code first.';
   text = text.trim();
   if (!text || text.length > 600) return 'Enter a note between 1 and 600 characters.';
+  const normalizedProviders = Array.isArray(providers) && providers.length && !providers.includes('all') ? [...new Set(providers)] : ['all'];
   if (savedNotes.some(note => note.scope === scope && note.project === project && note.text === text)) return '';
   if (savedNotes.length >= 500) return 'Forget an existing note before adding more.';
   const label = project ? document.getElementById('workspace-root').dataset.project : undefined;
   // A fact added inside an open group or topic belongs to it; one saved by the AI is sorted the next time Memory opens.
   const place = memoryOpen?.kind === 'group' ? { group: memoryOpen.name.toLowerCase() } : memoryOpen?.kind === 'topic' ? { group: 'topic', topic: memoryOpen.name } : {};
-  savedNotes.unshift({ id: crypto.randomUUID(), at: Date.now(), scope, project, label, text, ...(settingsDialog.open && place) });
+  savedNotes.unshift({ id: crypto.randomUUID(), at: Date.now(), scope, project, label, text, providers: normalizedProviders, ...(settingsDialog.open && place) });
   writeLocal('relay.memory.v1', savedNotes);
   renderMemory();
   return '';
@@ -1181,31 +1235,17 @@ function forgetMemory(text, project) {
   return doomed.length;
 }
 
-const memoryExportPrompt = 'List everything you have saved in your memory about me and everything you have learned about me from our conversations: my name, work, projects, tools and technologies, preferences, communication style and any other lasting facts. Write one fact per line as a short self-contained sentence, with no headings, no commentary and no dates. Output only the list.';
-document.getElementById('memory-copy-prompt').addEventListener('click', async () => {
-  await navigator.clipboard.writeText(memoryExportPrompt).catch(() => {});
-  document.getElementById('memory-status').textContent = 'Prompt copied. Send it in ChatGPT or Claude and paste the answer below.';
-});
-document.getElementById('memory-import').addEventListener('click', () => {
-  const field = document.getElementById('memory-import-text');
-  const lines = field.value.split(/\r?\n/).map((line) => line.replace(/^\s*\*\*(.+?)\*\*:?\s*/, '$1: ').replace(/^\s*(?:[-*••]|\d+[.)])\s*/, '').replace(/^\[?\d{4}-\d{2}-\d{2}\]?[:\s-]*/, '').trim())
-    .filter((line) => line.length > 3 && !/^(?:#|here (?:is|are)|sure|certainly)/i.test(line) && !/:$/.test(line));
-  let added = 0;
-  for (const line of lines.slice(0, 200)) {
-    const before = savedNotes.length;
-    if (!remember(line.slice(0, 600), 'global') && savedNotes.length > before) added++;
-  }
-  document.getElementById('memory-status').textContent = added ? `Imported ${added} ${added === 1 ? 'memory' : 'memories'}.` : 'Nothing new to import.';
-  if (added) { field.value = ''; void organizeMemory(); }
-});
-document.getElementById('memory-export').addEventListener('click', async () => {
-  await navigator.clipboard.writeText(savedNotes.map((note) => '- ' + note.text).join('\n')).catch(() => {});
-  document.getElementById('memory-status').textContent = savedNotes.length ? `Copied ${savedNotes.length} memories.` : 'There is nothing saved yet.';
+document.getElementById('save-memory-home')?.addEventListener('click', () => {
+  const field = document.getElementById('memory-home-text');
+  const scope = document.getElementById('memory-home-scope').value;
+  const error = remember(field.value, scope, memoryHomeProviders);
+  document.getElementById('memory-status').textContent = error || 'Memory saved on this device.';
+  if (!error) field.value = '';
 });
 
-document.getElementById('save-memory').addEventListener('click', () => {
+document.getElementById('save-memory')?.addEventListener('click', () => {
   const field = document.getElementById('memory-text');
-  const error = remember(field.value, document.getElementById('memory-scope').value);
+  const error = remember(field.value, document.getElementById('memory-scope').value, memoryDetailProviders);
   document.getElementById('memory-status').textContent = error || 'Memory saved on this device.';
   if (!error) field.value = '';
 });
@@ -1213,11 +1253,17 @@ renderMemory();
 
 function settingsForTurn(model, mode, prompt, provider = selectedProvider) {
   const code = mode !== 'chat';
-  const skillInstructions = readLocal(skillInstructionsKey, {});
+  const skillInstructions = window.relaySkills?.instructionsFor
+    ? window.relaySkills.instructionsFor(provider)
+    : (() => { const legacy = readLocal(skillInstructionsKey, {}); return [legacy.all, legacy[provider]]; })();
   const project = code ? currentProject() : undefined;
   const words = new Set(prompt.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
-  const eligible = savedNotes.filter((note) => note.scope === 'global' || note.scope === (code ? 'code' : 'chat')
-    || (project && note.scope === 'project' && note.project === project));
+  const eligible = savedNotes.filter((note) => {
+    const scopeOk = note.scope === 'global' || note.scope === (code ? 'code' : 'chat')
+      || (project && note.scope === 'project' && note.project === project);
+    const providerOk = !Array.isArray(note.providers) || !note.providers.length || note.providers.includes('all') || note.providers.includes(provider);
+    return scopeOk && providerOk;
+  });
   const score = (note) => Number(note.scope === 'project') +
     (note.text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((word) => words.has(word)).length;
   return {
@@ -1230,14 +1276,14 @@ function settingsForTurn(model, mode, prompt, provider = selectedProvider) {
     imageGenerator: relaySettings['image-generator'] || 'auto',
     webPolicy: code ? settingsControls['code-web'].value : undefined,
     instructions: code ? settingsControls['code-instructions'].value : undefined,
-    skillInstructions: [skillInstructions.all, skillInstructions[provider]],
+    skillInstructions,
     usageRates: typeof usageRates === 'object' ? usageRates : undefined,
     autoMemory: settingsControls['auto-memory'].checked && settingsControls['use-memory'].checked,
     claudeMemory: settingsControls['use-memory'].checked,
     projectRules: settingsControls['project-rules'].checked,
     lazyTools: settingsControls['lazy-tools'].checked,
     memory: settingsControls['use-memory'].checked
-      ? eligible.toSorted((a, b) => score(b) - score(a)).slice(0, Number(settingsControls['memory-limit'].value)).map((note) => note.text)
+      ? eligible.toSorted((a, b) => score(b) - score(a)).slice(0, 16).map((note) => note.text)
       : [],
   };
 }

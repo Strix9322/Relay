@@ -207,7 +207,7 @@ function monogramMark(label, size) {
 
 let openrouterInfo = {};
 let openrouterBalance = null;
-const openrouterView = { kind: 'text', price: 'all', sort: 'name' };
+const openrouterView = { kind: 'text', price: 'all', sort: 'popular' };
 const kindLabels = { text: 'Text', image: 'Image', video: 'Video', audio: 'Audio' };
 // A typical chat reply: about 3K tokens in (context included) and 800 tokens out.
 // A picture model with no price per text token is paid by the picture: its zeros do not make it free.
@@ -605,7 +605,7 @@ function renderModelFilters(tab, entries) {
   };
   modelFilters.replaceChildren(...chips,
     select('Price', 'price', [['all', 'Any price'], ['free', 'Free'], ['low', 'Up to $1 / 1M out'], ['mid', '$1–5'], ['high', '$5–15'], ['premium', 'Over $15']]),
-    select('Sort', 'sort', [['name', 'A–Z'], ['cheap', 'Cheapest first'], ['expensive', 'Most expensive first']]));
+    select('Sort', 'sort', [['popular', 'Most popular'], ['name', 'A–Z'], ['cheap', 'Cheapest first'], ['expensive', 'Most expensive first']]));
 }
 
 let renderVersion = 0;
@@ -647,7 +647,17 @@ async function renderModelList() {
     const view = openrouterView;
     entries = entries.filter((entry) => (openrouterInfo[entry.model]?.kind ?? 'text') === view.kind);
     if (view.price !== 'all') entries = entries.filter((entry) => priceBucket(openrouterInfo[entry.model]) === view.price);
-    if (view.sort !== 'name') {
+    if (view.sort === 'popular') {
+      const rankOf = (entry) => Number.isFinite(openrouterInfo[entry.model]?.rank) ? openrouterInfo[entry.model].rank : Infinity;
+      const createdOf = (entry) => Number(openrouterInfo[entry.model]?.created) || 0;
+      entries = entries.toSorted((a, b) => {
+        const ra = rankOf(a), rb = rankOf(b);
+        if (ra !== rb) return ra - rb;
+        const ca = createdOf(a), cb = createdOf(b);
+        if (ca !== cb) return cb - ca;
+        return a.model.localeCompare(b.model);
+      });
+    } else if (view.sort !== 'name') {
       const cost = (entry) => typicalReply(openrouterInfo[entry.model]) ?? (openrouterInfo[entry.model]?.imageOutput || Infinity) * 1000;
       entries = entries.toSorted((a, b) => view.sort === 'cheap' ? cost(a) - cost(b) : (cost(b) === Infinity ? -1 : cost(b)) - (cost(a) === Infinity ? -1 : cost(a)));
     }
@@ -756,7 +766,7 @@ function visibleMenuAnchor(preferred) {
 
 function positionMenu(anchor = menuAnchor) {
   const target = visibleMenuAnchor(anchor);
-  const width = Math.min(640, innerWidth - 16);
+  const width = Math.min(720, innerWidth - 16);
   modelMenu.style.width = width + 'px';
   const safeTop = document.querySelector('.titlebar').getBoundingClientRect().bottom + 8;
   if (!target) {

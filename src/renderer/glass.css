@@ -18,19 +18,24 @@
 }
 
 /* Menus, dialogs and notifications */
-:root:root :is(.model-menu, .mode-menu, .tab-menu, .composer-tools, .toast) {
+:root:root :is(
+  .model-menu, .mode-menu, .tab-menu, .composer-tools, .toast,
+  .browser-pop, .downloads-pop, .extensions-pop, .cookie-popover, .browser-find, .update-pop,
+  .limit-popover, .thinking-menu, .workspace-menu, .chat-view-menu, .board-shape-menu,
+  #context-menu, .photo-ask, .d3-export-menu, .agents-dock, .results-panel
+) {
   background: var(--glass-sheen), color-mix(in srgb, var(--surface-2) 62%, transparent);
   border-color: var(--glass-edge);
   box-shadow: var(--glass-light), var(--glass-drop);
   backdrop-filter: var(--glass-blur);
 }
-:root:root .modal {
+:root:root :is(.modal, .home-attach-preview) {
   background: var(--glass-sheen), color-mix(in srgb, var(--surface-2) 74%, transparent);
   border-color: var(--glass-edge);
   box-shadow: var(--glass-light), var(--glass-drop);
   backdrop-filter: var(--glass-blur);
 }
-:root:root .modal::backdrop { backdrop-filter: blur(5px); }
+:root:root :is(.modal, .home-attach-preview)::backdrop { backdrop-filter: blur(5px); }
 
 /* Panes inside the big dialogs let the glass show through. */
 :root:root :is(.settings-nav, .model-rail, .model-footer) { background: color-mix(in srgb, var(--surface-1) 38%, transparent); }
@@ -40,6 +45,8 @@
 
 /* The input box keeps its theme color and gains the sheen. (No blur: nothing scrolls under it, so a blur would only cost GPU time.) */
 :root:root .composer { background-image: var(--glass-sheen-soft); }
+/* When a top banner is attached, drop the composer's top sheen so the banner's ::after arch merges seamlessly into the input box. */
+:root:root .composer:has(> :is(.limit-banner, .question-dock):not([hidden])) { background-image: none; }
 
 /* Small floating pills and the active tab */
 /* These two float over the scrolling chat. A blur there has to be redrawn on every scrolled frame, which can leave ghost copies of the text on some GPUs, so they are a nearly solid glass without it. */
@@ -49,9 +56,49 @@
   box-shadow: var(--glass-light), 0 6px 18px rgb(0 0 0 / 28%);
 }
 
+/* Browser chrome in matching liquid glass */
+:root:root .browser-panel {
+  background: var(--surface-1);
+  border-left-color: var(--line);
+}
+:root:root :is(.browser-tabs-bar, .browser-address, .browser-devtools-bar) {
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-1) 88%, transparent);
+  border-bottom-color: var(--line);
+}
+:root:root .browser-tab {
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+:root:root .browser-tab:hover {
+  background: color-mix(in srgb, var(--surface-hover) 72%, transparent);
+}
+:root:root .browser-tab:has([aria-current='true']) {
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 86%, transparent);
+  border-color: var(--glass-edge);
+  box-shadow: var(--glass-light);
+}
+:root:root .browser-address input {
+  border-radius: 999px;
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 72%, transparent);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%);
+  padding: 5px 12px;
+}
+:root:root .browser-address input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-edge));
+  background: color-mix(in srgb, var(--surface-2) 90%, transparent);
+}
+
 /* Respect the system setting for less transparency: solid surfaces, no blur. */
 @media (prefers-reduced-transparency: reduce) {
-  :root:root :is(.model-menu, .mode-menu, .tab-menu, .composer-tools, .toast, .modal, #composer-changes, #scroll-latest) { backdrop-filter: none; }
-  :root:root :is(.model-menu, .mode-menu, .tab-menu, .composer-tools, .toast, .modal, #composer-changes, #scroll-latest) { background: var(--surface-2); }
-  :root:root .modal::backdrop { backdrop-filter: none; }
+  :root:root :is(
+    .model-menu, .mode-menu, .tab-menu, .composer-tools, .toast, .modal, .home-attach-preview,
+    #composer-changes, #scroll-latest,
+    .browser-pop, .downloads-pop, .extensions-pop, .cookie-popover, .browser-find, .update-pop,
+    .limit-popover, .thinking-menu, .workspace-menu, .chat-view-menu, .board-shape-menu,
+    #context-menu, .photo-ask, .d3-export-menu, .agents-dock, .results-panel
+  ) { backdrop-filter: none; background: var(--surface-2); }
+  :root:root :is(.modal, .home-attach-preview)::backdrop { backdrop-filter: none; }
 }

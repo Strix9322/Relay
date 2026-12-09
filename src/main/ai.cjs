@@ -1755,6 +1755,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     // A quiz, test or visual asked for by name needs show_visual at once: weaker models do not think to call load_tools first.
     const askedEarly = [latestPrompt, ...earlierUserPrompts].join('\n');
     if (lazyEarly && (visualRequest.test(askedEarly) || /quiz|sprawdzian|kartkówk|pyta[nń]|przetestuj|odpytaj|flashcard|fiszk|egzamin|canvas|wid[zż]et/iu.test(askedEarly))) loadedGroups.add('canvas');
+    // Presentations, spreadsheets and documents need the office tools right away (especially slide_from_html).
+    if (lazyEarly && ui && /\b(presentation|presetnation|slides?|deck|pptx|powerpoint|prezentacj\w*|slajd\w*|spreadsheet|excel|xlsx|arkusz\w*|word|docx|dokument\w*)\b/iu.test(askedEarly)) loadedGroups.add('office');
     // Editing a picture needs the Photo Editor tools at once: weaker models do not think to call load_tools first.
     if (lazyEarly && photoAllowed) loadedGroups.add('photo');
     else loadedGroups.delete('photo');

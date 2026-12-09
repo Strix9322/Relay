@@ -752,20 +752,41 @@
   if (!log) return;
   const root = document.documentElement;
   let anchor = null, frame = 0, settle = 0;
-  const atEnd = () => log.scrollHeight - log.clientHeight - log.scrollTop <= 4;
+  const atEnd = () => log.scrollHeight - log.clientHeight - log.scrollTop <= 12;
   function capture() {
     anchor = null;
-    if (log.hidden || atEnd()) return; // at the end of the chat the chat itself keeps to the end
+    if (log.hidden) return;
+    if (atEnd()) { anchor = { bottom: true }; return; }
     const view = log.getBoundingClientRect();
+    let fallback = null;
     for (const row of log.children) {
       const box = row.getBoundingClientRect();
-      if (box.bottom > view.top + 4) { anchor = { row, offset: box.top - view.top }; return; }
+      if (box.bottom <= view.top + 4) continue;
+      if (box.top >= view.top - 4 && box.top < view.bottom) {
+        anchor = { row, edge: 'top', offset: box.top - view.top };
+        return;
+      }
+      fallback ??= { row, edge: 'bottom', offset: box.bottom - view.bottom };
     }
+    if (fallback) anchor = fallback;
   }
   function hold() {
-    if (!anchor || !anchor.row.isConnected || log.hidden) return;
-    const delta = anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
-    if (Math.abs(delta) > 0.5) log.scrollTop += delta;
+    if (!anchor || log.hidden) return;
+    if (anchor.bottom) {
+      log.scrollTop = log.scrollHeight;
+      window.relayChatBar?.();
+      return;
+    }
+    if (!anchor.row?.isConnected) return;
+    const view = log.getBoundingClientRect();
+    const box = anchor.row.getBoundingClientRect();
+    const delta = anchor.edge === 'bottom'
+      ? (box.bottom - view.bottom) - anchor.offset
+      : (box.top - view.top) - anchor.offset;
+    if (Math.abs(delta) > 0.5) {
+      log.scrollTop += delta;
+      window.relayChatBar?.();
+    }
   }
   function follow() {
     hold();

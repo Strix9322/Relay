@@ -85,6 +85,9 @@ contextBridge.exposeInMainWorld('relayApp', {
   restart: () => ipcRenderer.send('app:restart'),
   userName: () => ipcRenderer.invoke('app:user-name'),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  checkUpdate: (force) => ipcRenderer.invoke('app:update-check', force === true),
+  installUpdate: () => ipcRenderer.invoke('app:update-install'),
+  onUpdate: (callback) => ipcRenderer.on('app:update', (_event, state) => callback(state)),
 });
 
 contextBridge.exposeInMainWorld('relayWidgetsApi', {

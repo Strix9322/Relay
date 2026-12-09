@@ -247,7 +247,7 @@ function updateLimitBanner(provider, activeGroup, windows, info) {
 
   const switchBtn = document.createElement('button');
   switchBtn.type = 'button';
-  switchBtn.className = 'limit-banner-btn';
+  switchBtn.className = 'limit-banner-btn primary';
   switchBtn.textContent = 'Switch model';
   switchBtn.addEventListener('click', () => {
     if (typeof openModelMenu === 'function') void openModelMenu(undefined, document.getElementById('model-picker'));

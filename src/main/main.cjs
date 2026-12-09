@@ -24,6 +24,7 @@ const { attachHistory } = require('./history-store.cjs');
 const { attachStt } = require('./stt.cjs');
 const { attachUi } = require('./ui-control.cjs');
 const { attachComputer } = require('./computer-use.cjs');
+const { attachUpdater } = require('./updater.cjs');
 require('./widget-pages.cjs').registerScheme();
 
 const pagePath = path.join(__dirname, '..', 'renderer', 'index.html');
@@ -157,12 +158,16 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
     app.quit();
   });
   // /restart: start Relay again (same arguments) and quit this copy.
-  window.webContents.ipc.on('app:restart', (event) => {
-    if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href) return;
+  const relaunchAndQuit = () => {
     quitting = true;
     app.relaunch();
     app.quit();
+  };
+  window.webContents.ipc.on('app:restart', (event) => {
+    if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href) return;
+    relaunchAndQuit();
   });
+  if (!editorFile && !isDemoInstance) attachUpdater(window.webContents, pagePath, { app, relaunchAndQuit });
   window.webContents.ipc.handle('app:open-external', async (event, link) => {
     if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href || typeof link !== 'string' || link.length > 4000) return false;
     try {

@@ -1096,6 +1096,7 @@
         <nav class="home-links">
           <button type="button" id="home-attachments"><i class="ph ph-paperclip" aria-hidden="true"></i><span>Attachments</span><span id="home-attachments-count" class="home-link-count" hidden></span></button>
           <button type="button" id="home-connectors"><i class="ph ph-plugs-connected" aria-hidden="true"></i><span>Connectors</span></button>
+          <button type="button" id="home-skills"><i class="ph ph-sparkle" aria-hidden="true"></i><span>Skills</span><span id="home-skills-count" class="home-link-count" hidden></span></button>
           <button type="button" id="home-settings"><i class="ph ph-gear" aria-hidden="true"></i>Settings</button>
           <button type="button" id="home-help"><i class="ph ph-question" aria-hidden="true"></i>Help</button>
         </nav>
@@ -1145,6 +1146,8 @@
   const homeFilters = homeView.querySelector('#home-filters');
   const homeSortBtn = homeView.querySelector('#home-sort');
   const homeConnectorsBtn = homeView.querySelector('#home-connectors');
+  const homeSkillsBtn = homeView.querySelector('#home-skills');
+  const homeSkillsCount = homeView.querySelector('#home-skills-count');
   const homeAttachBtn = homeView.querySelector('#home-attachments');
   const homeAttachCount = homeView.querySelector('#home-attachments-count');
 
@@ -1392,6 +1395,10 @@
     homeAttachCount.hidden = allAttachments.length === 0;
     if (homeSection === 'attachments') homeAttachBtn.dataset.on = ''; else delete homeAttachBtn.dataset.on;
     if (homeSection === 'connectors') homeConnectorsBtn.dataset.on = ''; else delete homeConnectorsBtn.dataset.on;
+    if (homeSection === 'skills') homeSkillsBtn.dataset.on = ''; else delete homeSkillsBtn.dataset.on;
+    const skillCount = window.relaySkills?.enabledCount?.() ?? 0;
+    homeSkillsCount.textContent = String(skillCount);
+    homeSkillsCount.hidden = skillCount === 0;
 
     const sessions = homeView.querySelector('#home-sessions');
     const inProject = homeSection === 'sessions' && Boolean(homeProject);
@@ -1442,6 +1449,17 @@
       homeSearch.setAttribute('aria-label', homeSearch.placeholder);
       homeFilters.hidden = true;
       void window.relayConnectorsUI?.render({ bodyEl: sessions, searchQuery: homeSearch.value });
+      return;
+    }
+
+    // Provider-scoped Skills Manager
+    if (homeSection === 'skills') {
+      homeMainHeading.textContent = 'Skills';
+      homeSortBtn.hidden = true;
+      homeSearch.placeholder = 'Search skills';
+      homeSearch.setAttribute('aria-label', homeSearch.placeholder);
+      homeFilters.hidden = true;
+      window.relaySkillsUI?.render({ bodyEl: sessions, searchQuery: homeSearch.value, context: 'home' });
       return;
     }
 
@@ -1703,9 +1721,24 @@
     homeSection = 'connectors'; homeProject = null; homeProjectTab = 'sessions';
     renderHome();
   });
+  window.addEventListener('relay:open-skills', () => {
+    setHome(true);
+    homeSection = 'skills'; homeProject = null; homeProjectTab = 'sessions';
+    renderHome();
+  });
+  window.addEventListener('relay:skills-changed', () => {
+    const skillCount = window.relaySkills?.enabledCount?.() ?? 0;
+    homeSkillsCount.textContent = String(skillCount);
+    homeSkillsCount.hidden = skillCount === 0;
+  });
   homeConnectorsBtn.addEventListener('click', () => {
     homeSection = homeSection === 'connectors' ? 'sessions' : 'connectors';
     if (homeSection === 'connectors') { homeProject = null; homeProjectTab = 'sessions'; }
+    renderHome();
+  });
+  homeSkillsBtn.addEventListener('click', () => {
+    homeSection = homeSection === 'skills' ? 'sessions' : 'skills';
+    if (homeSection === 'skills') { homeProject = null; homeProjectTab = 'sessions'; }
     renderHome();
   });
   homeAttachBtn.addEventListener('click', () => {
@@ -1875,7 +1908,7 @@
       sound.className = 'tab-sound';
       sound.dataset.state = 'playing';
       sound.title = 'Playing sound';
-      sound.innerHTML = '<i class="ph ph-speaker-high" aria-hidden="true"></i><span class="tab-sound-bars" aria-hidden="true"><b></b><b></b><b></b></span>';
+      sound.innerHTML = '<svg class="tab-sound-icon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.2h2.7L9.5 5v10l-3.8-3.2H3z"/><path class="wave w1" d="M12.6 7.4a3.6 3.6 0 0 1 0 5.2"/><path class="wave w2" d="M15 5.2a6.6 6.6 0 0 1 0 9.6"/></svg>';
       element.append(sound);
     }
     if (busyOf(tab)) { const busy = document.createElement('span'); busy.className = 'tab-busy'; busy.title = 'Working'; element.append(busy); }

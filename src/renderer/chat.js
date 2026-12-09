@@ -80,6 +80,13 @@ window.relayChatKeepPlace = (node, change, byUser = false) => {
 
 chatLog.addEventListener('scroll', () => {
   const top = chatLog.scrollTop;
+  // Ignore browser-clamped scroll events caused by a side panel sliding open/closed (PDF, browser, editor)
+  // so followChatBottom never flips off mid-reflow.
+  if (document.documentElement.hasAttribute('data-panel-sliding')) {
+    previousChatScrollTop = top;
+    updateScrollBar();
+    return;
+  }
   const atBottom = chatLog.scrollHeight - chatLog.clientHeight - top <= 2;
   if (atBottom || top < previousChatScrollTop) followChatBottom = atBottom;
   previousChatScrollTop = top;
@@ -671,6 +678,45 @@ function savedArtifacts(entry) {
     .slice(-300).map(({ kind, key, path, name, url, title }) => ({ kind, key, ...(path && { path }), ...(name && { name }), ...(url && { url }), ...(title && { title }) }));
 }
 
+function withActiveTurnSnapshot(entry, scope, history) {
+  const turn = entry?.turn;
+  if (!turn || (turn.mode === 'chat') !== (scope === 'chat')) return history;
+  if (!turn.outgoing && !turn.resumeMessage) return history;
+  const list = [...history];
+  const taken = (turn.queue ?? []).filter((item) => item.delivered && item.message).map((item) => item.message);
+  const content = turn.resumeMessage
+    ? joinResumed(turn.resumeBase ?? '', String(turn.reply ?? '').slice(String(turn.resumeBase ?? '').length))
+    : String(turn.reply ?? '');
+  const snapshot = {
+    role: 'assistant',
+    content,
+    label: turn.model,
+    provider: turn.provider,
+    model: turn.model,
+    interrupted: 'restarted',
+    trajectory: { start: turn.wallStart, end: Date.now(), main: [], steps: (turn.steps ?? []).map((step) => ({ ...step })) },
+    ...(turn.visuals?.length && { visuals: turn.visuals }),
+    ...(turn.widgets?.length && { widgets: turn.widgets }),
+    ...(turn.officeDocs?.size && { officeDocs: [...turn.officeDocs.values()] }),
+    ...(turn.designs?.size && { designs: [...turn.designs.values()] }),
+    ...(turn.sharedFiles?.size && { files: [...turn.sharedFiles.values()] }),
+  };
+  if (turn.resumeMessage) {
+    const base = turn.resumeMessage;
+    const merged = {
+      ...base,
+      ...snapshot,
+      ...(base.trajectory?.main?.length && { trajectory: { ...snapshot.trajectory, main: [...base.trajectory.main] } }),
+    };
+    const at = list.indexOf(base);
+    if (at >= 0) list.splice(at, 1, ...taken, merged);
+    else list.push(...taken, merged);
+  } else {
+    list.push(turn.outgoing, ...taken, snapshot);
+  }
+  return list;
+}
+
 function serializeConversationEntry(entry, active, sources) {
   const transcript = (history) => {
     const recent = history.slice(-400);
@@ -700,17 +746,20 @@ function serializeConversationEntry(entry, active, sources) {
       };
     });
   };
-  const savedMessages = transcript(active ? messages : entry.messages ?? []);
-  const savedChatMessages = transcript(active ? chatMessages : entry.chatMessages ?? []);
+  const savedMessages = transcript(withActiveTurnSnapshot(entry, 'code', active ? messages : entry.messages ?? []));
+  const savedChatMessages = transcript(withActiveTurnSnapshot(entry, 'chat', active ? chatMessages : entry.chatMessages ?? []));
   let savedMode = active ? composer.dataset.mode : entry.mode;
   if (savedMode === 'code' && !savedMessages.length && savedChatMessages.length) savedMode = 'chat';
   else if (savedMode === 'chat' && !savedChatMessages.length && savedMessages.length) savedMode = 'code';
+  const savedTitle = (entry.title === defaultTitle && entry.turn?.outgoing)
+    ? (tidyTitle(entry.turn.outgoing.promptText || entry.turn.outgoing.content) || entry.title)
+    : entry.title;
   return {
     id: entry.id ??= crypto.randomUUID(),
     browser: entry.browser,
     assignedModel: entry.assignedModel,
     edited: entry.edited, changedFiles: entry.changedFiles, changesBase: entry.changesBase,
-    title: entry.title, project: entry.project, updatedAt: entry.updatedAt, boardId: entry.boardId, todos: entry.todos, codeDeclined: entry.codeDeclined,
+    title: savedTitle, project: entry.project, updatedAt: entry.updatedAt, boardId: entry.boardId, todos: entry.todos, codeDeclined: entry.codeDeclined,
     subagents: entry.agents ? [...entry.agents.values()].slice(-20) : entry.subagents,
     mode: savedMode,
     codeMode: active ? agentMode.value : entry.codeMode,
@@ -731,7 +780,7 @@ function orderedStorableConversations() {
       const active = entry === currentConversation;
       const m = active ? messages : entry.messages ?? [];
       const c = active ? chatMessages : entry.chatMessages ?? [];
-      return m.length > 0 || c.length > 0;
+      return m.length > 0 || c.length > 0 || Boolean(entry.turn?.outgoing || entry.turn?.resumeMessage);
     })
     .slice(0, 300);
 }
@@ -878,6 +927,7 @@ function selectConversation(conversation) {
         if (message.role === 'assistant') {
           assistantMessagesByRow.set(view.row, message);
           restoreWorkSummary(view, message);
+          if (message.interrupted && typeof showInterrupted === 'function') showInterrupted(view.row, message);
         }
         if (message.silent) view.row.dataset.silent = '';
         if (message.generatedImages?.length) void restoreGeneratedImages(view.row, message);
@@ -2569,7 +2619,7 @@ async function submitPrompt(options) {
   const draft = promptField.value;
   const replyingTo = replyTarget;
   const files = [...attachedFiles];
-  const turn = { id: crypto.randomUUID(), wallStart: Date.now(), startedAt: performance.now(), stopRequested: false, user: null, response: null, effects: 0, reply: '', model, provider };
+  const turn = { id: crypto.randomUUID(), wallStart: Date.now(), startedAt: performance.now(), stopRequested: false, user: null, response: null, effects: 0, reply: '', model, provider, mode, resumeMessage: resume?.message ?? null, outgoing: null };
   turn.runStartedAt = turn.startedAt;
   if (resume) {
     // The clock of the message goes on from the work it already took; its text, steps and results are the starting point.
@@ -2599,7 +2649,10 @@ async function submitPrompt(options) {
     if (turn.previousUpdatedAt) owner.updatedAt = turn.previousUpdatedAt;   // nothing was added after all
     if (resume) {
       // The interrupted message stays as it was (and can be resumed again): only the text of the failed attempt is taken back.
-      if (turn.response) renderMessage(turn.response.body, resume.message.content ?? '', { workspaceLinks: true });
+      if (turn.response) {
+        renderMessage(turn.response.body, resume.message.content ?? '', { workspaceLinks: true });
+        if (resume.message.interrupted && typeof showInterrupted === 'function') showInterrupted(turn.response.row, resume.message);
+      }
       if (message) {
         if (shown()) setChatStatus(message);
         else window.showToast(`${owner.title}: ${message}`, { key: 'chat-status-' + turn.id });
@@ -2637,6 +2690,7 @@ async function submitPrompt(options) {
       if (hiddenContext) outgoing.hidden = hiddenContext.slice(0, 16000);
       if (picture) outgoing.hidden = [outgoing.hidden, window.relayImageMode.order(picture)].filter(Boolean).join('\n\n');
       if (replyingTo) outgoing.replyTo = replyingTo.text;
+      turn.outgoing = outgoing;
     }
     if (turn.stopRequested) {
       restoreDraft('');
@@ -2780,6 +2834,8 @@ async function submitPrompt(options) {
       if (at >= 0) target.splice(at, 0, ...taken);
       else target.push(...taken, response);
       attachTurnFiles(turn, response);
+      if (response.interrupted && typeof showInterrupted === 'function') showInterrupted(turn.response.row, response);
+      else turn.response.row.querySelector(':scope > .run-interrupted')?.remove();
     } else {
       turn.response.row.remove();
       for (const item of turn.queue ?? []) if (item.delivered && item.message) target.push(item.message);

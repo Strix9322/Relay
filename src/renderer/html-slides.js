@@ -170,7 +170,16 @@
               };
               gather(element, 0);
               if (lines.length) {
-                elements.push({ type: 'text', text: lines, bullet: tag === 'OL' ? 'number' : true, ...textStyle(style, toPt), ...place(rect), w: toIn(rect.width) + 0.1 });
+                const fontPx = parseFloat(style.fontSize) || 16;
+                const lhPx = parseFloat(style.lineHeight) || fontPx * 1.3;
+                const pos = place(rect);
+                const extraH = Math.max(0.18, toIn(lhPx) * 0.4);
+                elements.push({
+                  type: 'text', text: lines, bullet: tag === 'OL' ? 'number' : true, ...textStyle(style, toPt),
+                  x: pos.x, y: pos.y,
+                  w: Math.min(SLIDE_WIDTH_IN - pos.x, pos.w + 0.24),
+                  h: Math.min(7.5 - pos.y, pos.h + extraH),
+                });
                 track(element, elements.length - 1);
               }
               continue;
@@ -179,8 +188,22 @@
               const text = inlineText(element, view).split('\n').map((line) => line.trim()).filter((line, at, all) => line || (at > 0 && at < all.length - 1));
               if (text.length) {
                 const paddingLeft = parseFloat(style.paddingLeft) || 0;
+                const paddingRight = parseFloat(style.paddingRight) || 0;
                 const paddingTop = parseFloat(style.paddingTop) || 0;
-                elements.push({ type: 'text', text, ...textStyle(style, toPt), ...place({ left: rect.left + paddingLeft, top: rect.top + paddingTop, width: rect.width - paddingLeft - (parseFloat(style.paddingRight) || 0), height: rect.height - paddingTop - (parseFloat(style.paddingBottom) || 0) }), w: toIn(rect.width - paddingLeft - (parseFloat(style.paddingRight) || 0)) + 0.1 });
+                const paddingBottom = parseFloat(style.paddingBottom) || 0;
+                const fontPx = parseFloat(style.fontSize) || 16;
+                const lhPx = parseFloat(style.lineHeight) || fontPx * 1.3;
+                const innerW = Math.max(4, rect.width - paddingLeft - paddingRight);
+                const innerH = Math.max(4, rect.height - paddingTop - paddingBottom);
+                const pos = place({ left: rect.left + paddingLeft, top: rect.top + paddingTop, width: innerW, height: innerH });
+                const extraW = Math.max(0.22, toIn(fontPx) * 0.35);
+                const extraH = Math.max(0.18, toIn(lhPx) * 0.45);
+                elements.push({
+                  type: 'text', text, ...textStyle(style, toPt),
+                  x: pos.x, y: pos.y,
+                  w: Math.min(SLIDE_WIDTH_IN - pos.x, pos.w + extraW),
+                  h: Math.min(7.5 - pos.y, pos.h + extraH),
+                });
                 track(element, elements.length - 1);
               }
               continue;

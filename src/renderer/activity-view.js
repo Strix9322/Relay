@@ -213,6 +213,11 @@ function imageStepRow(label, image) {
   picture.alt = image?.name || 'Generated image';
   if (image?.mime && image?.data) picture.src = `data:${image.mime};base64,${image.data}`;
   else if (image?.src) picture.src = image.src;
+  else if (image?.id && typeof getStoredImage === 'function') {
+    void getStoredImage(image.id).then((stored) => {
+      if (stored) picture.src = stored.startsWith('data:') ? stored : `data:${image.mime || 'image/png'};base64,${stored}`;
+    }).catch(() => {});
+  }
   if (typeof makeImageInspectable === 'function') makeImageInspectable(picture, image?.name || 'generated-image');
   strip.append(picture);
   details.append(summary, strip);
@@ -249,12 +254,14 @@ function restoreWorkSummary(response, message) {
   if (!steps.length) return;
   const turn = { response, workStatus };
   const list = showActivity(turn);
-  const savedImages = Array.isArray(message.images) ? message.images : [];
+  const savedImages = Array.isArray(message.generatedImages) && message.generatedImages.length
+    ? message.generatedImages
+    : (Array.isArray(message.images) ? message.images : []);
   for (const step of steps) {
     if (step.prompt) queueMicrotask(() => list.append(promptRow(step.prompt)));
     if (step.command) {
       list.append(commandOutputRow({ text: step.command, output: step.output, exit: step.exit }));
-    } else if (Number.isInteger(step.imageIndex) && savedImages[step.imageIndex]?.data) {
+    } else if (Number.isInteger(step.imageIndex) && (savedImages[step.imageIndex]?.data || savedImages[step.imageIndex]?.id || savedImages[step.imageIndex]?.src)) {
       list.append(imageStepRow(step.label, savedImages[step.imageIndex]));
     } else {
       list.append(stepRow(step.label, step.url));

@@ -46,24 +46,9 @@ function loadSkillInstructions() {
   skillSaveStatus.textContent = '';
 }
 
-document.getElementById('open-skills').addEventListener('click', async () => {
-  skillScope.replaceChildren(new Option('All providers', 'all'),
-    ...Object.entries(providerInfo).map(([id, { name }]) => new Option(name, id)));
-  loadSkillInstructions();
-  skillFilter.value = '';
-  installedSkills = [];
-  skillList.replaceChildren();
-  skillListStatus.textContent = 'Loading skills…';
-  skillsDialog.showModal();
-  const load = ++skillsLoad;
-  try {
-    const catalog = await window.relayAgents.catalog();
-    if (load !== skillsLoad || !skillsDialog.open) return;
-    installedSkills = catalog.filter(item => item.kind === 'skill');
-    renderInstalledSkills();
-  } catch (error) {
-    if (load === skillsLoad && skillsDialog.open) skillListStatus.textContent = aiError(error);
-  }
+document.getElementById('open-skills').addEventListener('click', () => {
+  if (typeof openSettings === 'function') openSettings('skills');
+  else window.dispatchEvent(new Event('relay:open-skills'));
 });
 skillScope.addEventListener('change', loadSkillInstructions);
 skillFilter.addEventListener('input', renderInstalledSkills);
@@ -263,9 +248,16 @@ function resolveComposerInput(input) {
     }
     return { key: imported[1], text: imported[4] || '' };
   }
-  const match = /^([/$])([a-z][a-z-]*)(?:\s+([\s\S]*))?$/i.exec(input);
+  const match = /^([/$])([a-z0-9][a-z0-9_-]*)(?:\s+([\s\S]*))?$/i.exec(input);
   if (!match) return { text: input };
   const [, prefix, rawName, argument = ''] = match;
+  if (prefix === '$') {
+    const customSkill = window.relaySkills?.resolve?.(rawName, selectedProvider);
+    if (customSkill) {
+      const header = `## Skill: ${customSkill.name}\n${customSkill.content}`;
+      return { text: argument ? `${header}\n\n${argument}` : header };
+    }
+  }
   const name = commandAliases[rawName.toLowerCase()] ?? rawName.toLowerCase();
   const inChat = composer.dataset.mode !== 'code';
   if (prefix === '/' && Object.hasOwn(localCommands, name) && !(inChat && localCommands[name][2]?.code)) {
@@ -347,6 +339,11 @@ async function showComposerTools(forcedPrefix) {
       if (inCode) options.push(...Object.entries(modeCommands), ...Object.entries(workflows).map(([name, [, , label]]) => [name, label]));
     } else if (inCode) options.push(...Object.entries(workflows).map(([name, [, , label]]) => [name, label]));
     if (prefix === '$') {
+      const customList = window.relaySkills?.forProvider?.(selectedProvider) ?? [];
+      for (const s of customList) {
+        const scopeText = s.providers.includes('all') ? 'All providers' : s.providers.map((p) => window.relaySkills.providerLabel(p)).join(', ');
+        options.push([s.slug, `${scopeText} · ${s.description || 'skill'}`, s.name, 'skill']);
+      }
       const version = suggestionVersion;
       try {
         const catalog = await window.relayAgents.catalog();

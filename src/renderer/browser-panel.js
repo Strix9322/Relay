@@ -250,7 +250,9 @@ browserBridge.onState(({ url, back, forward, loading, error, tabs, activeTab, de
       speaker.dataset.state = page.muted ? 'muted' : 'playing';
       speaker.title = page.muted ? 'Unmute tab' : 'Mute tab';
       speaker.setAttribute('aria-label', speaker.title);
-      speaker.innerHTML = page.muted ? '<i class="ph ph-speaker-slash" aria-hidden="true"></i>' : '<i class="ph ph-speaker-high" aria-hidden="true"></i><span class="tab-sound-bars" aria-hidden="true"><b></b><b></b><b></b></span>';
+      speaker.innerHTML = page.muted
+        ? '<i class="ph ph-speaker-slash" aria-hidden="true"></i>'
+        : '<svg class="tab-sound-icon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.2h2.7L9.5 5v10l-3.8-3.2H3z"/><path class="wave w1" d="M12.6 7.4a3.6 3.6 0 0 1 0 5.2"/><path class="wave w2" d="M15 5.2a6.6 6.6 0 0 1 0 9.6"/></svg>';
       speaker.addEventListener('click', (event) => { event.stopPropagation(); void browserBridge.tabs({ action: 'mute', id }).catch(showBrowserError); });
     }
     const close = document.createElement('button');
@@ -533,6 +535,7 @@ document.addEventListener('toggle', syncBrowserBounds, true);
   const extPop = $('extensions-popover');
   const extButton = $('browser-extensions');
   const extList = $('extensions-list');
+  const extQuickList = $('extensions-quick-list');
   const extForm = $('extension-form');
   const darkButton = $('browser-dark-mode');
   let extensionsState = [];
@@ -540,14 +543,21 @@ document.addEventListener('toggle', syncBrowserBounds, true);
     extPop.addEventListener('beforetoggle', (event) => { if (event.newState === 'open') place(extPop, extButton); });
     extPop.addEventListener('toggle', (event) => {
       extButton.setAttribute('aria-expanded', String(event.newState === 'open'));
-      if (event.newState !== 'open') resetExtForm();
       syncBrowserBounds();
     });
-    // Extensions are managed in the browser's settings page (a list, and a full editor for a new script), not in a small pop-up.
-    const openExtensions = () => window.openBrowserSettings?.('extensions');
+    const openExtensions = () => {
+      if (extPop.matches(':popover-open')) extPop.hidePopover();
+      window.openBrowserSettings?.('extensions');
+    };
     extButton.addEventListener('click', (event) => {
       if (event.detail > 0) extButton.blur();
+      if (extPop.matches(':popover-open')) extPop.hidePopover();
+      else extPop.showPopover();
+    });
+    $('extensions-quick-settings')?.addEventListener('click', openExtensions);
+    $('extensions-quick-new')?.addEventListener('click', () => {
       openExtensions();
+      editExtension(null);
     });
     const resetExtForm = () => {
       extForm.hidden = true;
@@ -604,7 +614,7 @@ document.addEventListener('toggle', syncBrowserBounds, true);
         darkButton.title = darkOn ? 'Dark mode: On' : 'Dark mode';
         darkButton.firstElementChild.className = darkOn ? 'ph-fill ph-moon' : 'ph ph-moon';
       }
-      extList.replaceChildren(...listData.map((ext) => {
+      const makeRow = (ext, { compact = false } = {}) => {
         const row = document.createElement('div');
         row.className = 'ext-row';
         const ico = symbol(ext.id === 'dark-mode' ? 'moon' : ext.kind === 'unpacked' ? 'puzzle-piece' : 'code');
@@ -625,7 +635,7 @@ document.addEventListener('toggle', syncBrowserBounds, true);
         }
         const controls = document.createElement('div');
         controls.className = 'ext-controls';
-        if (!ext.builtin && ext.kind === 'script') {
+        if (!compact && !ext.builtin && ext.kind === 'script') {
           const editBtn = document.createElement('button');
           editBtn.type = 'button';
           editBtn.className = 'icon-button';
@@ -634,7 +644,7 @@ document.addEventListener('toggle', syncBrowserBounds, true);
           editBtn.addEventListener('click', () => editExtension(ext));
           controls.append(editBtn);
         }
-        if (!ext.builtin) {
+        if (!compact && !ext.builtin) {
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'icon-button';
@@ -657,7 +667,9 @@ document.addEventListener('toggle', syncBrowserBounds, true);
         controls.append(toggle);
         row.append(ico, info, controls);
         return row;
-      }));
+      };
+      extList.replaceChildren(...listData.map((ext) => makeRow(ext)));
+      if (extQuickList) extQuickList.replaceChildren(...listData.map((ext) => makeRow(ext, { compact: true })));
     }
     darkButton?.addEventListener('click', (event) => {
       if (event.detail > 0) darkButton.blur();
