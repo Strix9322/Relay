@@ -96,6 +96,31 @@
     part.animate([{ opacity: 0, transform: 'translateX(-5px)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: settle });
   }
 
+  // Whatever else appears in an answer that is being written (the task list and each task as it is added, the thinking block, the
+  // steps it took) rises into place too. Lists are often rebuilt as a whole when one entry changes, so an entry counts as new
+  // only when its look and text were not there before; one that is still arriving carries on from where it was.
+  const itemSeen = new WeakMap();
+  const keyOf = (node) => node.tagName + '|' + node.className + '|' + node.textContent.slice(0, 80);
+  function itemIn(node, container) {
+    if (node.nodeType !== 1 || node.classList.contains('glide-mark') || getComputedStyle(node).display === 'inline') return;
+    let known = itemSeen.get(container);
+    if (!known) itemSeen.set(container, known = new Map());
+    const key = keyOf(node);
+    const before = known.get(key);
+    const now = performance.now();
+    if (before === undefined) {
+      known.set(key, now);
+      node.animate(rise, { duration: 420, easing: settle });
+      // What came inside it arrives with it and is not announced again when the list is rebuilt.
+      for (const inner of node.querySelectorAll('*')) {
+        const parent = inner.parentElement;
+        let map = itemSeen.get(parent);
+        if (!map) itemSeen.set(parent, map = new Map());
+        map.set(keyOf(inner), -Infinity);
+      }
+    } else if (now - before < 420) node.animate(rise, { duration: 420, easing: settle }).currentTime = now - before;
+  }
+
   function blocksIn(body) {
     const kids = [...body.children];
     let state = streams.get(body);
@@ -196,6 +221,7 @@
           if (node.nodeType !== 1) continue;
           if (node.classList.contains('message-actions')) stripIn(node);
           else if (record.target.classList?.contains('message-actions')) partIn(node);
+          else if (!record.target.closest('.message-body, .work-status, .message-actions')) itemIn(node, record.target);
         }
       }
     }
