@@ -1,6 +1,6 @@
 /* First-run screen: a black list on the app's own background. */
 #setup-view { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: #181818; color: #e6e6e6; }
-:is([data-theme='relay'], [data-theme='violet'], [data-theme='mono']) #setup-view { background: #0f0f0f; }
+:is([data-theme='relay'], [data-theme='violet'], [data-theme='carbon']) #setup-view { background: #0f0f0f; }
 [data-theme='graphite'] #setup-view { background: #1e1e21; }
 #setup-view::backdrop { background: #000; }
 #setup-view .setup-drag { height: var(--titlebar, 43px); -webkit-app-region: drag; }

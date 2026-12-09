@@ -24,6 +24,7 @@ function writeLocal(key, value) {
 
 const relaySettings = readLocal('relay.settings.v1', {});
 if (relaySettings['app-theme'] === 'opencode') { relaySettings['app-theme'] = 'slate'; writeLocal('relay.settings.v1', relaySettings); } // the theme's earlier name
+if (relaySettings['app-theme'] === 'mono') { relaySettings['app-theme'] = 'carbon'; writeLocal('relay.settings.v1', relaySettings); } // the old Mono theme became Carbon
 const skillInstructionsKey = 'relay.skillInstructions.v1';
 const savedNotes = readLocal('relay.memory.v1', []);
 const historyKey = 'relay.conversations.v1';
@@ -48,7 +49,7 @@ for (const [id, field] of Object.entries(settingsControls)) {
 
 // Theme
 function applyTheme(theme) {
-  document.documentElement.dataset.theme = ['graphite', 'violet', 'mono', 'slate', 'whiteout', 'dune', 'mocha', 'latte', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula'].includes(theme) ? theme : 'relay';
+  document.documentElement.dataset.theme = ['graphite', 'violet', 'carbon', 'slate', 'whiteout', 'dune', 'mocha', 'latte', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula'].includes(theme) ? theme : 'relay';
   document.documentElement.toggleAttribute('data-light', ['whiteout', 'dune', 'latte'].includes(theme));
   document.documentElement.toggleAttribute('data-palette', ['mocha', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula'].includes(theme));
   window.relayApp?.setTheme(document.documentElement.dataset.theme);

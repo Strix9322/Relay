@@ -37,7 +37,7 @@
 [data-theme='slate'] .titlebar .icon-button:hover:enabled { background: #1c1c1c; }
 
 /* Composer colours */
-[data-theme='slate'] .composer { border-color: #262626; background: #212121; box-shadow: none; }
+[data-theme='slate'] .composer { border-color: #262626; background: #212121; }
 [data-theme='slate'] .composer:focus-within { border-color: #343434; }
 [data-theme='slate'] .composer.dropping { border-color: #8d8d8d; }
 [data-theme='slate'] textarea::placeholder { color: #767676; }

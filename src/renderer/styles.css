@@ -346,8 +346,8 @@ main:has(.chat-log:not([hidden])) {
 
 .composer:focus-within { border-color: #666; }
 /* Raised look: a light edge along the top, a faint dark one below and a soft shadow underneath. */
-.composer { box-shadow: inset 0 1px 0 #ffffff17, inset 0 12px 12px -12px #ffffff0d, inset 0 -1px 0 #00000040, 0 1px 2px #0000004d, 0 6px 18px #0000002e; }
-.composer:focus-within { box-shadow: inset 0 1px 0 #ffffff21, inset 0 12px 12px -12px #ffffff14, inset 0 -1px 0 #00000040, 0 1px 2px #0000004d, 0 8px 22px #0000003d; }
+.composer { --raised: inset 0 1px 0 #ffffff17, inset 0 12px 12px -12px #ffffff0d, inset 0 -1px 0 #00000040, 0 1px 2px #0000004d, 0 6px 18px #0000002e; --raised-focus: inset 0 1px 0 #ffffff21, inset 0 12px 12px -12px #ffffff14, inset 0 -1px 0 #00000040, 0 1px 2px #0000004d, 0 8px 22px #0000003d; box-shadow: var(--raised); }
+.composer:focus-within { box-shadow: var(--raised-focus); }
 .composer { position: relative; }
 #composer-changes { display: flex; align-items: center; gap: 5px; max-width: 100%; white-space: nowrap; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-1); color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
 #composer-changes:hover { background: var(--surface-hover); }
@@ -1356,7 +1356,7 @@ img[role="button"] { cursor: zoom-in; }
 /* ---------- Incognito chat ---------- */
 .incognito-toggle[aria-pressed='true'] { background: #2a2542; color: #c3b6ff; }
 .incognito-toggle[aria-pressed='true']:hover:enabled { background: #342d54; }
-body[data-incognito='true'] .composer { border-color: #6f63b840; box-shadow: 0 0 0 1px #6f63b81f, 0 14px 48px #6f63b81a; }
+body[data-incognito='true'] .composer { border-color: #6f63b840; box-shadow: var(--raised), 0 0 0 1px #6f63b81f, 0 14px 48px #6f63b81a; }
 body[data-incognito='true'] .composer:focus-within { border-color: #9c8cf566; }
 body[data-incognito='true'] .chat-title { font-style: italic; color: #c3b6ff; pointer-events: none; }
 body[data-incognito='true'] #send-message:enabled { background: #9c8cf5; color: #120d2b; }
@@ -1801,7 +1801,7 @@ main:has(.chat-log:not([hidden])) { padding-bottom: 0; }
 [data-theme='violet'] .workspace-modes { background: #07040d; }
 [data-theme='violet'] .workspace-modes button[aria-pressed='true'] { background: #1f1236; color: #e3c7ff; }
 [data-theme='violet'] .composer { background: #05020a; border-color: #2a1944; }
-[data-theme='violet'] .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px #b44cff40, 0 0 28px #b44cff26; }
+[data-theme='violet'] .composer:focus-within { border-color: var(--accent); box-shadow: var(--raised-focus), 0 0 0 1px #b44cff40, 0 0 28px #b44cff26; }
 [data-theme='violet'] textarea::placeholder { color: #8a7aa8; }
 [data-theme='violet'] .chat-message.user { background: #12081f; border-color: #2a1944; }
 [data-theme='violet'] .work-status { border-bottom-color: #1c1230; }
@@ -2471,56 +2471,56 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .pdf-page { box-shadow: 0 1px 10px #0005; }
 
 
-/* ---------- Mono theme: pure black and white ---------- */
-:root[data-theme='mono'] {
-  --surface-1: #000000;
-  --surface-2: #0a0a0a;
-  --surface-3: #141414;
-  --surface-hover: #1c1c1c;
+/* ---------- Carbon theme: neutral black and gray with a soft blue accent ---------- */
+:root[data-theme='carbon'] {
+  --surface-1: #0b0b0b;
+  --surface-2: #111111;
+  --surface-3: #1a1a1a;
+  --surface-hover: #1f1f1f;
   --line: #262626;
-  --line-strong: #4d4d4d;
-  --text-muted: #a6a6a6;
-  --accent: #ffffff;
-  --accent-ink: #000000;
-  --link: #ffffff;
+  --line-strong: #333333;
+  --text-muted: #9a9a9a;
+  --accent: #4c8dff;
+  --accent-ink: #ffffff;
+  --link: #6aa3ff;
   background: #000;
   color: #ffffff;
 }
-[data-theme='mono'] body { background: #000; color: #fff; }
-[data-theme='mono'] .titlebar { background: #000; border-bottom-color: transparent; }
-[data-theme='mono'] .workspace { background: #0a0a0a; }
-[data-theme='mono'] #home-view { background: #0a0a0a; }
-[data-theme='mono'] .home-del { background: #0a0a0a; }
-[data-theme='mono'] .home-badge[data-unread]::after, [data-theme='mono'] .home-badge[data-busy]::after { box-shadow: 0 0 0 2px #0a0a0a; }
-[data-theme='mono'] .sidebar { background: #000; border-right-color: #262626; }
-[data-theme='mono'] .chat-link[aria-current='true'] { background: #141414; border-color: #4d4d4d; }
-[data-theme='mono'] .chat-link:hover { background: #0a0a0a; }
-[data-theme='mono'] .workspace-modes { background: #0a0a0a; }
-[data-theme='mono'] .workspace-modes button[aria-pressed='true'] { background: #1f1f1f; color: #fff; }
-[data-theme='mono'] .composer { background: #000; border-color: #4d4d4d; }
-[data-theme='mono'] .composer:focus-within { border-color: #fff; box-shadow: none; }
-[data-theme='mono'] textarea::placeholder { color: #8c8c8c; }
-[data-theme='mono'] .chat-message.user { background: #0f0f0f; border-color: #333; }
-[data-theme='mono'] .work-status { border-bottom-color: #333; }
-[data-theme='mono'] #send-message:enabled { background: #fff; color: #000; box-shadow: none; }
-[data-theme='mono'] #send-message:hover:enabled { background: #d9d9d9; }
-[data-theme='mono'] .send:disabled { background: #1a1a1a; color: #6b6b6b; }
-[data-theme='mono'] .model-picker:hover:enabled, [data-theme='mono'] .icon-button:hover:enabled { background: #1c1c1c; }
-[data-theme='mono'] .modal, [data-theme='mono'] .model-menu { background: #000; border-color: #4d4d4d; box-shadow: 0 18px 60px #000; }
-[data-theme='mono'] .settings-nav, [data-theme='mono'] .model-rail, [data-theme='mono'] .model-footer { background: #000; }
-[data-theme='mono'] :is(.settings-card, .provider-list, .provider-detail, .ollama-models, .shortcut-list, .memory-list li, .settings-text) { background: #0a0a0a; border-color: #262626; }
-[data-theme='mono'] .provider-row:hover, [data-theme='mono'] .provider-row[aria-current='true'] { background: #141414; }
-[data-theme='mono'] .formatted-message pre, [data-theme='mono'] .command-output { background: #0a0a0a; border-color: #262626; }
-[data-theme='mono'] .formatted-message :not(pre) > code { background: #1a1a1a; color: #fff; }
-[data-theme='mono'] .link-button { color: #fff; }
-[data-theme='mono'] :is(.browser-panel, .terminal-panel, .whiteboard-panel, .vm-panel, .viewer-panel, .viewer-panel[data-kind='pdf']) { background: #000; border-left-color: #262626; }
-[data-theme='mono'] .agent-mode { background: transparent; }
-[data-theme='mono'] .board-bar { background: #000; }
-[data-theme='mono'] .toast { background: #0a0a0af2; border-color: #4d4d4d; box-shadow: 0 14px 40px #000; }
-[data-theme='mono'] .approval-inline { background: #0a0a0a; border-color: #333; }
-[data-theme='mono'] a { color: #fff; }
-[data-theme='mono'] .limit-bar { background: #262626; }
-[data-theme='mono'] .file-card, [data-theme='mono'] .visual-card { background: #000; border-color: #333; }
+[data-theme='carbon'] body { background: #000; color: #fff; }
+[data-theme='carbon'] .titlebar { background: #000; border-bottom-color: transparent; }
+[data-theme='carbon'] .workspace { background: #0a0a0a; }
+[data-theme='carbon'] #home-view { background: #0a0a0a; }
+[data-theme='carbon'] .home-del { background: #0a0a0a; }
+[data-theme='carbon'] .home-badge[data-unread]::after, [data-theme='carbon'] .home-badge[data-busy]::after { box-shadow: 0 0 0 2px #0a0a0a; }
+[data-theme='carbon'] .sidebar { background: #000; border-right-color: #262626; }
+[data-theme='carbon'] .chat-link[aria-current='true'] { background: #141414; border-color: #2e2e2e; }
+[data-theme='carbon'] .chat-link:hover { background: #0a0a0a; }
+[data-theme='carbon'] .workspace-modes { background: #0a0a0a; }
+[data-theme='carbon'] .workspace-modes button[aria-pressed='true'] { background: #1f1f1f; color: #fff; }
+[data-theme='carbon'] .composer { background: #0b0b0b; border-color: #2a2a2a; }
+[data-theme='carbon'] .composer:focus-within { border-color: #444; box-shadow: var(--raised-focus); }
+[data-theme='carbon'] textarea::placeholder { color: #8c8c8c; }
+[data-theme='carbon'] .chat-message.user { background: #1a1a1a; border-color: #262626; }
+[data-theme='carbon'] .work-status { border-bottom-color: #333; }
+[data-theme='carbon'] #send-message:enabled { background: #fff; color: #000; box-shadow: none; }
+[data-theme='carbon'] #send-message:hover:enabled { background: #d9d9d9; }
+[data-theme='carbon'] .send:disabled { background: #1a1a1a; color: #6b6b6b; }
+[data-theme='carbon'] .model-picker:hover:enabled, [data-theme='carbon'] .icon-button:hover:enabled { background: #1c1c1c; }
+[data-theme='carbon'] .modal, [data-theme='carbon'] .model-menu { background: #000; border-color: #2e2e2e; box-shadow: 0 18px 60px #000; }
+[data-theme='carbon'] .settings-nav, [data-theme='carbon'] .model-rail, [data-theme='carbon'] .model-footer { background: #000; }
+[data-theme='carbon'] :is(.settings-card, .provider-list, .provider-detail, .ollama-models, .shortcut-list, .memory-list li, .settings-text) { background: #0a0a0a; border-color: #262626; }
+[data-theme='carbon'] .provider-row:hover, [data-theme='carbon'] .provider-row[aria-current='true'] { background: #141414; }
+[data-theme='carbon'] .formatted-message pre, [data-theme='carbon'] .command-output { background: #0a0a0a; border-color: #262626; }
+[data-theme='carbon'] .formatted-message :not(pre) > code { background: #1a1a1a; color: #fff; }
+[data-theme='carbon'] .link-button { color: #6aa3ff; }
+[data-theme='carbon'] :is(.browser-panel, .terminal-panel, .whiteboard-panel, .vm-panel, .viewer-panel, .viewer-panel[data-kind='pdf']) { background: #000; border-left-color: #262626; }
+[data-theme='carbon'] .agent-mode { background: transparent; }
+[data-theme='carbon'] .board-bar { background: #000; }
+[data-theme='carbon'] .toast { background: #0a0a0af2; border-color: #2e2e2e; box-shadow: 0 14px 40px #000; }
+[data-theme='carbon'] .approval-inline { background: #0a0a0a; border-color: #333; }
+[data-theme='carbon'] a { color: #6aa3ff; }
+[data-theme='carbon'] .limit-bar { background: #262626; }
+[data-theme='carbon'] .file-card, [data-theme='carbon'] .visual-card { background: #000; border-color: #333; }
 /* File card icon 25% larger */
 .file-card .file-tile { width: 38px; height: 38px; border-radius: 10px; font-size: 20px; }
 /* White ink: the chosen one gets a grey ring inside the white one, so it can be told from the page */
