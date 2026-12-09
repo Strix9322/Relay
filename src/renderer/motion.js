@@ -271,6 +271,7 @@
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     let last = null;
     let running = null;
+    let hideTimer = 0;
 
     // The item's own look, read with the host's override switched off for a moment (no style is painted in between).
     const colorOf = (el) => {
@@ -294,7 +295,16 @@
     function update(animate) {
       if (mark.parentNode !== host) host.prepend(mark);
       const el = [...host.querySelectorAll(item)].find(isActive);
-      if (!el || !el.offsetWidth || !ready()) { mark.style.opacity = '0'; last = null; return; }
+      if (!el || !el.offsetWidth || !ready()) {
+        mark.style.opacity = '0';
+        last = null;
+        // Once it has faded, the marker is folded away to nothing: left at its old place it could reach past the end of a shorter
+        // list and make that list scroll for no reason.
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => { if (last === null) Object.assign(mark.style, { width: '0px', height: '0px', transform: 'none' }); }, 240);
+        return;
+      }
+      clearTimeout(hideTimer);
       const at = offsetIn(host, el);
       if (!at) return;
       const next = (shapes[kind] ?? shapes.pill)(at, el);

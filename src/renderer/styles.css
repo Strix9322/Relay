@@ -1751,16 +1751,16 @@ body:has(#browser-panel:not([hidden])) #toasts { inset: 46px auto auto 12px; tra
 /* ---------- Image mode ---------- */
 .image-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 9px 12px 0; font-size: 12.5px; }
 .image-mode[hidden] { display: none; }
-.image-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 9px; border: 1px solid var(--accent); border-radius: 999px; background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--accent); }
+.image-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 9px; border: 1px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--accent); }
 .image-chip b { font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.image-chip-close { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; }
+.image-chip-close { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; }
 .image-chip-close:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.image-aspects { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 9px; }
-.image-aspects button { display: grid; place-items: center; width: 26px; height: 22px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 14px; }
+.image-aspects { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 6px; }
+.image-aspects button { display: grid; place-items: center; width: 26px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted); font-size: 14px; }
 .image-aspects button[aria-checked='true'] { background: var(--surface-hover); color: #fff; }
 .image-improve { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); cursor: pointer; }
 .image-improve input { accent-color: var(--accent); }
-.image-prompt-model { padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface-2); color: #fff; font-size: 12px; }
+.image-prompt-model { padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface-2); color: #fff; font-size: 12px; }
 .image-prompt-model:hover { border-color: var(--accent); }
 .image-prompt-note { color: var(--text-muted); font-size: 13px; }
 .image-prompt-note blockquote { margin: 6px 0 10px; padding-left: 10px; border-left: 2px solid var(--line-strong); color: #cfcfcf; }
