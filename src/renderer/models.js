@@ -642,6 +642,7 @@ async function renderModelList() {
       : !entries.length ? (tab === 'local' ? 'No local models yet. Use Download to get one.' : 'This provider returned no chat models.') : '';
   }
   renderModelFilters(tab, entries);
+  const loadedCount = entries.length;
   if (tab === 'openrouter') {
     const view = openrouterView;
     entries = entries.filter((entry) => (openrouterInfo[entry.model]?.kind ?? 'text') === view.kind);
@@ -650,7 +651,8 @@ async function renderModelList() {
       const cost = (entry) => typicalReply(openrouterInfo[entry.model]) ?? (openrouterInfo[entry.model]?.imageOutput || Infinity) * 1000;
       entries = entries.toSorted((a, b) => view.sort === 'cheap' ? cost(a) - cost(b) : (cost(b) === Infinity ? -1 : cost(b)) - (cost(a) === Infinity ? -1 : cost(a)));
     }
-    if (!entries.length) modelStatus.textContent = 'No models match these filters.';
+    // Nothing at all came from the provider: its own message (an error, or that it returned nothing) stays instead of a claim about filters.
+    if (!entries.length && loadedCount) modelStatus.textContent = 'No models match these filters.';
   }
   if (query) {
     entries = entries.filter(({ provider, model }) => `${model} ${modelDisplay(model, provider).label} ${providerInfo[provider]?.name}`.toLowerCase().includes(query));

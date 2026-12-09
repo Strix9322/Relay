@@ -684,7 +684,7 @@ function serializeConversationEntry(entry, active, sources) {
         if (data) sources.set(id, data);
         return { id, name, mime, ...(Number.isFinite(cost) && { cost }), ...(generated === true && { generated: true }) };
       });
-      return { imageIds: message.imageIds, generatedImages, videos: message.videos, visuals: message.visuals, silent: message.silent, widgets: message.widgets, files: message.files, officeDocs: message.officeDocs, designs: message.designs, attachedFiles: message.attachedFiles, trajectory: message.trajectory, toolLog: message.toolLog,
+      return { imageIds: message.imageIds, generatedImages, videos: message.videos, visuals: message.visuals, silent: message.silent, widgets: message.widgets, files: message.files, officeDocs: message.officeDocs, designs: message.designs, attachedFiles: message.attachedFiles, trajectory: message.trajectory, toolLog: message.toolLog, interrupted: message.interrupted, interruptedWhy: message.interruptedWhy,
         role: message.role,
         content: (message.promptText ?? message.content).slice(0, 16000),
         promptText: message.promptText?.slice(0, 16000),
@@ -878,6 +878,7 @@ function selectConversation(conversation) {
         if (message.role === 'assistant') {
           assistantMessagesByRow.set(view.row, message);
           restoreWorkSummary(view, message);
+          if (message.interrupted && typeof showInterrupted === 'function') showInterrupted(view.row, message, index === history.length - 1);
         }
         if (message.silent) view.row.dataset.silent = '';
         if (message.generatedImages?.length) void restoreGeneratedImages(view.row, message);
@@ -2707,6 +2708,9 @@ async function submitPrompt() {
         response.boardObservation = boardObservation;
         for (const message of target) delete message.boardObservation;
       }
+      // Stopped by the user, or failed part-way: the part that exists is kept and marked, with a way to carry on.
+      if (result.cancelled && !turn.sendNext && (reply.trim() || turn.effects)) response.interrupted = 'stopped';
+      else if (result.error && (reply.trim() || turn.effects)) { response.interrupted = 'failed'; response.interruptedWhy = String(result.error).slice(0, 300); }
       recordGeneratedImages(response, result.images);
       if (result.videos?.length) response.videos = result.videos;
       if (turn.visuals?.length) response.visuals = turn.visuals;
@@ -2723,6 +2727,7 @@ async function submitPrompt() {
       for (const item of turn.queue ?? []) if (item.delivered && item.message) target.push(item.message);
       target.push(response);
       attachTurnFiles(turn, response);
+      if (response.interrupted && typeof showInterrupted === 'function') showInterrupted(turn.response.row, response, true);
     } else {
       turn.response.row.remove();
       for (const item of turn.queue ?? []) if (item.delivered && item.message) target.push(item.message);

@@ -565,3 +565,43 @@ document.addEventListener('memory-changed', renderGreeting);
 settingsControls['use-memory'].addEventListener('change', renderGreeting);
 setInterval(renderGreeting, 60000);
 renderGreeting();
+
+// Under a reply that was cut short: a line that says so (stopped by the user, or the run failed) and a play button that carries on.
+// Carrying on is an ordinary, visible message ("Continue") in the chat, so the model gets what it needs to resume from what is
+// already written; nothing is sent behind the scenes.
+function showInterrupted(row, message, canContinue) {
+  row.querySelector(':scope > .run-interrupted')?.remove();
+  const marker = document.createElement('div');
+  marker.className = 'run-interrupted';
+  marker.dataset.kind = message.interrupted;
+  const label = document.createElement('span');
+  label.className = 'run-interrupted-label';
+  const icon = document.createElement('i');
+  icon.className = 'ph ' + (message.interrupted === 'failed' ? 'ph-warning-circle' : 'ph-stop-circle');
+  icon.setAttribute('aria-hidden', 'true');
+  const title = document.createElement('b');
+  title.textContent = message.interrupted === 'failed' ? 'Run failed' : 'Run interrupted';
+  const why = document.createElement('span');
+  why.textContent = ' · ' + (message.interrupted === 'failed' ? (message.interruptedWhy || 'Something went wrong').split('\n')[0].slice(0, 120) : 'Stopped by user');
+  label.append(icon, title, why);
+  const rule = () => Object.assign(document.createElement('span'), { className: 'run-interrupted-rule' });
+  marker.append(rule(), label);
+  if (canContinue) {
+    const play = document.createElement('button');
+    play.type = 'button';
+    play.className = 'run-continue';
+    play.title = 'Continue';
+    play.setAttribute('aria-label', 'Continue');
+    play.innerHTML = '<i class="ph-fill ph-play" aria-hidden="true"></i>';
+    play.addEventListener('click', () => {
+      if (typeof activeTurn !== 'undefined' && activeTurn) return;
+      play.remove();
+      promptField.value = 'Continue';
+      updateComposer();
+      void submitPrompt();
+    });
+    marker.append(play);
+  }
+  marker.append(rule());
+  row.append(marker);
+}

@@ -625,6 +625,9 @@
   }
   function play(fold, from, to, done) {
     fold._foldMove?.cancel();
+    // A fold inside another that is still moving: the outer one has a fixed height and clip while it moves, which would hide the
+    // inner one growing. The outer ones finish at once (they are already where they are going).
+    for (let outer = fold.parentElement?.closest("details"); outer; outer = outer.parentElement?.closest("details")) outer._foldMove?.cancel();
     const move = fold.animate([{ height: from + 'px', overflow: 'clip' }, { height: to + 'px', overflow: 'clip' }], { duration: 480, easing: curve });
     fold._foldMove = move;
     move.onfinish = () => { if (fold._foldMove === move) fold._foldMove = null; done?.(); };

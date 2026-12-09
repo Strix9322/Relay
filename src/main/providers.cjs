@@ -1,5 +1,6 @@
 const { app, safeStorage, shell } = require('electron');
 const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
@@ -295,6 +296,10 @@ function serverToolSteps(choice, seen) {
 function createProviders() {
   const keyFile = (id) => path.join(app.getPath('userData'), `${id}-key.bin`);
   const configFile = () => path.join(app.getPath('userData'), 'providers-config.json');
+  // The last model list each provider answered with is kept, so a slow or unreachable provider still shows what it had.
+  const modelCacheFile = () => path.join(app.getPath('userData'), 'model-cache.json');
+  const readModelCache = () => { try { return JSON.parse(fsSync.readFileSync(modelCacheFile(), 'utf8')) ?? {}; } catch { return {}; } };
+  const writeModelCache = (id, entry) => { try { fsSync.writeFileSync(modelCacheFile(), JSON.stringify({ ...readModelCache(), [id]: entry })); } catch { /* the cache is optional */ } };
   let providerConfigs = null;
   async function loadConfigs() {
     if (providerConfigs) return providerConfigs;
@@ -391,16 +396,18 @@ function createProviders() {
     const info = new Map();
     let fetched = false;
     try {
-      const response = await request(id, id === 'anthropic' ? 'models?limit=1000' : 'models', key, AbortSignal.timeout(15000), undefined, overrideBase);
+      // OpenRouter's plain list holds only models that answer with text: the picture-only ones are asked for by themselves, at the
+      // same time (not after the first has finished), so the wait is the longer of the two, not their sum.
+      const picturesRequest = id === 'openrouter'
+        ? request(id, 'models?output_modalities=image', key, AbortSignal.timeout(30000), undefined, overrideBase).then((answer) => answer.json()).then((body) => body.data).catch(() => null)
+        : null;
+      const response = await request(id, id === 'anthropic' ? 'models?limit=1000' : 'models', key, AbortSignal.timeout(40000), undefined, overrideBase);
       const payload = await response.json();
       let data = Array.isArray(payload) ? payload : (payload.data ?? payload.models);
-      if (id === 'openrouter' && Array.isArray(data)) {
-        // OpenRouter's plain list holds only models that answer with text: the picture-only ones are asked for by themselves.
-        try {
-          const pictures = (await (await request(id, 'models?output_modalities=image', key, AbortSignal.timeout(15000), undefined, overrideBase)).json()).data;
-          const known = new Set(data.map((entry) => entry.id));
-          if (Array.isArray(pictures)) data = [...data, ...pictures.filter((entry) => !known.has(entry.id))];
-        } catch { /* the text models stay usable without them */ }
+      if (picturesRequest && Array.isArray(data)) {
+        const pictures = await picturesRequest; // the text models stay usable without them
+        const known = new Set(data.map((entry) => entry.id));
+        if (Array.isArray(pictures)) data = [...data, ...pictures.filter((entry) => !known.has(entry.id))];
       }
       if (Array.isArray(data)) {
         fetched = true;
@@ -433,8 +440,19 @@ function createProviders() {
           modelInfoStore.set(id, info);
           rememberPrices(data);
         }
+        if (!overrideBase && models.size) writeModelCache(id, { at: Date.now(), models: [...models.entries()], info: [...info.entries()] });
       }
     } catch (error) {
+      // The provider did not answer in time or could not be reached (not a refused key or an empty account): its last good list is used.
+      const cached = !overrideBase && !/rejected the API key|insufficient balance/i.test(String(error?.message)) ? readModelCache()[id] : null;
+      if (cached?.models?.length) {
+        for (const [model, capabilities] of cached.models) models.set(model, capabilities ?? undefined);
+        if (id === 'openrouter') modelInfoStore.set(id, new Map(cached.info ?? []));
+        fetched = true;
+        for (const model of extra) if (!models.has(model)) models.set(model, undefined);
+        modelCapabilities.set(id, models);
+        return [...models.keys()].sort().slice(0, 2000);
+      }
       // Never swallow auth / reachability errors unless fallback/custom models exist for a 404/405 /models endpoint.
       const missingEndpoint = /HTTP (?:400|404|405|501)\b/.test(String(error?.message));
       if (!missingEndpoint || (!provider.fallbackModels?.length && !extra.length)) throw error;
