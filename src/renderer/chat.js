@@ -653,10 +653,19 @@ function convMetaKey(entry, active) {
     entry.browser?.tabs?.length ?? 0,
     entry.browser?.active ?? '',
     entry.usedTools?.length ?? 0,
+    entry.artifacts?.length ?? 0,
     entry.edited ? 1 : 0,
     entry.changedFiles?.length ?? 0,
     entry.agents ? entry.agents.size : (entry.subagents?.length ?? 0),
   ].join('|');
+}
+
+// Files a chat wrote, pages it opened and sources it used are known only from the steps of a live answer, so they are saved with the
+// chat (pictures, videos, 3D models, cards of files are rebuilt from the messages). Nothing that points into the page is kept.
+const savableArtifactKinds = new Set(['file', 'page', 'source']);
+function savedArtifacts(entry) {
+  return (entry.artifacts ?? []).filter((item) => savableArtifactKinds.has(item.kind) && item.key)
+    .slice(-300).map(({ kind, key, path, name, url, title }) => ({ kind, key, ...(path && { path }), ...(name && { name }), ...(url && { url }), ...(title && { title }) }));
 }
 
 function serializeConversationEntry(entry, active, sources) {
@@ -704,6 +713,7 @@ function serializeConversationEntry(entry, active, sources) {
     codeMode: active ? agentMode.value : entry.codeMode,
     ...(entry.resultsPanelOpen !== undefined && { resultsPanelOpen: entry.resultsPanelOpen }),
     ...(entry.contextPanelOpen && { contextPanelOpen: true }),
+    ...(savedArtifacts(entry).length && { artifacts: savedArtifacts(entry) }),
     ...(entry.usedTools?.length && { usedTools: entry.usedTools }),
     messages: savedMessages,
     chatMessages: savedChatMessages,
@@ -1340,6 +1350,14 @@ function appendMessage(role, content, files = [], savedImages = [], savedMessage
   });
   const others = files.filter((file) => !pictures.includes(file));
   const savedDocs = !others.length && Array.isArray(savedMessage?.attachedFiles) ? savedMessage.attachedFiles : [];
+  // A chat opened from history: the pictures and files it was sent are results of the chat again (they were only recorded while attaching).
+  if (savedMessage) {
+    queueMicrotask(() => {
+      if (typeof recordArtifact !== 'function') return;
+      for (const { name, src } of savedImages) if (typeof src === 'string' && src.startsWith('data:image/webp;base64,')) recordArtifact({ kind: 'attachment', name, src, row });
+      for (const item of savedDocs) if (item?.name) recordArtifact({ kind: 'attachment', name: item.name, row });
+    });
+  }
   const docItems = others.length
     ? others.map((file) => ({ name: file.name, size: file.size, type: file.type || '', getText: () => file.text() }))
     : savedDocs.map((item) => ({ name: item.name, size: item.size, type: item.mime || '', getText: () => item.preview || '' }));

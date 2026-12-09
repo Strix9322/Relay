@@ -234,3 +234,35 @@
     if (!cells().length) known = null; // the first fill is not animated
   }
 })();
+
+// A press on the button that opened a popup closes it. The popup's own "click outside" handling already closes it on that
+// press, and the button's click would then open it again, so the second press seemed to do nothing. This holds for every
+// popup that is opened by a button (model picker, menus, thinking level, usage, browser panels...): the button that opened
+// each one is remembered, and a press on it while the popup is open does not reach the button's own click handler.
+(() => {
+  const openers = new WeakMap(); // popup -> the button that opened it
+  const triggerOf = (target) => target instanceof Element ? target.closest('button, [role="button"], summary, select, [aria-haspopup]') : null;
+  let pressed = null; // the button most recently clicked
+  let closing = null; // set on a press that is about to close the popup it opened
+  document.addEventListener('pointerdown', (event) => {
+    closing = null;
+    const button = triggerOf(event.target);
+    if (!button) return;
+    for (const popup of document.querySelectorAll(':popover-open')) {
+      const opener = openers.get(popup);
+      if (opener && opener.isConnected && !popup.contains(button) && (opener === button || opener.contains(button) || button.contains(opener))) { closing = { button, popup }; return; }
+    }
+  }, true);
+  document.addEventListener('click', (event) => {
+    const button = triggerOf(event.target);
+    if (closing) {
+      const { popup } = closing;
+      closing = null;
+      if (button && !popup.matches(':popover-open')) { event.stopImmediatePropagation(); event.preventDefault(); return; }
+    }
+    if (button) pressed = { button, time: performance.now() };
+  }, true);
+  document.addEventListener('beforetoggle', (event) => {
+    if (event.newState === 'open' && pressed && performance.now() - pressed.time < 600) openers.set(event.target, pressed.button);
+  }, true);
+})();
