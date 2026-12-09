@@ -20,18 +20,26 @@
   :root:root :is(#composer-changes, #scroll-latest) { transition: background-color 180ms ease, color 180ms ease, border-color 200ms ease, box-shadow 240ms ease; }
 
   /* Dialogs: rise and fade in, sink and fade out; the dimmed backdrop fades with them */
-  :is(.modal, .image-workspace):not(.dev-dialog) {
+  .modal:not(.dev-dialog) {
     opacity: 0;
     transform: translateY(12px) scale(.965);
     transition: opacity 240ms ease, transform 420ms var(--ease-out), overlay 420ms allow-discrete, display 420ms allow-discrete;
   }
-  :is(.modal, .image-workspace):not(.dev-dialog)[open] { opacity: 1; transform: none; }
-  @starting-style { :is(.modal, .image-workspace):not(.dev-dialog)[open] { opacity: 0; transform: translateY(12px) scale(.965); } }
+  .modal:not(.dev-dialog)[open] { opacity: 1; transform: none; }
+  @starting-style { .modal:not(.dev-dialog)[open] { opacity: 0; transform: translateY(12px) scale(.965); } }
 
   /* The side sheet (changes, git): it slid in with its own keyframes on top of the dialog ease above, which made it bounce. Now one glide, like the panels. */
   :root:root .dev-dialog { opacity: 0; transform: translateX(48px); transition: opacity 280ms ease, transform 520ms var(--ease-glide), overlay 520ms allow-discrete, display 520ms allow-discrete; }
   :root:root .dev-dialog[open] { opacity: 1; transform: none; animation: none; }
   @starting-style { :root:root .dev-dialog[open] { opacity: 0; transform: translateX(48px); } }
+  /* The picture preview moves its picture, not the dialog itself: a moving (transformed) dialog would carry the fixed arrows with it and
+     they would sit on the picture until the move ended. */
+  .image-workspace { opacity: 0; transition: opacity 240ms ease, overlay 420ms allow-discrete, display 420ms allow-discrete; }
+  .image-workspace[open] { opacity: 1; }
+  @starting-style { .image-workspace[open] { opacity: 0; } }
+  .image-workspace figure { transform: translateY(12px) scale(.965); transition: transform 420ms var(--ease-out); }
+  .image-workspace[open] figure { transform: none; }
+  @starting-style { .image-workspace[open] figure { transform: translateY(12px) scale(.965); } }
   :is(.modal, .image-workspace)::backdrop {
     opacity: 0;
     transition: opacity 320ms ease, overlay 420ms allow-discrete, display 420ms allow-discrete;
