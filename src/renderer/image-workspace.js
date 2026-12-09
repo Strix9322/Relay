@@ -70,6 +70,19 @@ function makeImageInspectable(picture, name, resolveSource = () => picture.src) 
   });
 }
 
+window.openImageLightbox = (src, name) => {
+  if (!src) return;
+  const filename = name || 'image.png';
+  imagePreviewRequest++;
+  imagePreview.src = src;
+  document.getElementById('image-workspace-title').textContent = filename;
+  imageDownload.href = src;
+  imageDownload.download = filename;
+  currentPicture = null;
+  imagePrev.hidden = imageNext.hidden = true;
+  if (!imageWorkspace.open) imageWorkspace.showModal();
+};
+
 imageWorkspace.addEventListener('close', () => {
   if (imageWorkspace.open) return;
   imagePreviewRequest++;

@@ -37,7 +37,12 @@ function openArtifact(item) {
   if (item.kind === 'design3d' || title) { openDesignResult(item.designId, title ?? item.name); return true; }
   if (item.kind === 'file' && item.path) { void window.openWorkspaceFile?.(item.path); return true; }
   if (item.kind === 'video' && item.path) { void window.openWorkspaceFile?.(item.path); return true; }
-  if (item.src && window.openPictureViewer) { window.openPictureViewer(item.src, item.name); return true; }
+  if (item.src) {
+    const img = item.figure?.querySelector?.('img') ?? item.row?.querySelector?.(`img[src="${CSS.escape(item.src)}"]`);
+    if (img?._inspect) { img._inspect(0); return true; }
+    if (typeof window.openImageLightbox === 'function') { window.openImageLightbox(item.src, item.name); return true; }
+    if (window.openPictureViewer) { window.openPictureViewer(item.src, item.name); return true; }
+  }
   if (item.url && (item.kind === 'page' || item.kind === 'source')) {
     if (typeof showBrowser === 'function') showBrowser(true);
     void window.relayBrowser.open(item.url).catch(() => {});
