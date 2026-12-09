@@ -62,6 +62,7 @@
     }
     return null;
   };
+  window.relayCancelGlide = (node) => { const glide = glides.get(node); if (glide?.frame) { cancelAnimationFrame(glide.frame); glide.frame = 0; } };
   document.addEventListener('wheel', (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.shiftKey || event.altKey || reduced.matches) return;
     if (Math.abs(event.deltaY) < 50 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return; // a touchpad or a sideways move
@@ -69,6 +70,7 @@
     const node = scrollable(event.target, event.deltaY);
     if (!node) return;
     event.preventDefault();
+    if (node === log) window.relayChatBarRelease?.();
     const pixels = event.deltaMode === 1 ? event.deltaY * 40 : event.deltaMode === 2 ? event.deltaY * node.clientHeight : event.deltaY;
     let glide = glides.get(node);
     if (!glide) glides.set(node, glide = { target: node.scrollTop, position: node.scrollTop, frame: 0, ease: 0.1 });
@@ -89,6 +91,7 @@
       last = time;
       glide.position += gap * (1 - Math.pow(1 - glide.ease, frames));
       node.scrollTop = glide.position;
+      if (node === log) window.relayChatBar?.(); // the ticked bar beside the chat follows in the same frame
       glide.frame = requestAnimationFrame(step);
     };
     glide.frame = requestAnimationFrame(step);

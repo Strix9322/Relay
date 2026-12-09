@@ -44,12 +44,20 @@ function syncChatScrollPosition() {
       previousChatScrollTop = chatLog.scrollTop;
     }
     if (!drifting) chatGlide.last = 0;
-    const distance = chatLog.scrollHeight - chatLog.clientHeight;
-    chatScrollPosition.hidden = chatLog.hidden || distance < 2;
-    if (!chatScrollPosition.hidden) chatScrollPosition.value = Math.round(chatLog.scrollTop / distance * 1000);
+    updateScrollBar();
     if (drifting) syncChatScrollPosition();
   });
 }
+
+// The ticked bar beside the chat shows where the view is. Every code that moves the view calls this in the same frame, so
+// the bar never trails behind; while the bar itself is being used, its value belongs to the user and is not rewritten.
+const scrollBar = { dragging: false, frame: 0, target: 0, position: 0, last: 0 };
+function updateScrollBar() {
+  const distance = chatLog.scrollHeight - chatLog.clientHeight;
+  chatScrollPosition.hidden = chatLog.hidden || distance < 2;
+  if (!chatScrollPosition.hidden && !scrollBar.dragging && !scrollBar.frame) chatScrollPosition.value = Math.round(chatLog.scrollTop / distance * 1000);
+}
+window.relayChatBar = updateScrollBar;
 
 // Changes the height of something in the log without moving what is being read. Something wholly above the view is
 // made up for by scrolling. After a change the user asked for, the log does not jump to the bottom over it.
@@ -124,6 +132,7 @@ scrollLatest.addEventListener('click', () => {
     reached = Math.max(reached, from + (end - from) * eased);
     chatLog.scrollTop = progress < 1 ? reached : end;
     previousChatScrollTop = chatLog.scrollTop;
+    updateScrollBar();
     if (progress < 1) latestScroll = requestAnimationFrame(step);
     else { latestScroll = 0; followChatBottom = true; syncScrollLatest(); syncChatScrollPosition(); }
   };
@@ -131,10 +140,38 @@ scrollLatest.addEventListener('click', () => {
 });
 chatLog.addEventListener('scroll', syncScrollLatest, { passive: true });
 setInterval(syncScrollLatest, 500);
+// Using the bar: the chat glides after the thumb (it does not jump to it), and any other glide in progress yields.
+function glideToBar(time) {
+  const room = chatLog.scrollHeight - chatLog.clientHeight;
+  const target = scrollBar.target * room;
+  if (!scrollBar.last || Math.abs(chatLog.scrollTop - scrollBar.position) > 3) scrollBar.position = chatLog.scrollTop;
+  const frames = scrollBar.last ? Math.min(4, (time - scrollBar.last) / (1000 / 60)) : 1;
+  scrollBar.last = time;
+  const gap = target - scrollBar.position;
+  if (Math.abs(gap) < 1 && !scrollBar.dragging) {
+    chatLog.scrollTop = target;
+    scrollBar.frame = 0; scrollBar.last = 0;
+    previousChatScrollTop = chatLog.scrollTop;
+    updateScrollBar();
+    return;
+  }
+  scrollBar.position += gap * (1 - Math.pow(1 - 0.3, frames));
+  chatLog.scrollTop = scrollBar.position;
+  previousChatScrollTop = chatLog.scrollTop;
+  scrollBar.frame = requestAnimationFrame(glideToBar);
+}
 chatScrollPosition.addEventListener('input', () => {
-  followChatBottom = Number(chatScrollPosition.value) === 1000;
-  chatLog.scrollTop = Number(chatScrollPosition.value) / 1000 * (chatLog.scrollHeight - chatLog.clientHeight);
+  const value = Number(chatScrollPosition.value);
+  followChatBottom = value === 1000;
+  stopScrollToLatest();
+  window.relayCancelGlide?.(chatLog);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { chatLog.scrollTop = value / 1000 * (chatLog.scrollHeight - chatLog.clientHeight); return; }
+  scrollBar.target = value / 1000;
+  if (!scrollBar.frame) { scrollBar.last = 0; scrollBar.frame = requestAnimationFrame(glideToBar); }
 });
+window.relayChatBarRelease = () => { if (!scrollBar.frame) return; cancelAnimationFrame(scrollBar.frame); scrollBar.frame = 0; scrollBar.last = 0; }; // the wheel takes over
+chatScrollPosition.addEventListener('pointerdown', () => { scrollBar.dragging = true; });
+for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { if (scrollBar.dragging) { scrollBar.dragging = false; if (!scrollBar.frame) updateScrollBar(); } });
 new ResizeObserver(syncChatScrollPosition).observe(chatLog);
 new MutationObserver(syncChatScrollPosition).observe(chatLog, {
   childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open'],
