@@ -2686,7 +2686,8 @@ main[data-tab='trajectory'] .chat-log { display: none; }
 .task-item[data-status='in_progress'] i { color: #8a8a8a; animation: task-spin 1s linear infinite; }
 .task-list[data-idle] .task-item[data-status='in_progress'] i { animation: none; }
 .task-dash { box-sizing: border-box; width: 13px; height: 13px; margin: 3px 1px 0 1px; border: 1.5px dashed #a8a8a8; border-radius: 50%; }
-.task-item[data-status='completed'] { color: var(--text-muted); text-decoration: line-through; text-decoration-color: #ffffff40; }
+.task-item[data-status='completed'] { color: var(--text-muted); }
+.task-item[data-status='completed'] > span { text-decoration: line-through; text-decoration-color: #ffffff40; } /* the strike goes through the words only, not the check icon */
 .task-item[data-status='completed'] i { color: #cfcfcf; }
 @keyframes task-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .task-item[data-status='in_progress'] i { animation: none; } }

@@ -453,8 +453,9 @@
   const watched = new WeakSet();
   const natural = (element) => element.getBoundingClientRect().height;
   function changed(element) {
-    if (element._heightGlide?.playState === 'running') return; // the size seen now is the animated one
-    const before = heights.get(element);
+    let before = heights.get(element);
+    const moving = element._heightGlide?.playState === 'running';
+    if (moving) { before = natural(element); element._heightGlide.cancel(); } // what is on screen now: the animated height
     const height = natural(element);
     heights.set(element, height);
     if (before === undefined || reduced.matches || element.hidden || before < 8 || height < 8 || Math.abs(height - before) < 4) return;
@@ -462,7 +463,7 @@
     const pad = box ? 0 : height - parseFloat(getComputedStyle(element).height);
     const glide = element.animate([{ height: (before - pad) + 'px', overflow: 'clip' }, { height: (height - pad) + 'px', overflow: 'clip' }], { duration: 400, easing: 'cubic-bezier(.22, 1, .36, 1)' });
     element._heightGlide = glide;
-    glide.onfinish = glide.oncancel = () => { element._heightGlide = null; heights.set(element, natural(element)); };
+    glide.onfinish = glide.oncancel = () => { if (element._heightGlide !== glide) return; element._heightGlide = null; heights.set(element, natural(element)); };
   }
   const scan = () => {
     for (const element of document.querySelectorAll('#context-panel, #agents-dock, #results-panel, #limit-popover, .chat-side-cards > *')) {
@@ -474,6 +475,10 @@
   };
   scan();
   setInterval(scan, 1500);
+  // A card that is built later (the context card is made the first time it is needed) is picked up at once, not up to a second later,
+  // so its very first change of size is animated too.
+  const cardsHost = document.getElementById("chat-side-cards");
+  if (cardsHost) new MutationObserver(scan).observe(cardsHost, { childList: true });
 })();
 
 // Hovering the ticked bar beside the chat shows what is there: the question and the start of the answer at that place.
@@ -585,6 +590,10 @@
   };
   scan();
   setInterval(scan, 1500);
+  // A card that is built later (the context card is made the first time it is needed) is picked up at once, not up to a second later,
+  // so its very first change of size is animated too.
+  const cardsHost = document.getElementById("chat-side-cards");
+  if (cardsHost) new MutationObserver(scan).observe(cardsHost, { childList: true });
 })();
 
 // The folds in the chat (thinking, steps, commands) open and close in a smooth, unhurried move. A fold opened or closed by the
@@ -606,7 +615,8 @@
     fold._foldMove?.cancel();
     const move = fold.animate([{ height: from + 'px', overflow: 'clip' }, { height: to + 'px', overflow: 'clip' }], { duration: 480, easing: curve });
     fold._foldMove = move;
-    move.onfinish = move.oncancel = () => { if (fold._foldMove === move) fold._foldMove = null; done?.(); };
+    move.onfinish = () => { if (fold._foldMove === move) fold._foldMove = null; done?.(); };
+    move.oncancel = () => { if (fold._foldMove === move) fold._foldMove = null; };
   }
   const press = (event) => {
     const summary = event.target instanceof Element ? event.target.closest('summary') : null;
@@ -614,12 +624,23 @@
     if (!fold || fold.tagName !== 'DETAILS' || !log.contains(fold) || lone(fold) !== summary) return;
     touched.set(fold, performance.now());
     if (!fold.open || reduced.matches || event.type !== 'click') return;
+    if (fold._folding) {
+      // It is folding up and is pressed again: it opens again from the height it has reached.
+      event.preventDefault();
+      const reached = fold.getBoundingClientRect().height;
+      fold._foldMove?.cancel();
+      fold._folding = false;
+      const full = fold.getBoundingClientRect().height; // the natural height now that the fold's own move is gone
+      play(fold, sizes(fold, reached, 0)[1], sizes(fold, full, 0)[1]);
+      return;
+    }
     // Closing: the fold stays open while it folds up, then the app's own handling of the close runs.
     event.preventDefault();
     const openHeight = fold.getBoundingClientRect().height;
     const closedHeight = summary.getBoundingClientRect().height;
     const [to, from] = sizes(fold, openHeight, closedHeight);
-    play(fold, from, to, () => { fold.open = false; });
+    fold._folding = true;
+    play(fold, from, to, () => { fold._folding = false; fold.open = false; });
   };
   log.addEventListener('click', press, true);
   log.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') press(event); }, true);
