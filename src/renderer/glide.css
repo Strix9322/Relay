@@ -69,3 +69,10 @@
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
 }
+
+/* The input box morphs when it changes shape (into and out of image mode); the rest of the page stays as it is. */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(composer) { animation-duration: 480ms; animation-timing-function: cubic-bezier(.22, 1, .36, 1); }
+  ::view-transition-old(composer), ::view-transition-new(composer) { height: 100%; animation-duration: 480ms; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+}

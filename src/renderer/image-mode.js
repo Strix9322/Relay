@@ -69,16 +69,25 @@
     bar.replaceChildren(chip, aspectGroup, ...extras);
   }
 
+  // Going into or out of image mode: the input box changes shape and content, and the browser morphs it from one to the other (the
+  // box grows or shrinks and the contents cross-fade) instead of swapping at once.
+  function morph(update) {
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) { update(); return; }
+    composer.style.viewTransitionName = 'composer';
+    const transition = document.startViewTransition(update);
+    transition.finished.finally(() => { composer.style.viewTransitionName = ''; });
+  }
+
   function enter({ generator, name }) {
     Object.assign(state, { on: true, generator, name, mode: composer.dataset.mode });
-    render();
+    morph(render);
     field.focus();
     if (typeof modelMenu !== 'undefined' && modelMenu.matches(':popover-open')) modelMenu.hidePopover();
     window.showToast?.(`Image mode: ${name}. Describe the picture; ${state.improve ? 'Prompt: ' + modelLabel() + '.' : 'your text is used as it is.'}`, { key: 'image-mode', kind: 'info', duration: 4500 });
   }
   function exit() {
     state.on = false;
-    render();
+    morph(render);
     field.focus();
   }
   document.getElementById('model-picker').addEventListener('change', () => { if (state.on) render(); });
