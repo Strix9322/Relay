@@ -182,6 +182,7 @@ main:has(.chat-log:not([hidden])) {
   min-width: 0;
   padding: 10px 12px;
   overflow-wrap: anywhere;
+  font-size: 17.5px; /* 25% larger than the 14px interface text */
 }
 
 .chat-message + .chat-message { margin-top: 11px; }
