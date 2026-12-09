@@ -2419,7 +2419,7 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .file-card .file-tile { width: 30px; height: 30px; border-radius: 8px; font-size: 16px; }
 .file-card strong { font-size: 12.5px; }
 .file-card small { font-size: 11px; }
-.file-card .file-open { padding: 2px 9px; border-radius: 7px; font-size: 11.5px; }
+.file-card .file-open { padding: 6px 16px; border-radius: 9px; font-size: 12px; }
 
 /* PDF in Relay's own viewer */
 .pdf-view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -3027,7 +3027,7 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 
 
 .file-card .file-open { display: inline-flex; align-items: stretch; padding: 0; overflow: hidden; }
-.file-card .file-open-main { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
+.file-card .file-open-main { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; }
 .file-card .file-open-more { display: inline-grid; place-items: center; padding: 0 7px; border-left: 1px solid var(--line-strong, var(--line)); font-size: 11px; }
 .file-card .file-open-more[hidden] { display: none; }
 .file-card .file-open-more:hover, .file-card .file-open-main:hover { background: var(--surface-2); }
