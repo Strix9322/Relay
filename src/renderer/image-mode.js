@@ -5,7 +5,7 @@
   const byId = (id) => document.getElementById(id);
   const bar = byId('image-mode');
   const field = byId('prompt');
-  const state = { on: false, generator: '', name: '', aspect: 'square', improve: true, useBoard: true };
+  const state = { on: false, generator: '', name: '', aspect: 'square', improve: false, useBoard: true }; // the text is used as it is (the option to have it rewritten first was removed)
   const aspects = [['square', 'ph-square', 'Square'], ['landscape', 'ph-rectangle', 'Landscape'], ['portrait', 'ph-device-mobile', 'Portrait']];
   const normalPlaceholder = field.placeholder;
 
@@ -50,25 +50,6 @@
       aspectGroup.append(button);
     }
 
-    const improve = document.createElement('label');
-    improve.className = 'image-improve';
-    improve.title = 'A text model turns your idea into a detailed prompt before the image is made';
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.checked = state.improve;
-    box.addEventListener('change', () => { state.improve = box.checked; render(); });
-    const text = document.createElement('span');
-    text.textContent = state.improve ? 'Prompt:' : 'Use my text as it is';
-    improve.append(box, text);
-    if (state.improve) {
-      const picker = document.createElement('button');
-      picker.type = 'button';
-      picker.className = 'image-prompt-model';
-      picker.textContent = modelLabel();
-      picker.title = 'Choose which model writes the prompt';
-      picker.addEventListener('click', (event) => { event.preventDefault(); byId('model-picker').click(); });
-      improve.append(picker);
-    }
     // Pictures that serve as input: the open whiteboard and any images attached to the message.
     const extras = [];
     const board = window.relayBoard?.active() ? window.relayBoard.info() : null;
@@ -85,7 +66,7 @@
     }
     const pictures = [...attachedFiles].filter((file) => /^image\//.test(file.type));
     if (pictures.length) extras.push(Object.assign(document.createElement('span'), { className: 'image-improve', textContent: `${pictures.length} attached image${pictures.length === 1 ? '' : 's'} as reference` }));
-    bar.replaceChildren(chip, aspectGroup, improve, ...extras);
+    bar.replaceChildren(chip, aspectGroup, ...extras);
   }
 
   function enter({ generator, name }) {
