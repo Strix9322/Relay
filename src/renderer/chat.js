@@ -32,7 +32,7 @@ function syncChatScrollPosition() {
       // just opened) or reduced motion still goes there at once. The pace is by time, so screens of any refresh rate
       // glide alike, and the position is kept as a fraction because the browser rounds what it is given.
       const gap = chatLog.scrollHeight - chatLog.clientHeight - chatLog.scrollTop;
-      if (gap > 700 || gap < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) { chatLog.scrollTop = chatLog.scrollHeight; chatGlide.last = 0; }
+      if (gap > 700 || gap < 2 || document.documentElement.hasAttribute('data-panel-sliding') || matchMedia('(prefers-reduced-motion: reduce)').matches) { chatLog.scrollTop = chatLog.scrollHeight; chatGlide.last = 0; }
       else {
         if (!chatGlide.last || Math.abs(chatLog.scrollTop - chatGlide.position) > 3) chatGlide.position = chatLog.scrollTop;
         const frames = chatGlide.last ? Math.min(4, (time - chatGlide.last) / (1000 / 60)) : 1;
@@ -114,6 +114,8 @@ for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) chatLog.ad
 scrollLatest.addEventListener('click', () => {
   followChatBottom = true;
   stopScrollToLatest();
+  window.relayCancelGlide?.(chatLog); // a wheel glide still running would pull the view back up
+  window.relayChatBarRelease?.();
   const from = chatLog.scrollTop;
   const distance = chatLog.scrollHeight - chatLog.clientHeight - from;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || distance < 4) {

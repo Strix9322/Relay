@@ -82,7 +82,9 @@
     const step = (time) => {
       const room = node.scrollHeight - node.clientHeight;
       glide.target = Math.max(0, Math.min(room, glide.target));
-      if (Math.abs(node.scrollTop - glide.position) > 3) glide.position = node.scrollTop; // moved by something else meanwhile
+      // Something else moved the view meanwhile (the arrow to the newest message, the bar, the keyboard): that takes over,
+      // and this glide must not drag the view back toward where it was heading.
+      if (Math.abs(node.scrollTop - glide.position) > 3) { glide.frame = 0; return; }
       const gap = glide.target - glide.position;
       if (Math.abs(gap) < 0.75) { node.scrollTop = glide.target; glide.frame = 0; return; }
       // The pace is set by time, not by frames, so a 60 Hz and a 240 Hz screen glide alike. The position is kept
