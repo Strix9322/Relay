@@ -431,23 +431,28 @@
   card.append(title, text);
   document.body.append(card);
 
-  // The ticks swell toward the pointer like a lens. They are the bar's own ticks, repeated: the same 7px lines, in the same
-  // places (the lens starts on a multiple of 7 from the top of the bar, at the same left edge), cut to a smooth bell shape by
-  // a clip path, so every line stays on its row and only its length changes.
-  const PITCH = 7, REACH = 35, SWELL = 20, WIDTH = 8 + SWELL;
+  // The ticks swell toward the pointer like a lens, with rounded ends. The swollen ones sit on the bar's own rows (every 7px
+  // from the top of the bar, from the same left edge, so each lies over the line it belongs to); a short bell shape sets how
+  // far each one reaches, and each row keeps its own element so the lengths ease from row to row as the pointer moves.
+  const PITCH = 7, ROWS = 9, SWELL = 16, SPREAD_PX = 11;
   const lens = document.createElement('div');
   lens.className = 'scroll-lens';
   lens.setAttribute('aria-hidden', 'true');
+  const lines = Array.from({ length: ROWS }, () => lens.appendChild(document.createElement('i')));
   document.body.append(lens);
   function swell(box, y) {
-    const near = Math.max(0, Math.round((y - box.top - REACH) / PITCH)) * PITCH;
-    const height = Math.min(REACH * 2, box.height - near);
-    if (height <= 0) { delete lens.dataset.shown; return; }
-    const local = y - box.top - near; // where the pointer is inside the lens
-    const points = [`0px 0px`];
-    for (let at = 0; at <= height; at += 4) points.push(`${(7 + SWELL * Math.exp(-(((at - local) / 15) ** 2))).toFixed(1)}px ${at}px`);
-    points.push(`0px ${height}px`);
-    Object.assign(lens.style, { left: (box.left + (box.width - 7) / 2) + 'px', top: (box.top + near) + 'px', width: WIDTH + 'px', height: height + 'px', clipPath: `polygon(${points.join(', ')})` });
+    const center = Math.round((y - box.top) / PITCH);
+    lens.style.left = (box.left + (box.width - 7) / 2) + 'px';
+    for (let offset = -(ROWS >> 1); offset <= (ROWS >> 1); offset++) {
+      const row = center + offset;
+      const line = lines[((row % ROWS) + ROWS) % ROWS];
+      const top = row * PITCH;
+      if (row < 0 || top > box.height - 2) { line.style.width = '0px'; continue; }
+      const reach = Math.exp(-((((top - (y - box.top)) / SPREAD_PX)) ** 2));
+      line.style.top = (box.top + top) + 'px';
+      line.style.width = (7 + SWELL * reach).toFixed(1) + 'px';
+      line.style.opacity = (0.3 + 0.7 * reach).toFixed(2);
+    }
     lens.dataset.shown = '1';
   }
   const words = (row) => (row?.querySelector('.message-body')?.textContent ?? row?.textContent ?? '').replace(/\s+/g, ' ').trim();

@@ -29,6 +29,7 @@
 .scroll-peek p { display: -webkit-box; margin: 0; overflow: hidden; color: var(--text-muted); font-size: 13px; font-weight: 400; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .scroll-peek p[hidden] { display: none; }
 
-/* The lens over the ticks of the chat's scroll bar: the same lines as the bar's own, brighter toward the pointer. */
-.scroll-lens { position: fixed; z-index: 2; pointer-events: none; opacity: 0; background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--tone-ink, #ffffff) 70%, transparent) 0 1px, transparent 1px 7px); -webkit-mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent); transition: opacity 200ms ease; }
+/* The lens over the ticks of the chat's scroll bar: rounded lines on the bar's own rows, longer and brighter toward the pointer. */
+.scroll-lens { position: fixed; top: 0; z-index: 2; width: 0; height: 0; pointer-events: none; opacity: 0; transition: opacity 200ms ease; }
 .scroll-lens[data-shown] { opacity: 1; }
+.scroll-lens i { position: fixed; left: inherit; display: block; width: 0; height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--tone-ink, #ffffff) 78%, transparent); transition: width 110ms ease-out, opacity 110ms ease-out; }
