@@ -1,0 +1,50 @@
+/* Motion: things ease in and out instead of popping, in the same spring-like feel as the glass surfaces.
+   Rules that already set their own transition or animation keep it (the defaults below have no specificity).
+   Everything is off when the system asks for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --ease-out: cubic-bezier(.16, 1, .3, 1);
+    --ease-spring: cubic-bezier(.34, 1.36, .64, 1);
+    --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  }
+
+  /* Hover, focus and press feedback for anything clickable */
+  :where(button, a, summary, select, input, textarea, [role='button'], [role='tab'], [role='menuitem'], .chat-link, .tab) {
+    transition: background-color 180ms ease, color 180ms ease, border-color 200ms ease, box-shadow 240ms ease, opacity 180ms ease, transform 260ms var(--ease-spring);
+  }
+  :where(.icon-button, .send, #send-message, .model-picker, .tab-close, .remove-file):active:not(:disabled) { transform: scale(.94); transition-duration: 90ms; }
+  :where(.settings-nav button, .chat-link, .tab-menu button, .mode-menu-row):active:not(:disabled) { transform: scale(.985); transition-duration: 90ms; }
+
+  /* Dialogs: rise and fade in, sink and fade out; the dimmed backdrop fades with them */
+  :is(.modal, .image-workspace) {
+    opacity: 0;
+    transform: translateY(12px) scale(.965);
+    transition: opacity 240ms ease, transform 420ms var(--ease-out), overlay 420ms allow-discrete, display 420ms allow-discrete;
+  }
+  :is(.modal, .image-workspace)[open] { opacity: 1; transform: none; }
+  @starting-style { :is(.modal, .image-workspace)[open] { opacity: 0; transform: translateY(12px) scale(.965); } }
+  :is(.modal, .image-workspace)::backdrop {
+    opacity: 0;
+    transition: opacity 320ms ease, overlay 420ms allow-discrete, display 420ms allow-discrete;
+  }
+  :is(.modal, .image-workspace)[open]::backdrop { opacity: 1; }
+  @starting-style { :is(.modal, .image-workspace)[open]::backdrop { opacity: 0; } }
+  .editor-completion-dialog { transition-duration: 140ms, 200ms, 200ms, 200ms; }
+
+  /* Popover menus */
+  :is(.mode-menu, .tab-menu) {
+    opacity: 0;
+    transform: translateY(8px) scale(.97);
+    transition: opacity 160ms ease, transform 300ms var(--ease-out), overlay 300ms allow-discrete, display 300ms allow-discrete;
+  }
+  :is(.mode-menu, .tab-menu):popover-open { opacity: 1; transform: none; }
+  @starting-style { :is(.mode-menu, .tab-menu):popover-open { opacity: 0; transform: translateY(8px) scale(.97); } }
+
+  /* Things that appear in place: attachments, the changes pill, the scroll-to-latest button, the tool strip */
+  :is(.attachments li, #composer-changes, #scroll-latest, .composer-tools) {
+    transition: opacity 240ms ease, transform 360ms var(--ease-out), background-color 180ms ease, border-color 200ms ease, box-shadow 240ms ease;
+  }
+  @starting-style { :is(.attachments li, #composer-changes, #scroll-latest, .composer-tools) { opacity: 0; transform: translateY(8px) scale(.94); } }
+
+  /* The "chat message arrives" entry is done in motion.js (only for live messages, not for a loaded history). */
+}
