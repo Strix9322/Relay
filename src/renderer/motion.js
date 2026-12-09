@@ -85,6 +85,17 @@
     for (const chunk of state.chunks) wrapRange(kids[chunk.index], chunk.from, chunk.to, now - chunk.start);
   }
 
+  // The strip under a finished answer (copy, retry, branch, tokens and cost, time): the strip rises into place and its parts
+  // follow one after another; parts that are added to it later (the numbers arrive after the icons) fade in on their own.
+  const rise = [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }];
+  function stripIn(strip) {
+    strip.animate(rise, { duration: 420, easing: settle });
+    [...strip.children].forEach((part, index) => part.animate(rise, { duration: 420, delay: 60 + index * 55, easing: settle, fill: 'backwards' }));
+  }
+  function partIn(part) {
+    part.animate([{ opacity: 0, transform: 'translateX(-5px)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: settle });
+  }
+
   function blocksIn(body) {
     const kids = [...body.children];
     let state = streams.get(body);
@@ -178,6 +189,15 @@
       if (record.target === log) {
         for (const node of record.addedNodes) if (node.nodeType === 1 && node.classList.contains('chat-message')) added.push(node);
       } else if (record.target.classList?.contains('message-body')) bodies.add(record.target);
+      else if (record.addedNodes.length) {
+        const row = record.target.closest?.('.chat-message');
+        if (!row?._live || !row.classList.contains('assistant')) continue; // only under an answer that arrived just now
+        for (const node of record.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.classList.contains('message-actions')) stripIn(node);
+          else if (record.target.classList?.contains('message-actions')) partIn(node);
+        }
+      }
     }
     if (added.length && added.length <= 2) added.forEach(messageIn);
     bodies.forEach(blocksIn);
