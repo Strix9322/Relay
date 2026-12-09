@@ -1079,7 +1079,7 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 4px;
 /* Attachments sit above the prompt; images show as thumbnails */
 .attachments { padding: 10px 12px 0; }
 .attachments li.attachment-image { position: relative; padding: 0; border-radius: 10px; overflow: hidden; }
-.attachment-image img { display: block; width: 64px; height: 64px; object-fit: cover; }
+.attachment-image img { display: block; width: 64px; height: 64px; object-fit: cover; cursor: zoom-in; }
 .attachment-image .remove-file { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; background: #000b; color: #fff; font-size: 11px; opacity: 0; transition: opacity 120ms; }
 .attachment-image:hover .remove-file, .attachment-image .remove-file:focus-visible { opacity: 1; }
 .message-images { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }

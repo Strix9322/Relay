@@ -121,6 +121,7 @@ function addAttachment(file) {
     preview = document.createElement('img');
     preview.alt = file.name;
     preview.src = URL.createObjectURL(file);
+    if (typeof makeImageInspectable === 'function') makeImageInspectable(preview, file.name); // a click opens the full preview
     item.append(preview);
   } else {
     const info = describeFile(file);

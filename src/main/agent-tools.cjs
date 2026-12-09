@@ -158,7 +158,7 @@ function toolsFor(mode, { light = false, web = true, codeSuggest = false, whiteb
 }
 
 function askUserTool() {
-  return tool('ask_user', 'Ask the user 1 to 5 short clarifying questions (2 to 4 concise options each) above the input box when genuinely unsure and a user decision would materially change the result. The user may answer, type a custom reply, or skip all questions (if skipped, proceed with sensible defaults). Do not use for trivial questions.', {
+  return tool('ask_user', 'Ask the user 1 to 5 short clarifying questions (2 to 4 concise options each) above the input box only when the request is truly ambiguous and a wrong guess would waste real work or cannot be undone. The user may answer, type a custom reply, or skip all questions (if skipped, proceed with sensible defaults). Never use for greetings, typos, short or vague messages or anything you can reasonably assume: just reply or proceed.', {
     questions: {
       type: 'array',
       description: '1 to 5 clarifying questions.',
@@ -477,7 +477,7 @@ async function runTool(call, context) {
       if (typeof context.askUser !== 'function') return { skipped: true, answers: {}, note: 'Interactive questions are unavailable here; proceed with sensible defaults.' };
       const questions = normalizeQuestions(args);
       if (!questions.length) return { error: 'Provide 1 to 5 questions, each with 2 to 4 options.' };
-      report({ label: 'Asking User' });
+      report({ label: questions.length === 1 ? 'Asking User · ' + questions[0].question.slice(0, 60) : `Asking User · ${questions.length} Questions` });
       const response = await context.askUser({ questions });
       if (!response || response.skipped) {
         return { skipped: true, answers: {}, note: 'The user skipped the questions. Proceed using sensible defaults.' };
