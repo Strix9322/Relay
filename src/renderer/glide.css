@@ -18,7 +18,7 @@
 
 /* The items hand their selection over to the marker. */
 .glide-on .rail-button[aria-pressed='true']::before { display: none; }
-.glide-on.glide-pill :is(button, [role='tab'], [role='radio']):is([aria-pressed='true'], [aria-current='page'], [aria-selected='true'], [aria-checked='true']) { background: transparent !important; box-shadow: none !important; border-color: transparent !important; }
+.glide-on.glide-pill :is(button, [role='tab'], [role='radio']):is([aria-pressed='true'], [aria-current='page'], [aria-selected='true'], [aria-checked='true'], [data-on]) { background: transparent !important; box-shadow: none !important; border-color: transparent !important; }
 .glide-on.glide-underline [role='tab'][aria-selected='true'] { border-bottom-color: transparent !important; }
 .glide-on.glide-tabs .tab-cell[data-active] { background: transparent !important; box-shadow: none !important; }
 

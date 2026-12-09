@@ -349,6 +349,7 @@
   };
   whenPresent('#home-project-tabs', (host) => slidingSelector({ host, item: 'button', isActive: (el) => el.getAttribute('aria-selected') === 'true', kind: 'pill', hostClass: 'glide-pill', color: 'backgroundColor' }));
   whenPresent('#home-filters', (host) => slidingSelector({ host, item: '.home-filter', isActive: (el) => el.getAttribute('aria-pressed') === 'true', kind: 'pill', hostClass: 'glide-pill', color: 'backgroundColor' }));
+  whenPresent('.home-links', (host) => slidingSelector({ host, item: 'button', isActive: (el) => el.hasAttribute('data-on'), kind: 'pill', hostClass: 'glide-pill', color: 'backgroundColor', attrs: ['data-on'] }));
   whenPresent('#reasoning-list', (host) => slidingSelector({ host, item: 'button', isActive: (el) => el.getAttribute('aria-checked') === 'true', kind: 'pill', hostClass: 'glide-pill', color: 'backgroundColor' }));
   // The highlight in the model list follows the pointer and the keyboard from row to row.
   whenPresent('#model-list', (host) => slidingSelector({ host, item: '.model-option', isActive: (el) => el.matches(':hover') || (!host.matches(':hover') && el.classList.contains('active')), kind: 'hover', hostClass: 'glide-hover', attrs: ['class'], events: ['pointerover', 'pointerleave'] }));

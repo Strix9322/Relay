@@ -113,19 +113,26 @@
   background: color-mix(in srgb, var(--surface-hover) 72%, transparent);
 }
 :root:root .conn-project-tab[aria-selected='true'] {
-  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 86%, transparent);
+  background-color: color-mix(in srgb, var(--surface-2) 86%, transparent);
+  background-image: var(--glass-sheen-soft);
   border-color: var(--glass-edge);
   box-shadow: var(--glass-light);
 }
 :root:root :is(.home-project[data-on], .home-links button[data-on]) {
   border-radius: 9px;
-  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 78%, transparent);
+  background-color: color-mix(in srgb, var(--surface-2) 78%, transparent);
+  background-image: var(--glass-sheen-soft);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 0 0 1px var(--glass-edge);
 }
 :root:root .home-filter[aria-pressed='true'] {
-  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 84%, transparent);
+  background-color: color-mix(in srgb, var(--surface-2) 84%, transparent);
+  background-image: var(--glass-sheen-soft);
   border-color: var(--glass-edge);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
+}
+:root:root .glide-mark[data-kind='pill'] {
+  background-image: var(--glass-sheen-soft);
+  box-shadow: inset 0 0 0 1px var(--glass-edge), var(--glass-light);
 }
 :root:root :is(.home-attach-card, .conn-app, .skill-card, .skills-cli-row, .skills-empty, .memory-empty, .memory-add-card) {
   border-radius: 12px;
@@ -134,12 +141,14 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
 }
 :root:root :is(.skills-filter-chip, .skills-btn:not(.primary), .skills-provider-pill) {
-  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 55%, transparent);
+  background-color: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  background-image: var(--glass-sheen-soft);
   border-color: var(--glass-edge);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
 }
 :root:root :is(.skills-filter-chip[aria-pressed='true'], .skills-provider-pill[aria-pressed='true']) {
-  background: var(--glass-sheen-soft), color-mix(in srgb, var(--accent) 18%, var(--surface-2));
+  background-color: color-mix(in srgb, var(--accent) 18%, var(--surface-2));
+  background-image: var(--glass-sheen-soft);
   border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-edge));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%);
 }
