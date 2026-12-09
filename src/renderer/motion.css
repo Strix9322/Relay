@@ -15,6 +15,9 @@
   :where(.icon-button, .send, #send-message, .model-picker, .tab-close, .remove-file):active:not(:disabled) { transform: scale(.94); transition-duration: 90ms; }
   :where(.settings-nav button, .chat-link, .tab-menu button, .mode-menu-row):active:not(:disabled) { transform: scale(.985); transition-duration: 90ms; }
 
+  /* The changes pill and the to-newest arrow are moved frame by frame by scroll-drop.js: easing their transform would make them lag behind it. */
+  :root:root :is(#composer-changes, #scroll-latest) { transition: background-color 180ms ease, color 180ms ease, border-color 200ms ease, box-shadow 240ms ease; }
+
   /* Dialogs: rise and fade in, sink and fade out; the dimmed backdrop fades with them */
   :is(.modal, .image-workspace) {
     opacity: 0;
@@ -40,11 +43,11 @@
   :is(.mode-menu, .tab-menu):popover-open { opacity: 1; transform: none; }
   @starting-style { :is(.mode-menu, .tab-menu):popover-open { opacity: 0; transform: translateY(8px) scale(.97); } }
 
-  /* Things that appear in place: attachments, the changes pill, the scroll-to-latest button, the tool strip */
-  :is(.attachments li, #composer-changes, #scroll-latest, .composer-tools) {
+  /* Things that appear in place: attachments and the tool strip (the changes pill and the to-newest arrow are moved frame by frame by scroll-drop.js, so they must not be eased here) */
+  :is(.attachments li, .composer-tools) {
     transition: opacity 240ms ease, transform 360ms var(--ease-out), background-color 180ms ease, border-color 200ms ease, box-shadow 240ms ease;
   }
-  @starting-style { :is(.attachments li, #composer-changes, #scroll-latest, .composer-tools) { opacity: 0; transform: translateY(8px) scale(.94); } }
+  @starting-style { :is(.attachments li, .composer-tools) { opacity: 0; transform: translateY(8px) scale(.94); } }
 
   /* The "chat message arrives" entry is done in motion.js (only for live messages, not for a loaded history). */
 }
