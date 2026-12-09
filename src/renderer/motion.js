@@ -13,6 +13,7 @@
   const streams = new WeakMap();
 
   function messageIn(node) {
+    node._live = true;
     const fromRight = node.classList.contains('user');
     const side = (fromRight ? 1 : -1) * between(2, 9);
     node.animate([
@@ -21,9 +22,10 @@
     ], { duration: between(380, 560), easing: spring });
   }
 
-  // Text of an answer that is still being written fades in where it was added. The block is rebuilt on every update, so
-  // the pieces that are still fading are wrapped again and carry on from where they were.
-  const FADE = 520;
+  // Text of an answer that is being written appears word by word: each word fades in a little after the one before it. The
+  // block is rebuilt on every update, so the words that are still fading are wrapped again and carry on from where they were.
+  const WORD_STEP = 26, WORD_TIME = 420, SPREAD = 520, FADE = SPREAD + WORD_TIME;
+  const textual = new Set(['P', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE']);
   const lengthsOf = (kids) => kids.map((kid) => kid.textContent.length);
   function wrapRange(block, from, to, elapsed) {
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
@@ -31,26 +33,40 @@
     let position = 0;
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const length = node.nodeValue.length;
-      const start = Math.max(from, position), end = Math.min(to, position + length);
-      if (end > start && !node.parentElement?.closest('.katex')) pieces.push([node, start - position, end - position]);
+      const first = Math.max(from, position), last = Math.min(to, position + length);
+      if (last > first && !node.parentElement?.closest('.katex')) pieces.push([node, first - position, last - position]);
       position += length;
       if (position >= to) break;
     }
-    for (const [node, start, end] of pieces) {
-      const middle = start > 0 ? node.splitText(start) : node;
-      if (end - start < middle.nodeValue.length) middle.splitText(end - start);
-      const span = document.createElement('span');
-      middle.replaceWith(span);
-      span.append(middle);
-      const fade = span.animate([{ opacity: 0, filter: 'blur(2px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: FADE, easing: 'cubic-bezier(.22, 1, .36, 1)' });
-      fade.currentTime = elapsed;
+    let order = 0;
+    for (const [node, first, last] of pieces) {
+      const middle = first > 0 ? node.splitText(first) : node;
+      if (last - first < middle.nodeValue.length) middle.splitText(last - first);
+      const parts = middle.nodeValue.match(/\S+\s*|\s+/g) ?? [];
+      const fragment = document.createDocumentFragment();
+      for (const part of parts) {
+        const span = document.createElement('span');
+        span.textContent = part;
+        if (part.trim()) {
+          const motion = span.animate([{ opacity: 0, filter: 'blur(3px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: WORD_TIME, delay: Math.min(order * WORD_STEP, SPREAD), easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' });
+          motion.currentTime = elapsed;
+          order++;
+        }
+        fragment.append(span);
+      }
+      middle.replaceWith(fragment);
     }
   }
   function textFade(state, kids, now) {
     const was = state.lengths ?? [];
     kids.forEach((kid, index) => {
-      if (index >= state.count) return; // a new block comes in whole, see below
-      const length = kid.textContent.length, before = was[index] ?? length;
+      const length = kid.textContent.length;
+      if (index >= state.count) {
+        // A new block of text: its words come in one by one (other blocks come in whole, see below).
+        if (textual.has(kid.tagName) && length > 0 && length <= 700) (state.chunks ??= []).push({ index, from: 0, to: length, start: now });
+        return;
+      }
+      const before = was[index] ?? length;
       if (length > before && length - before <= 500) (state.chunks ??= []).push({ index, from: before, to: length, start: now });
     });
     state.lengths = lengthsOf(kids);
@@ -60,14 +76,19 @@
 
   function blocksIn(body) {
     const kids = [...body.children];
-    const state = streams.get(body);
-    if (!state) { streams.set(body, { count: kids.length, running: new Map(), lengths: lengthsOf(kids), chunks: [] }); return; }
+    let state = streams.get(body);
+    if (!state) {
+      const live = Boolean(body.closest('.chat-message')?._live); // a message that arrived just now, not one loaded from history
+      state = { count: live ? 0 : kids.length, running: new Map(), lengths: live ? kids.map(() => 0) : lengthsOf(kids), chunks: [] };
+      streams.set(body, state);
+      if (!live) return;
+    }
     const now = performance.now();
     if (kids.length - state.count > 6) { state.count = kids.length; state.running.clear(); state.lengths = lengthsOf(kids); state.chunks = []; return; } // a whole answer at once: no wave
     textFade(state, kids, now);
     kids.forEach((kid, index) => {
       let run = state.running.get(index);
-      if (!run && index >= state.count) {
+      if (!run && index >= state.count && !textual.has(kid.tagName)) {
         run = { start: now, delay: between(0, 90), duration: between(320, 520), dx: between(-4, 4), dy: between(6, 12), turn: between(-.3, .3) };
         state.running.set(index, run);
       }
@@ -409,6 +430,26 @@
   const text = document.createElement('p');
   card.append(title, text);
   document.body.append(card);
+
+  // The ticks swell toward the pointer like a lens. They are the bar's own ticks, repeated: the same 7px lines, in the same
+  // places (the lens starts on a multiple of 7 from the top of the bar, at the same left edge), cut to a smooth bell shape by
+  // a clip path, so every line stays on its row and only its length changes.
+  const PITCH = 7, REACH = 35, SWELL = 20, WIDTH = 8 + SWELL;
+  const lens = document.createElement('div');
+  lens.className = 'scroll-lens';
+  lens.setAttribute('aria-hidden', 'true');
+  document.body.append(lens);
+  function swell(box, y) {
+    const near = Math.max(0, Math.round((y - box.top - REACH) / PITCH)) * PITCH;
+    const height = Math.min(REACH * 2, box.height - near);
+    if (height <= 0) { delete lens.dataset.shown; return; }
+    const local = y - box.top - near; // where the pointer is inside the lens
+    const points = [`0px 0px`];
+    for (let at = 0; at <= height; at += 4) points.push(`${(7 + SWELL * Math.exp(-(((at - local) / 15) ** 2))).toFixed(1)}px ${at}px`);
+    points.push(`0px ${height}px`);
+    Object.assign(lens.style, { left: (box.left + (box.width - 7) / 2) + 'px', top: (box.top + near) + 'px', width: WIDTH + 'px', height: height + 'px', clipPath: `polygon(${points.join(', ')})` });
+    lens.dataset.shown = '1';
+  }
   const words = (row) => (row?.querySelector('.message-body')?.textContent ?? row?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const rowsOf = () => [...chat.querySelectorAll(':scope > .chat-message')];
   let frame = 0, lastY = 0;
@@ -436,9 +477,10 @@
     const height = card.offsetHeight;
     card.style.left = Math.round(box.right + 14) + 'px';
     card.style.top = Math.round(Math.min(window.innerHeight - height - 8, Math.max(8, lastY - height / 2))) + 'px';
+    swell(box, lastY);
   }
   bar.addEventListener('pointermove', (event) => { lastY = event.clientY; if (!frame) frame = requestAnimationFrame(show); });
   bar.addEventListener('pointerenter', (event) => { lastY = event.clientY; if (!frame) frame = requestAnimationFrame(show); });
-  bar.addEventListener('pointerleave', () => { delete card.dataset.shown; });
-  bar.addEventListener('pointerup', () => { if (!bar.matches(':hover')) delete card.dataset.shown; });
+  bar.addEventListener('pointerleave', () => { delete card.dataset.shown; delete lens.dataset.shown; });
+  bar.addEventListener('pointerup', () => { if (!bar.matches(':hover')) { delete card.dataset.shown; delete lens.dataset.shown; } });
 })();
