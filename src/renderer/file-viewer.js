@@ -255,16 +255,24 @@
       }
 
       const sized = (index) => { const [w, h] = sizes[index]; return rotation % 180 ? [h, w] : [w, h]; };
-      function layout() {
+      // Page sizes change at once; what is already drawn is stretched to the new size (a little soft) instead of leaving
+      // blank pages, and the sharp pages are drawn once the zooming has paused. A turn of the pages starts from blank ones.
+      let sharpTimer = 0;
+      function layout({ blank = false, now = false } = {}) {
         holders.forEach((holder, index) => {
           const [w, h] = sized(index);
-          holder.style.width = Math.round(w * scale) + 'px';
-          holder.style.height = Math.round(h * scale) + 'px';
+          const width = Math.round(w * scale), height = Math.round(h * scale);
+          holder.style.width = width + 'px';
+          holder.style.height = height + 'px';
+          if (blank) { holder.replaceChildren(); return; }
+          for (const node of holder.children) {
+            if (node.classList.contains('textLayer')) node.hidden = true;
+            else { node.style.width = width + 'px'; node.style.height = height + 'px'; }
+          }
         });
         zoomLabel.textContent = Math.round(scale / cssPerPoint * 100) + '%';
-        rendered.clear();
-        for (const holder of holders) holder.replaceChildren();
-        observe();
+        clearTimeout(sharpTimer);
+        sharpTimer = setTimeout(() => { rendered.clear(); update(); }, blank || now ? 0 : 160);
       }
       async function draw(index) {
         if (rendered.has(index)) return;
@@ -273,7 +281,9 @@
         const page = await doc.getPage(index + 1);
         if (rendered.get(index) !== mark) return;
         const viewport = page.getViewport({ scale, rotation });
-        const ratio = window.devicePixelRatio || 1;
+        // A very large page is drawn with fewer pixels than the screen has: it would cost far more than it shows.
+        let ratio = window.devicePixelRatio || 1;
+        if (viewport.width * viewport.height * ratio * ratio > 12e6) ratio = Math.sqrt(12e6 / (viewport.width * viewport.height));
         const canvas = el('canvas');
         canvas.width = Math.floor(viewport.width * ratio);
         canvas.height = Math.floor(viewport.height * ratio);
@@ -292,31 +302,59 @@
           await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport }).render();
         } catch { /* a page that cannot be drawn stays blank */ }
       }
-      let observer = null;
-      function observe() {
-        observer?.disconnect();
-        observer = new IntersectionObserver((entries) => { for (const entry of entries) if (entry.isIntersecting) void draw(holders.indexOf(entry.target)); }, { root: scroller, rootMargin: '700px 0px' });
-        for (const holder of holders) observer.observe(holder);
+      // Which pages are on screen is worked out from where they sit (a binary search, since the pages follow each other): no
+      // observer and no walk over all pages on every scroll.
+      const firstBelow = (y) => { let low = 0, high = holders.length - 1, found = holders.length; while (low <= high) { const mid = (low + high) >> 1; if (holders[mid].offsetTop + holders[mid].offsetHeight >= y) { found = mid; high = mid - 1; } else low = mid + 1; } return found; };
+      const lastAbove = (y) => { let low = 0, high = holders.length - 1, found = -1; while (low <= high) { const mid = (low + high) >> 1; if (holders[mid].offsetTop <= y) { found = mid; low = mid + 1; } else high = mid - 1; } return found; };
+      const queue = new Set();
+      let drawing = 0;
+      function pump() {
+        // Two pages at a time, the one nearest to the reader first.
+        while (drawing < 2 && queue.size) {
+          const centre = currentPage();
+          let best = -1;
+          for (const index of queue) if (best < 0 || Math.abs(index - centre) < Math.abs(best - centre)) best = index;
+          queue.delete(best);
+          drawing++;
+          draw(best).finally(() => { drawing--; pump(); });
+        }
       }
-      here?.cleanups.push(() => observer?.disconnect());
+      function update() {
+        const top = scroller.scrollTop, bottom = top + scroller.clientHeight;
+        const from = firstBelow(top - 900), to = lastAbove(bottom + 900);
+        for (const index of queue) if (index < from || index > to) queue.delete(index);
+        for (let index = from; index <= to; index++) if (!rendered.has(index)) queue.add(index);
+        // Pages far from the screen give their pictures back, so a long document does not fill the memory.
+        const farFrom = firstBelow(top - 3200), farTo = lastAbove(bottom + 3200);
+        for (const index of [...rendered.keys()]) if (index < farFrom || index > farTo) { rendered.delete(index); holders[index]?.replaceChildren(); }
+        pump();
+      }
+      here?.cleanups.push(() => { clearTimeout(sharpTimer); queue.clear(); });
       function currentPage() {
         const top = scroller.scrollTop + scroller.clientHeight * 0.3;
-        let found = 0;
-        holders.forEach((holder, index) => { if (holder.offsetTop <= top) found = index; });
+        let low = 0, high = holders.length - 1, found = 0;
+        while (low <= high) { const mid = (low + high) >> 1; if (holders[mid].offsetTop <= top) { found = mid; low = mid + 1; } else high = mid - 1; }
         return found;
       }
       const goTo = (index) => { const target = Math.min(Math.max(index, 0), shownPages - 1); holders[target]?.scrollIntoView({ block: 'start' }); pageInput.value = String(target + 1); };
       function fitWidth() { scale = Math.max(0.3, (scroller.clientWidth - 32) / sized(0)[0]); }
-      function zoom(factor) {
-        const keep = currentPage();
+      // Zooming keeps the point under the pointer (or the middle of the view) where it is, rather than jumping to a page top.
+      function zoom(factor, anchor = scroller.clientHeight / 2) {
+        const before = scale;
         scale = Math.min(6, Math.max(0.3, scale * factor));
+        if (scale === before) return;
+        const target = (scroller.scrollTop + anchor) * (scale / before) - anchor;
         layout();
-        goTo(keep);
+        scroller.scrollTop = target;
       }
-      scroller.addEventListener('scroll', () => { if (document.activeElement !== pageInput) pageInput.value = String(currentPage() + 1); }, { passive: true });
+      let scrollFrame = 0;
+      scroller.addEventListener('scroll', () => {
+        if (scrollFrame) return;
+        scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; if (document.activeElement !== pageInput) pageInput.value = String(currentPage() + 1); update(); });
+      }, { passive: true });
       pageInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { goTo(parseInt(pageInput.value, 10) - 1); pageInput.blur(); } });
       pageInput.addEventListener('focus', () => pageInput.select());
-      scroller.addEventListener('wheel', (event) => { if (event.ctrlKey) { event.preventDefault(); zoom(event.deltaY < 0 ? 1.1 : 1 / 1.1); } }, { passive: false });
+      scroller.addEventListener('wheel', (event) => { if (event.ctrlKey) { event.preventDefault(); zoom(Math.exp(-event.deltaY * 0.0022), event.clientY - scroller.getBoundingClientRect().top); } }, { passive: false });
 
       // ----- the drawing bar (compact, under the page bar)
       const redrawAll = () => { for (const canvas of scroller.querySelectorAll('.pdf-ink')) canvas.redraw?.(); };
@@ -354,8 +392,8 @@
         pageInput, pageCount,
         el('span', { class: 'vm-spacer' }),
         tool('minus', 'Zoom out', () => zoom(1 / 1.2)), zoomLabel, tool('plus', 'Zoom in', () => zoom(1.2)),
-        tool('arrows-out-line-horizontal', 'Fit to width', () => { const keep = currentPage(); fitWidth(); layout(); goTo(keep); }),
-        tool('arrow-clockwise', 'Rotate', () => { const keep = currentPage(); rotation = (rotation + 90) % 360; layout(); goTo(keep); }),
+        tool('arrows-out-line-horizontal', 'Fit to width', () => { const keep = currentPage(); fitWidth(); layout({ now: true }); goTo(keep); }),
+        tool('arrow-clockwise', 'Rotate', () => { const keep = currentPage(); rotation = (rotation + 90) % 360; layout({ blank: true }); goTo(keep); }),
         draw2);
       const view = el('div', { class: 'pdf-view' }, bar, inkBar, scroller);
 
@@ -391,7 +429,7 @@
       }
       if (total > pageLimit) scroller.append(note(`Showing the first ${pageLimit} of ${total} pages. Open the file to see everything.`));
       // PDFs open at 56 %; the rotate button keeps the zoom, "Fit to width" is one click away.
-      requestAnimationFrame(() => { scale = 0.56 * cssPerPoint; layout(); });
+      requestAnimationFrame(() => { scale = 0.56 * cssPerPoint; layout({ now: true }); });
       return view;
     },
     image(file) {
