@@ -717,3 +717,43 @@
   const preview = document.getElementById('image-preview');
   if (preview) new MutationObserver(() => { const s = state(preview); s.scale = 1; s.x = 0; s.y = 0; paint(preview, s, false); }).observe(preview, { attributes: true, attributeFilter: ['src'] });
 })();
+
+// Opening or closing a side panel (the PDF viewer, a document, the terminal) narrows or widens the chat, and the text wraps
+// differently. The line the reader was on must not move: the message at the top of the view is remembered before the panel
+// starts and put back at the same place on every frame of the slide and once more when it is over.
+(() => {
+  const log = document.getElementById('chat-log');
+  if (!log) return;
+  const root = document.documentElement;
+  let anchor = null, frame = 0, settle = 0;
+  const atEnd = () => log.scrollHeight - log.clientHeight - log.scrollTop <= 4;
+  function capture() {
+    anchor = null;
+    if (log.hidden || atEnd()) return; // at the end of the chat the chat itself keeps to the end
+    const view = log.getBoundingClientRect();
+    for (const row of log.children) {
+      const box = row.getBoundingClientRect();
+      if (box.bottom > view.top + 4) { anchor = { row, offset: box.top - view.top }; return; }
+    }
+  }
+  function hold() {
+    if (!anchor || !anchor.row.isConnected || log.hidden) return;
+    const delta = anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+    if (Math.abs(delta) > 0.5) log.scrollTop += delta;
+  }
+  function follow() {
+    hold();
+    if (root.hasAttribute('data-panel-sliding')) frame = requestAnimationFrame(follow);
+    else frame = 0;
+  }
+  window.relayChatAnchor = { capture, hold };
+  new MutationObserver(() => {
+    if (root.hasAttribute('data-panel-sliding')) { if (!frame) frame = requestAnimationFrame(follow); }
+    else {
+      // The slide is over: the whole chat is laid out once more, so the place is put back after that too.
+      hold();
+      clearTimeout(settle);
+      settle = setTimeout(() => { hold(); anchor = null; }, 120);
+    }
+  }).observe(root, { attributes: true, attributeFilter: ['data-panel-sliding'] });
+})();

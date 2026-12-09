@@ -382,7 +382,12 @@ async function loadCatalog(provider, force = false) {
     .then(async (models) => {
       catalogs.set(provider, models);
       if (provider === 'openrouter') {
-        openrouterInfo = await providersApi.modelInfo('openrouter').catch(() => ({}));
+        // The extra details (kind and price of each model) follow in the background: the list itself must not wait for them,
+        // or a slow answer would leave "Loading models…" on screen.
+        void providersApi.modelInfo('openrouter').catch(() => ({})).then((info) => {
+          openrouterInfo = info;
+          if (modelMenu.matches(':popover-open')) void renderModelList();
+        });
         void refreshOpenrouterBalance();
       }
       return models;
@@ -575,7 +580,7 @@ const modelFilters = document.createElement('div');
 modelFilters.id = 'model-filters';
 modelFilters.className = 'model-filters';
 modelFilters.hidden = true;
-modelStatus.before(modelFilters);
+modelList.after(modelFilters); // one compact line under the list
 function renderModelFilters(tab, entries) {
   modelFilters.hidden = tab !== 'openrouter';
   if (tab !== 'openrouter') return;

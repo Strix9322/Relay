@@ -11,6 +11,7 @@
   // show: true to open, false to close. Resolves when the animation is over and the panel is in its final state.
   window.slidePanel = function slidePanel(panel, show, { before, after, fade = false, axis = 'x' } = {}) {
     panel._slide?.cancel();
+    window.relayChatAnchor?.capture(); // what the reader is looking at in the chat, before the chat is narrowed or widened
     const finish = () => {
       sliding(false);
       panel.classList.remove('sliding');

@@ -528,6 +528,7 @@
 :root[data-light] .approval-inline[data-state='allowed'] .approval-line > i { color: var(--success); }
 :root[data-light] .approval-inline[data-state='denied'] { border-color: color-mix(in srgb, hsl(354 85% 43%) 26.7%, transparent); }
 :root[data-light] .approval-inline[data-state='denied'] .approval-line > i { color: var(--danger); }
+:root[data-light] .model-filters { border-top: 1px solid var(--line); }
 :root[data-light] .model-chip { border: 1px solid var(--line-strong); background: transparent; color: var(--text-muted); }
 :root[data-light] .model-chip:hover { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] .model-chip[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
@@ -2086,6 +2087,7 @@
 :root[data-palette] .approval-inline[data-state='allowed'] .approval-line > i { color: var(--success); }
 :root[data-palette] .approval-inline[data-state='denied'] { border-color: color-mix(in srgb, rgb(255 107 122) 26.7%, transparent); }
 :root[data-palette] .approval-inline[data-state='denied'] .approval-line > i { color: var(--danger); }
+:root[data-palette] .model-filters { border-top: 1px solid var(--line); }
 :root[data-palette] .model-chip { border: 1px solid var(--line-strong); background: transparent; color: var(--text-muted); }
 :root[data-palette] .model-chip:hover { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] .model-chip[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
