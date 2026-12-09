@@ -54,6 +54,7 @@
     ],
     "win": {
       "icon": "logos/relay.ico",
+      "artifactName": "Relay-win-x64.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -74,9 +75,6 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "Relay-Setup-${version}.${ext}"
-    },
-    "zip": {
-      "artifactName": "Relay-win-x64.${ext}"
     }
   }
 }
