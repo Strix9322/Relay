@@ -321,7 +321,8 @@ function renderTurnStats() {
     item.dataset.optional = '1';
     groupB.append(item);
   }
-  turnStats.replaceChildren(groupA, groupB);
+  // With the statistics switched off (Settings > Appearance) only the context left remains here; the mode sits beside it.
+  turnStats.replaceChildren(...(settingsControls['show-chat-stats']?.checked === false ? [] : [groupA, groupB]));
   const windowSize = last.contextWindow ?? knownContextWindow(last.provider, last.model);
   if (windowSize && last.contextTokens) {
     const percent = Math.min(100, Math.max(0, Math.round(100 * last.contextTokens / windowSize)));
@@ -343,6 +344,7 @@ function renderTurnStats() {
   turnStats.hidden = false;
   syncContextPanel();
 }
+settingsControls['show-chat-stats']?.addEventListener('change', () => renderTurnStats());
 // The context details window: per-chat open state (off by default until clicked in that chat).
 let contextPanel = null;
 const contextCollapsedKey = 'relay-context-collapsed';

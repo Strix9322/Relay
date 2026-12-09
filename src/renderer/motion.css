@@ -80,5 +80,9 @@
   :is(.message-images, .generated-images) img { transition: transform 380ms var(--ease-out), background-color 150ms; }
   :is(.message-images, .generated-images) img:hover { transform: scale(1.025); }
 
+  /* The cards beside the chat (results, sources, context) rise into place when they show up instead of appearing at once. */
+  .chat-side-cards > :not([hidden]), #agents-dock:not([hidden]) { transition: opacity 340ms ease, transform 520ms var(--ease-glide); }
+  @starting-style { .chat-side-cards > :not([hidden]), #agents-dock:not([hidden]) { opacity: 0; transform: translateY(12px) scale(.98); } }
+
   /* The "chat message arrives" entry is done in motion.js (only for live messages, not for a loaded history). */
 }

@@ -82,6 +82,8 @@ export function createWordEditor(container, initial = {}) {
   let zoom = 1;
 
   const stage = element('div', { class: 'word-stage' });
+  // Ctrl + wheel scales the page, like the zoom buttons below (and not the whole app).
+  stage.addEventListener('wheel', (event) => { if (!event.ctrlKey) return; event.preventDefault(); zoom = Math.min(2, Math.max(0.5, Math.round((zoom + (event.deltaY < 0 ? 0.1 : -0.1)) * 10) / 10)); layoutPage(); }, { passive: false });
   const page = element('div', { class: 'word-page' });
   const sheets = element('div', { class: 'word-sheets', 'aria-hidden': 'true' });
   const ruler = element('div', { class: 'word-ruler', hidden: true });

@@ -547,3 +547,90 @@
   bar.addEventListener('pointerleave', () => { delete card.dataset.shown; delete lens.dataset.shown; });
   bar.addEventListener('pointerup', () => { if (!bar.matches(':hover')) { delete card.dataset.shown; delete lens.dataset.shown; } });
 })();
+
+// When a card of a stack appears, disappears or changes height, the ones next to it glide to their new places instead of
+// jumping (the results card closing lets the context card slide up, a new chat in the list pushes the others down, and so on).
+(() => {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const glide = 'cubic-bezier(.22, 1, .36, 1)';
+  function stack(container) {
+    const was = new WeakMap(); // child -> where it was (layout position inside the container)
+    const shown = () => [...container.children].filter((child) => child.offsetParent !== null && !child.classList.contains('glide-mark'));
+    const remember = () => { for (const child of shown()) was.set(child, { x: child.offsetLeft, y: child.offsetTop }); };
+    const current = (child) => { const parts = (getComputedStyle(child).translate || 'none').split(' '); return parts[0] === 'none' ? { x: 0, y: 0 } : { x: parseFloat(parts[0]) || 0, y: parseFloat(parts[1] ?? '0') || 0 }; };
+    new MutationObserver(() => {
+      if (!reduced.matches && !document.hidden) {
+        for (const child of shown()) {
+          const before = was.get(child);
+          if (!before) continue;
+          const dx = before.x - child.offsetLeft, dy = before.y - child.offsetTop;
+          if (Math.abs(dx) < 2 && Math.abs(dy) < 2) continue;
+          const running = current(child); // already on its way somewhere: continue from where it is now
+          for (const animation of child.getAnimations()) if (animation.id === 'stack') animation.cancel();
+          const move = child.animate([{ translate: (dx + running.x) + 'px ' + (dy + running.y) + 'px' }, { translate: '0px 0px' }], { duration: 460, easing: glide });
+          move.id = 'stack';
+        }
+      }
+      remember();
+    }).observe(container, { childList: true, subtree: container.id === 'chat-side-cards', attributes: true, attributeFilter: ['hidden'] });
+    remember();
+  }
+  const attached = new WeakSet();
+  const scan = () => {
+    for (const container of document.querySelectorAll('#chat-side-cards, #chat-list, #attachments, #results-list, #sources-list')) {
+      if (attached.has(container)) continue;
+      attached.add(container);
+      stack(container);
+    }
+  };
+  scan();
+  setInterval(scan, 1500);
+})();
+
+// The folds in the chat (thinking, steps, commands) open and close in a smooth, unhurried move. A fold opened or closed by the
+// user is animated; ones that are restored with a chat, or opened by the app, are not. The scroll logic still sees the final
+// size at once, so only the picture moves.
+(() => {
+  const log = document.getElementById('chat-log');
+  if (!log) return;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const touched = new WeakMap(); // fold -> when the user last pressed its summary
+  const curve = 'cubic-bezier(.22, 1, .36, 1)';
+  const lone = (fold) => fold.querySelector(':scope > summary');
+  function sizes(fold, openHeight, closedHeight) {
+    const style = getComputedStyle(fold);
+    const pad = style.boxSizing === 'border-box' ? 0 : parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+    return [Math.max(0, closedHeight - pad), Math.max(0, openHeight - pad)];
+  }
+  function play(fold, from, to, done) {
+    fold._foldMove?.cancel();
+    const move = fold.animate([{ height: from + 'px', overflow: 'clip' }, { height: to + 'px', overflow: 'clip' }], { duration: 480, easing: curve });
+    fold._foldMove = move;
+    move.onfinish = move.oncancel = () => { if (fold._foldMove === move) fold._foldMove = null; done?.(); };
+  }
+  const press = (event) => {
+    const summary = event.target instanceof Element ? event.target.closest('summary') : null;
+    const fold = summary?.parentElement;
+    if (!fold || fold.tagName !== 'DETAILS' || !log.contains(fold) || lone(fold) !== summary) return;
+    touched.set(fold, performance.now());
+    if (!fold.open || reduced.matches || event.type !== 'click') return;
+    // Closing: the fold stays open while it folds up, then the app's own handling of the close runs.
+    event.preventDefault();
+    const openHeight = fold.getBoundingClientRect().height;
+    const closedHeight = summary.getBoundingClientRect().height;
+    const [to, from] = sizes(fold, openHeight, closedHeight);
+    play(fold, from, to, () => { fold.open = false; });
+  };
+  log.addEventListener('click', press, true);
+  log.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') press(event); }, true);
+  // Opening: the fold has its final size when the event arrives; it plays from the summary's height to that.
+  log.addEventListener('toggle', (event) => {
+    const fold = event.target;
+    if (!(fold instanceof HTMLDetailsElement) || !fold.open || reduced.matches) return;
+    if (performance.now() - (touched.get(fold) ?? -1e9) > 700) return;
+    const summary = lone(fold);
+    if (!summary) return;
+    const [from, to] = sizes(fold, fold.getBoundingClientRect().height, summary.getBoundingClientRect().height);
+    play(fold, from, to);
+  }, true);
+})();

@@ -36,6 +36,8 @@ const letters = (index) => { let name = ''; for (let n = index + 1; n > 0; n = M
 export function createExcel(container, { docId, title }, mount) {
   container.classList.add('xl');
   const gridHost = element('div', { class: 'xl-grid' });
+  // Ctrl + wheel scales the sheet like the zoom buttons (and not the whole app); caught before the grid's own wheel handling.
+  gridHost.addEventListener('wheel', (event) => { if (!event.ctrlKey) return; event.preventDefault(); event.stopPropagation(); setZoom(Math.round(((sheet().getZoom() || 1) + (event.deltaY < 0 ? 0.1 : -0.1)) * 10) / 10); }, { capture: true, passive: false });
   const top = element('div', { class: 'xl-top' });
   const ribbon = element('div', { class: 'xl-ribbon', hidden: true });
   const foot = element('div', { class: 'xl-foot' });
