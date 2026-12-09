@@ -91,6 +91,59 @@
   background: color-mix(in srgb, var(--surface-2) 90%, transparent);
 }
 
+/* Home view (search, tabs, sidebar links, cards) in matching liquid glass */
+:root:root .home-search {
+  border-radius: 12px;
+  border: 1px solid var(--glass-edge);
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 72%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 6px 20px rgb(0 0 0 / 18%);
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+:root:root .home-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-edge));
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 90%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%), 0 8px 24px rgb(0 0 0 / 24%);
+}
+:root:root .conn-project-tab {
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+:root:root .conn-project-tab:hover {
+  background: color-mix(in srgb, var(--surface-hover) 72%, transparent);
+}
+:root:root .conn-project-tab[aria-selected='true'] {
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 86%, transparent);
+  border-color: var(--glass-edge);
+  box-shadow: var(--glass-light);
+}
+:root:root :is(.home-project[data-on], .home-links button[data-on]) {
+  border-radius: 9px;
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 78%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 0 0 1px var(--glass-edge);
+}
+:root:root .home-filter[aria-pressed='true'] {
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 84%, transparent);
+  border-color: var(--glass-edge);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
+}
+:root:root :is(.home-attach-card, .conn-app, .skill-card, .skills-cli-row, .skills-empty, .memory-empty, .memory-add-card) {
+  border-radius: 12px;
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 62%, var(--surface-1));
+  border-color: var(--glass-edge);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+:root:root :is(.skills-filter-chip, .skills-btn:not(.primary), .skills-provider-pill) {
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--surface-2) 55%, transparent);
+  border-color: var(--glass-edge);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+:root:root :is(.skills-filter-chip[aria-pressed='true'], .skills-provider-pill[aria-pressed='true']) {
+  background: var(--glass-sheen-soft), color-mix(in srgb, var(--accent) 18%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-edge));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%);
+}
+
 /* Respect the system setting for less transparency: solid surfaces, no blur. */
 @media (prefers-reduced-transparency: reduce) {
   :root:root :is(
