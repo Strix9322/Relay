@@ -19,7 +19,17 @@ Relay is a desktop workspace for AI models. Chat, write code, browse the web, wr
 
 ## Contents
 
-[Highlights](#highlights) · [Tour](#tour) · [Requirements](#requirements) · [Run from source](#run-from-source) · [Project layout](#project-layout) · [Safety](#safety) · [Contributors](#contributors)
+[Install](#install) · [Highlights](#highlights) · [Tour](#tour) · [Requirements](#requirements) · [Run from source](#run-from-source) · [Project layout](#project-layout) · [Safety](#safety) · [Contributors](#contributors)
+
+## Install
+
+Install Relay on Windows with a single PowerShell command (downloads and extracts the latest release to `%LOCALAPPDATA%\Programs\Relay`, creates shortcuts, and launches Relay — no Node.js or Git required):
+
+```powershell
+irm https://raw.githubusercontent.com/Strix9322/Relay/main/install.ps1 | iex
+```
+
+Or download the Windows installer (`Relay-Setup-*.exe`) or portable archive (`Relay-win-x64.zip`) directly from [GitHub Releases](https://github.com/Strix9322/Relay/releases/latest).
 
 ## Highlights
 
