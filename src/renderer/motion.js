@@ -47,6 +47,53 @@
     if (kids.length < state.running.size) for (const index of [...state.running.keys()]) if (index >= kids.length) state.running.delete(index);
   }
 
+  // Soft mouse-wheel scrolling: a notch pushes the view along on a spring, so it glides and settles with a little
+  // overshoot that differs from one gesture to the next. A touchpad already scrolls smoothly and stays native, as do
+  // editors, terminals and canvases that handle the wheel themselves.
+  const glides = new WeakMap();
+  const scrollable = (start, deltaY) => {
+    for (let node = start; node && node !== document.documentElement; node = node.parentElement) {
+      if (!(node instanceof HTMLElement)) continue;
+      const overflow = getComputedStyle(node).overflowY;
+      if (overflow !== 'auto' && overflow !== 'scroll') continue;
+      const room = node.scrollHeight - node.clientHeight;
+      if (room < 2) continue;
+      if (deltaY < 0 ? node.scrollTop > 0 : node.scrollTop < room - 1) return node;
+    }
+    return null;
+  };
+  document.addEventListener('wheel', (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.shiftKey || event.altKey || reduced.matches) return;
+    if (Math.abs(event.deltaY) < 50 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return; // a touchpad or a sideways move
+    if (event.target instanceof Element && event.target.closest('textarea, input, select, .monaco-editor, .xterm, canvas, webview, iframe')) return;
+    const node = scrollable(event.target, event.deltaY);
+    if (!node) return;
+    event.preventDefault();
+    const pixels = event.deltaMode === 1 ? event.deltaY * 40 : event.deltaMode === 2 ? event.deltaY * node.clientHeight : event.deltaY;
+    let glide = glides.get(node);
+    if (!glide) glides.set(node, glide = { target: node.scrollTop, position: node.scrollTop, frame: 0, ease: 0.1 });
+    if (!glide.frame) glide.target = glide.position = node.scrollTop;
+    glide.target += pixels * between(1.05, 1.25); // a notch carries a little further, by a different amount each time
+    glide.ease = between(0.085, 0.13); // how fast the view closes in on where it should end up: a looser or tighter glide each time
+    if (glide.frame) return;
+    let last = 0;
+    const step = (time) => {
+      const room = node.scrollHeight - node.clientHeight;
+      glide.target = Math.max(0, Math.min(room, glide.target));
+      if (Math.abs(node.scrollTop - glide.position) > 3) glide.position = node.scrollTop; // moved by something else meanwhile
+      const gap = glide.target - glide.position;
+      if (Math.abs(gap) < 0.75) { node.scrollTop = glide.target; glide.frame = 0; return; }
+      // The pace is set by time, not by frames, so a 60 Hz and a 240 Hz screen glide alike. The position is kept
+      // as a fraction here because the browser rounds what it is given.
+      const frames = last ? Math.min(4, (time - last) / (1000 / 60)) : 1;
+      last = time;
+      glide.position += gap * (1 - Math.pow(1 - glide.ease, frames));
+      node.scrollTop = glide.position;
+      glide.frame = requestAnimationFrame(step);
+    };
+    glide.frame = requestAnimationFrame(step);
+  }, { passive: false });
+
   new MutationObserver((records) => {
     if (reduced.matches || document.hidden) return;
     const added = [];

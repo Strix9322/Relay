@@ -19,20 +19,31 @@ const chatScrollPosition = document.getElementById('chat-scroll-position');
 let scrollFrame;
 let followChatBottom = true;
 let previousChatScrollTop = 0;
+const chatGlide = { position: 0, last: 0 };
+let latestScroll = 0; // the frame of the arrow's glide to the newest message, while it runs
 
 function syncChatScrollPosition() {
   if (scrollFrame !== undefined) return;
-  scrollFrame = requestAnimationFrame(() => {
+  scrollFrame = requestAnimationFrame((time) => {
     scrollFrame = undefined;
     let drifting = false;
-    if (followChatBottom && !chatLog.hidden) {
+    if (followChatBottom && !chatLog.hidden && !latestScroll) {
       // Follow the end of the chat with a soft, slightly uneven glide instead of a jump; a long way (a chat that was
-      // just opened) or reduced motion still goes there at once.
+      // just opened) or reduced motion still goes there at once. The pace is by time, so screens of any refresh rate
+      // glide alike, and the position is kept as a fraction because the browser rounds what it is given.
       const gap = chatLog.scrollHeight - chatLog.clientHeight - chatLog.scrollTop;
-      if (gap > 700 || gap < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) chatLog.scrollTop = chatLog.scrollHeight;
-      else { chatLog.scrollTop += Math.max(1, gap * (0.16 + Math.random() * 0.12)); drifting = true; }
+      if (gap > 700 || gap < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) { chatLog.scrollTop = chatLog.scrollHeight; chatGlide.last = 0; }
+      else {
+        if (!chatGlide.last || Math.abs(chatLog.scrollTop - chatGlide.position) > 3) chatGlide.position = chatLog.scrollTop;
+        const frames = chatGlide.last ? Math.min(4, (time - chatGlide.last) / (1000 / 60)) : 1;
+        chatGlide.last = time;
+        chatGlide.position += (chatLog.scrollHeight - chatLog.clientHeight - chatGlide.position) * (1 - Math.pow(1 - (0.16 + Math.random() * 0.12), frames));
+        chatLog.scrollTop = chatGlide.position;
+        drifting = true;
+      }
       previousChatScrollTop = chatLog.scrollTop;
     }
+    if (!drifting) chatGlide.last = 0;
     const distance = chatLog.scrollHeight - chatLog.clientHeight;
     chatScrollPosition.hidden = chatLog.hidden || distance < 2;
     if (!chatScrollPosition.hidden) chatScrollPosition.value = Math.round(chatLog.scrollTop / distance * 1000);
@@ -83,11 +94,40 @@ function syncScrollLatest() {
     else scrollLatest.hidden = true;
   }
 }
+// The arrow glides to the newest message in one eased move that follows the end of the chat while it grows. It only ever
+// goes down (a re-render that briefly shortens the log cannot pull it back up), and the user's own wheel, touch or key
+// press hands the control back at once.
+function stopScrollToLatest() {
+  if (!latestScroll) return;
+  cancelAnimationFrame(latestScroll);
+  latestScroll = 0;
+}
+for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) chatLog.addEventListener(type, stopScrollToLatest, { passive: true });
 scrollLatest.addEventListener('click', () => {
   followChatBottom = true;
-  chatLog.scrollTop = chatLog.scrollHeight;
-  previousChatScrollTop = chatLog.scrollTop;
-  syncScrollLatest();
+  stopScrollToLatest();
+  const from = chatLog.scrollTop;
+  const distance = chatLog.scrollHeight - chatLog.clientHeight - from;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || distance < 4) {
+    chatLog.scrollTop = chatLog.scrollHeight;
+    previousChatScrollTop = chatLog.scrollTop;
+    syncScrollLatest();
+    return;
+  }
+  const duration = Math.min(900, 380 + Math.sqrt(distance) * 9);
+  const started = performance.now();
+  let reached = from;
+  const step = (now) => {
+    const progress = Math.min(1, (now - started) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const end = chatLog.scrollHeight - chatLog.clientHeight;
+    reached = Math.max(reached, from + (end - from) * eased);
+    chatLog.scrollTop = progress < 1 ? reached : end;
+    previousChatScrollTop = chatLog.scrollTop;
+    if (progress < 1) latestScroll = requestAnimationFrame(step);
+    else { latestScroll = 0; followChatBottom = true; syncScrollLatest(); syncChatScrollPosition(); }
+  };
+  latestScroll = requestAnimationFrame(step);
 });
 chatLog.addEventListener('scroll', syncScrollLatest, { passive: true });
 setInterval(syncScrollLatest, 500);
