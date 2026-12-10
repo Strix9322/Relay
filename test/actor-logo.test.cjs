@@ -23,7 +23,8 @@ test('the AI\'s pointer is the same blue arrow in the browser, on the desktop an
   assert.match(pointer, /#55afff/);
   assert.doesNotMatch(pointer, /#aaff00|170,255,0/);
   assert.match(read('src/main/computer-overlay.html'), /#55afff/);
-  assert.match(read('src/main/computer-native.cs'), /85, 175, 255/);
+  // the desktop pointer is drawn by the overlay: the user's own pointer is never replaced
+  assert.doesNotMatch(read('src/main/computer-native.cs'), /SetSystemCursor/);
   assert.match(read('src/renderer/whiteboard.js'), /#55afff/);
   assert.match(read('src/renderer/glide.css'), /rgba\(85, 175, 255/);
 });

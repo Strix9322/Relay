@@ -10,8 +10,6 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         $request = ConvertFrom-Json -InputObject $line
         if ($request.op -eq 'ready') {
             $result = @{ ready = $true }
-        } elseif ($request.op -eq 'cursor') {
-            $result = [RelayDesktop]::ReplaceCursor()
         } elseif ($request.op -eq 'release') {
             $result = [RelayDesktop]::RestoreCursor()
         } elseif ($request.op -eq 'open_app') {
@@ -23,6 +21,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
             }
             if ($matches.Count -ne 1) { throw 'Use the exact name of an installed app from the Windows Start menu.' }
             $matches[0].InvokeVerb()
+            [RelayDesktop]::ForgetTarget()
             $result = @{ ok = $true; app = $matches[0].Name }
         } else {
             $result = [RelayDesktop]::Run(

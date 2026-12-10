@@ -6,6 +6,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 public static class RelayDesktop {
@@ -42,20 +43,29 @@ public static class RelayDesktop {
     [DllImport("user32.dll")] private static extern short VkKeyScanEx(char ch, IntPtr layout);
     [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint thread);
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint type);
-    [DllImport("user32.dll")] private static extern bool SetSystemCursor(IntPtr cursor, uint id);
     [DllImport("user32.dll")] private static extern bool SystemParametersInfo(uint action, uint param, IntPtr data, uint flags);
-    [DllImport("user32.dll")] private static extern bool GetIconInfo(IntPtr icon, out IconInfo info);
-    [DllImport("user32.dll")] private static extern IntPtr CreateIconIndirect(ref IconInfo info);
-    [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
-    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
-    [StructLayout(LayoutKind.Sequential)] private struct IconInfo {
-        public bool IsIcon;
-        public int HotX, HotY;
-        public IntPtr Mask, Color;
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr hwnd, ref Point point);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [StructLayout(LayoutKind.Sequential)] private struct GuiThreadInfo {
+        public int Size;
+        public uint Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int Left, Top, Right, Bottom;
     }
-    // Every standard system cursor (arrow, text, hand, resize, wait...): while Relay works they all become Relay's pointer.
-    private static readonly uint[] CursorIds = {
-        32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651
+    // The window of the last pointer action: the keyboard goes there (not to whatever window the user is in).
+    private static IntPtr lastRoot = IntPtr.Zero;
+    // Windows that do not take posted mouse and keyboard messages (the modern app frames): they get real input instead.
+    private static readonly string[] NoPost = {
+        "ApplicationFrameWindow", "Windows.UI.Core.CoreWindow", "Windows.UI.Composition.DesktopWindowContentBridge",
+        "Microsoft.UI.Content.DesktopChildSiteBridge", "XamlExplorerHostIslandWindow"
     };
 
     private static readonly string[] Blocked = {
@@ -126,58 +136,6 @@ public static class RelayDesktop {
         }
     }
 
-    // The pointer: the same soft rounded arrow as the one the AI uses in the browser, in Relay's blue (a dark outline under the blue).
-    // Its tip is the hot spot. The model's logo and the glow under the pointer are drawn by the overlay.
-    private static GraphicsPath PointerShape() {
-        var path = new GraphicsPath();
-        path.AddPolygon(new[] { new PointF(5f, 4.4f), new PointF(10.5f, 18.3f), new PointF(12.8f, 12.7f), new PointF(18.3f, 10.7f) });
-        path.CloseFigure();
-        return path;
-    }
-    private static IntPtr MakeCursor() {
-        const int size = 32;
-        const int tip = 5;
-        using (var bitmap = new Bitmap(size, size, PixelFormat.Format32bppArgb))
-        using (var graphics = Graphics.FromImage(bitmap)) {
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            graphics.Clear(Color.Transparent);
-            using (var matrix = new Matrix()) {
-                matrix.Translate(tip, tip);
-                matrix.Scale(1.45f, 1.45f);
-                matrix.Translate(-5f, -4.4f);
-                graphics.Transform = matrix;
-                using (var shape = PointerShape())
-                using (var darkBrush = new SolidBrush(Color.FromArgb(255, 17, 17, 17)))
-                using (var darkPen = new Pen(Color.FromArgb(255, 17, 17, 17), 5f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-                using (var blueBrush = new SolidBrush(Color.FromArgb(255, 85, 175, 255)))
-                using (var bluePen = new Pen(Color.FromArgb(255, 85, 175, 255), 2.6f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round }) {
-                    graphics.FillPath(darkBrush, shape);
-                    graphics.DrawPath(darkPen, shape);
-                    graphics.FillPath(blueBrush, shape);
-                    graphics.DrawPath(bluePen, shape);
-                }
-            }
-            IntPtr icon = bitmap.GetHicon();
-            IconInfo info;
-            if (!GetIconInfo(icon, out info)) { DestroyIcon(icon); throw new InvalidOperationException("Windows could not build the Relay pointer."); }
-            info.IsIcon = false;
-            info.HotX = tip;
-            info.HotY = tip;
-            IntPtr cursor = CreateIconIndirect(ref info);
-            DeleteObject(info.Mask);
-            DeleteObject(info.Color);
-            DestroyIcon(icon);
-            if (cursor == IntPtr.Zero) throw new InvalidOperationException("Windows could not create the Relay pointer.");
-            return cursor;
-        }
-    }
-    public static Hashtable ReplaceCursor() {
-        foreach (uint id in CursorIds) {
-            IntPtr cursor = MakeCursor();
-            if (!SetSystemCursor(cursor, id)) DestroyIcon(cursor);
-        }
-        return new Hashtable { {"ok", true} };
-    }
     public static Hashtable RestoreCursor() {
         SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);
         return new Hashtable { {"ok", true} };
@@ -207,6 +165,98 @@ public static class RelayDesktop {
                 throw new InvalidOperationException("Computer Use cannot send input to this window.");
         }
     }
+
+    private static string ClassOf(IntPtr hwnd) {
+        var text = new StringBuilder(256);
+        return GetClassName(hwnd, text, 256) > 0 ? text.ToString() : "";
+    }
+    private static bool Postable(IntPtr hit, IntPtr root) {
+        if (hit == IntPtr.Zero || root == IntPtr.Zero) return false;
+        return Array.IndexOf(NoPost, ClassOf(hit)) < 0 && Array.IndexOf(NoPost, ClassOf(root)) < 0;
+    }
+    private static IntPtr Lp(int low, int high) {
+        return new IntPtr(unchecked((int)(((uint)high << 16) | ((uint)low & 0xffff))));
+    }
+    // Virtual input: the click, the wheel and the move are posted to the window under the point, so the user's own pointer
+    // stays where the user has it and nothing is taken over. The pointer the user sees is drawn by Relay's overlay.
+    private static void VirtualPointer(string op, IntPtr hit, IntPtr root, Point point, string button, bool twice, int amount) {
+        Point client = point;
+        ScreenToClient(hit, ref client);
+        IntPtr at = Lp(client.X, client.Y);
+        lastRoot = root;
+        PostMessage(hit, 0x0200, IntPtr.Zero, at);
+        if (op == "click") {
+            bool right = button == "right", middle = button == "middle";
+            uint down = right ? 0x204u : middle ? 0x207u : 0x201u, up = right ? 0x205u : middle ? 0x208u : 0x202u, second = right ? 0x206u : middle ? 0x209u : 0x203u;
+            IntPtr held = new IntPtr(right ? 2 : middle ? 0x10 : 1);
+            Thread.Sleep(40);
+            PostMessage(hit, down, held, at);
+            Thread.Sleep(30);
+            PostMessage(hit, up, IntPtr.Zero, at);
+            if (twice) {
+                Thread.Sleep(60);
+                PostMessage(hit, second, held, at);
+                Thread.Sleep(30);
+                PostMessage(hit, up, IntPtr.Zero, at);
+            }
+        } else if (op == "scroll") {
+            int notches = Math.Abs(amount), direction = amount > 0 ? -1 : 1;
+            for (int i = 0; i < notches; i++) {
+                PostMessage(hit, 0x020A, new IntPtr(unchecked((int)((uint)(ushort)(short)(120 * direction) << 16))), Lp(point.X, point.Y));
+                Thread.Sleep(12);
+            }
+        }
+    }
+    // Where keys go: the focused control of the window of the last pointer action; before any, the active window (never Relay).
+    private static IntPtr KeyTarget(int relayPid, out IntPtr root) {
+        root = lastRoot != IntPtr.Zero && IsWindow(lastRoot) ? lastRoot : GetForegroundWindow();
+        if (root == IntPtr.Zero) throw new InvalidOperationException("The interactive Windows desktop is unavailable.");
+        uint pid;
+        uint thread = GetWindowThreadProcessId(root, out pid);
+        if (pid == (uint)relayPid) throw new InvalidOperationException("Click the window you want to use first: the keyboard goes to the window of the last click.");
+        CheckInputTarget(root, relayPid);
+        var info = new GuiThreadInfo();
+        info.Size = Marshal.SizeOf(typeof(GuiThreadInfo));
+        return GetGUIThreadInfo(thread, ref info) && info.Focus != IntPtr.Zero ? info.Focus : root;
+    }
+    private static int VirtualKey(string key) {
+        string name = key.Trim().ToLowerInvariant();
+        int number;
+        if (name.Length == 0 || name.IndexOf('+') >= 0) return -1;
+        if (Keys.ContainsKey(name)) return (int)Keys[name];
+        if (name.Length >= 2 && name[0] == 'f' && int.TryParse(name.Substring(1), out number) && number >= 1 && number <= 12) return 0x70 + number - 1;
+        return -1;
+    }
+    private static void PostKey(IntPtr focus, int code) {
+        uint scan = MapVirtualKey((uint)code, 0);
+        int extended = IsExtended(code) ? 1 << 24 : 0;
+        int down = 1 | (int)(scan << 16) | extended;
+        PostMessage(focus, 0x100, new IntPtr(code), new IntPtr(down));
+        // Keys that also make a character (Enter, Tab, Backspace, Escape, Space) send it, as a keyboard does.
+        if (code == 0x0d || code == 0x09 || code == 0x08 || code == 0x1b || code == 0x20) PostMessage(focus, 0x102, new IntPtr(code), new IntPtr(down));
+        PostMessage(focus, 0x101, new IntPtr(code), new IntPtr(unchecked(down | (int)0xC0000000)));
+    }
+    // Real input (a combination with Ctrl, Alt, Win or Shift; a modern app frame) needs the window in front.
+    private static void Activate(IntPtr hwnd) {
+        IntPtr front = GetForegroundWindow();
+        if (front == hwnd) return;
+        uint pid;
+        uint frontThread = GetWindowThreadProcessId(front, out pid), mine = GetCurrentThreadId();
+        AttachThreadInput(mine, frontThread, true);
+        try {
+            if (IsIconic(hwnd)) ShowWindow(hwnd, 9);
+            SetForegroundWindow(hwnd);
+        } finally { AttachThreadInput(mine, frontThread, false); }
+        Thread.Sleep(150);
+        if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("Windows would not bring that window to the front.");
+    }
+    private static void RequireFreeModifiers() {
+        if ((GetAsyncKeyState(0x10) & 0x8000) != 0 || (GetAsyncKeyState(0x11) & 0x8000) != 0 ||
+            (GetAsyncKeyState(0x12) & 0x8000) != 0 || (GetAsyncKeyState(0x5b) & 0x8000) != 0 ||
+            (GetAsyncKeyState(0x5c) & 0x8000) != 0)
+            throw new InvalidOperationException("Release the modifier keys before Relay resumes input.");
+    }
+    public static void ForgetTarget() { lastRoot = IntPtr.Zero; }
 
     [ThreadStatic] private static uint keyPid;
     public static Hashtable Run(string op, int relayPid, long overlayHandle, int x, int y, int[] frame, string button, bool twice, int amount, string text, string key, int glide) {
@@ -246,15 +296,20 @@ public static class RelayDesktop {
                 }
             }
         }
-        if ((GetAsyncKeyState(0x10) & 0x8000) != 0 || (GetAsyncKeyState(0x11) & 0x8000) != 0 ||
-            (GetAsyncKeyState(0x12) & 0x8000) != 0 || (GetAsyncKeyState(0x5b) & 0x8000) != 0 ||
-            (GetAsyncKeyState(0x5c) & 0x8000) != 0)
-            throw new InvalidOperationException("Release the modifier keys before Relay resumes input.");
         if (op == "click" || op == "scroll" || op == "move") {
             var point = new Point(left + x, top + y);
             if (x < 0 || y < 0 || x >= width || y >= height) throw new InvalidOperationException("The point is outside the monitor.");
-            IntPtr target = GetAncestor(WindowFromPoint(point), 2);
+            IntPtr hit = WindowFromPoint(point);
+            IntPtr target = GetAncestor(hit, 2);
             CheckInputTarget(target, relayPid);
+            if (Postable(hit, target)) {
+                // The pointer on the screen is Relay's overlay; it arrives first, then the click is posted to the window.
+                if (glide > 0) Thread.Sleep(glide);
+                VirtualPointer(op, hit, target, point, button, twice, amount);
+                return new Hashtable { {"ok", true}, {"virtual", true} };
+            }
+            RequireFreeModifiers();
+            lastRoot = target;
             if (glide > 0) {
                 // The real (replaced) system pointer travels there: no second pointer drawn on top of it.
                 Point start;
@@ -283,15 +338,29 @@ public static class RelayDesktop {
                 Dispatch(MouseEvent(0x800, -120 * amount));
             }
         } else if (op == "key" && key != null && key.Length > 0 && key.Length <= 40) {
-            CheckInputTarget(foreground, relayPid);
-            if (foreground != GetForegroundWindow()) throw new InvalidOperationException("The active window changed before keyboard input.");
-            uint keyThread = GetWindowThreadProcessId(foreground, out keyPid);
+            IntPtr root;
+            IntPtr focus = KeyTarget(relayPid, out root);
+            int code = VirtualKey(key);
+            if (code > 0 && Postable(focus, root)) {
+                PostKey(focus, code);
+                return new Hashtable { {"ok", true}, {"virtual", true} };
+            }
+            // A combination with Ctrl, Alt, Win or Shift: real keys, so the window of the AI comes to the front for it.
+            RequireFreeModifiers();
+            Activate(root);
+            uint keyThread = GetWindowThreadProcessId(root, out keyPid);
             SendCombo(key, GetKeyboardLayout(keyThread));
         } else if (op == "type" && text.Length > 0 && text.Length <= 1200) {
-            CheckInputTarget(foreground, relayPid);
             foreach (char c in text) if (Char.IsControl(c)) throw new InvalidOperationException("Use a key action for control characters.");
-            if (foreground != GetForegroundWindow()) throw new InvalidOperationException("The active window changed before keyboard input.");
-            uint typeThread = GetWindowThreadProcessId(foreground, out keyPid);
+            IntPtr root;
+            IntPtr focus = KeyTarget(relayPid, out root);
+            if (Postable(focus, root)) {
+                foreach (char c in text) { PostMessage(focus, 0x102, new IntPtr(c), new IntPtr(1)); Thread.Sleep(6); }
+                return new Hashtable { {"ok", true}, {"virtual", true} };
+            }
+            RequireFreeModifiers();
+            Activate(root);
+            uint typeThread = GetWindowThreadProcessId(root, out keyPid);
             TypeText(text, GetKeyboardLayout(typeThread));
         } else {
             throw new InvalidOperationException("Unsupported computer action.");

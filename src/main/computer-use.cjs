@@ -175,24 +175,24 @@ function attachComputer(owner) {
       await session.driver.request({ op: 'overlay', frame: view.frame, overlayHandle: view.overlayHandle });
       void fadeOverlay(view.window, 1).catch(() => {});
     }
-    // The system pointer itself becomes Relay's pointer (blue, black centre, turned 45 degrees) while the model works;
-    // nothing is drawn over it. The driver gives it back when the session ends.
-    await session.driver.request({ op: 'cursor' });
+    // The user's own pointer is never touched: the AI works with a virtual pointer (drawn by this overlay), and its clicks and
+    // keys are posted to the windows themselves, so the user can keep using the mouse and keyboard (and write the next prompt).
   }
 
-  // How long the real pointer takes to get there (the driver moves it, so the pointer is never drawn twice).
-  function glideTo(view, x, y) {
+  // How long the virtual pointer takes to get there: from where the AI's pointer was last (it appears on the spot at first).
+  function glideTo(session, view, x, y) {
     const position = screen.screenToDipPoint({ x, y });
-    const actual = screen.getCursorScreenPoint();
     const { bounds } = view;
     const clamp = (point) => ({
       x: Math.max(0, Math.min(bounds.width - 1, point.x - bounds.x)),
       y: Math.max(0, Math.min(bounds.height - 1, point.y - bounds.y)),
     });
-    const from = clamp(actual), to = clamp(position);
+    const to = clamp(position);
+    const from = session.last?.view === view && !view.window.isDestroyed() ? session.last.point : to;
     const distance = Math.hypot(to.x - from.x, to.y - from.y);
     const reduced = view.window.isDestroyed() ? true : false;
     const glide = distance < 2 || reduced ? 0 : Math.round(Math.max(230, Math.min(1050, distance * 1.18)));
+    session.last = { view, point: to };
     return { from, to, glide };
   }
 
@@ -233,7 +233,7 @@ function attachComputer(owner) {
           throw new Error('Choose between 1 and 30 wheel steps in either direction.');
         request.amount = args.amount;
       }
-      const moved = glideTo(view, bounds[0] + request.x, bounds[1] + request.y);
+      const moved = glideTo(session, view, bounds[0] + request.x, bounds[1] + request.y);
       point = moved.to;
       request.glide = moved.glide;
       movePointer(view, moved.from, moved.to, moved.glide);

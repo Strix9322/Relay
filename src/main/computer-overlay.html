@@ -24,6 +24,7 @@
   /* What travels with the pointer (the pointer itself is the system one): a glow under it and the logo of the model that acts.
      It shows up where the AI acts, glides with the pointer and fades away when the AI is idle. */
   #ai { position: fixed; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 240ms ease; pointer-events: none; }
+  #ai .arrow { position: absolute; left: -5px; top: -4.4px; filter: drop-shadow(0 1px 2px #0000008c); }
   #ai .aura { position: absolute; left: -15px; top: -14px; width: 44px; height: 44px; border-radius: 50%; filter: blur(1.5px);
     background: radial-gradient(circle, #55afffa0 0%, #55afff38 42%, #55afff00 72%); animation: breathe 1500ms ease-in-out infinite alternate; }
   #ai .chip { position: absolute; left: 20px; top: 17px; width: 22px; height: 22px; display: none; place-items: center; overflow: hidden; border-radius: 7px;
@@ -36,5 +37,5 @@
 <div id="frame" aria-hidden="true"></div>
 <div id="status" role="status"><span id="label">Relay is using your computer</span><kbd>Ctrl+Alt+Shift+F8 to stop</kbd></div>
 <div id="pulse" aria-hidden="true"></div>
-<div id="ai" aria-hidden="true"><div class="aura"></div><div class="chip"><div class="mark"></div></div></div>
+<div id="ai" aria-hidden="true"><div class="aura"></div><svg class="arrow" viewBox="0 0 24 24" width="24" height="24"><path d="M5 4.4 L10.5 18.3 L12.8 12.7 L18.3 10.7 Z" fill="#111" stroke="#111" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><path d="M5 4.4 L10.5 18.3 L12.8 12.7 L18.3 10.7 Z" fill="#55afff" stroke="#55afff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg><div class="chip"><div class="mark"></div></div></div>
 </html>
