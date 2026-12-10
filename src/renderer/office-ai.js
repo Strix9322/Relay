@@ -113,7 +113,9 @@
       if (file.size > maxFileBytes) throw new Error(`${file.name} is over the 2 MB limit.`);
       return { kind: 'text', name: file.name, text: await file.text() };
     }
-    throw new Error(`${file.name} is unsupported. Attach an image (PNG/JPEG/WebP/GIF) or a text/code/CSV file.`);
+    // Documents, PDFs, sheets, slides, archives and the like are read for their text (file-reader.js); the rest is described.
+    const read = await window.relayReadAttachment(file);
+    return { kind: 'text', name: file.name, text: (read.text || '[' + (read.note || 'No text could be read from this file.') + ']').slice(0, maxFileBytes) };
   }
   function formatUsageMeta(usage) {
     if (!usage) return null;

@@ -2,6 +2,7 @@
 // hand it to the system. Everything stays inside the workspace folder, whatever path the page names.
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 // The agents' tool bridge loads this file as plain Node, where the packed app has no 'electron' and never opens files.
 let shell;
@@ -169,6 +170,25 @@ function attachViewer(contents, pagePath, getWorkspace) {
     const raw = await fs.readFile(target);
     const previewHtml = /\.html?$/i.test(target) ? await inlineWorkspaceHtml(root, target, raw.toString('utf8')).catch(() => null) : null;
     return { name: path.basename(target), path: relative, size: stat.size, modified: stat.mtimeMs, bytes: new Uint8Array(raw), ...(previewHtml ? { previewHtml } : {}) };
+  });
+  // A file attached to a message is saved in the workspace (folder relay-attachments), so the AI can open, run or unpack it and the
+  // viewer can show it. The same content under the same name is saved once.
+  contents.ipc.handle('viewer:save-attachment', async (event, name, bytes) => {
+    const root = need(event);
+    if (!(bytes instanceof Uint8Array) || bytes.length > 250 * 1024 * 1024) throw new Error('That file cannot be saved.');
+    const clean = path.basename(String(name ?? 'file')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/^\.+/, '').slice(0, 120) || 'file';
+    const folder = path.join(await fs.realpath(root), 'relay-attachments');
+    await fs.mkdir(folder, { recursive: true });
+    const digest = crypto.createHash('sha256').update(bytes).digest('hex');
+    const { name: stem, ext } = path.parse(clean);
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const target = path.join(folder, attempt ? stem + ' (' + attempt + ')' + ext : clean);
+      let existing = null;
+      try { existing = await fs.readFile(target); } catch { /* free name */ }
+      if (existing === null) { await fs.writeFile(target, bytes, { flag: 'wx' }); return { path: 'relay-attachments/' + path.basename(target), size: bytes.length }; }
+      if (crypto.createHash('sha256').update(existing).digest('hex') === digest) return { path: 'relay-attachments/' + path.basename(target), size: bytes.length };
+    }
+    throw new Error('Too many files with that name.');
   });
   // Opens the file with the program the system uses for it (the viewer cannot show every kind of file).
   contents.ipc.handle('viewer:open', async (event, requested) => {

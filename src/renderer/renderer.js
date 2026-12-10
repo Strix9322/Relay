@@ -104,9 +104,8 @@ const fileKinds = [
 ];
 function describeFile(file) {
   const [, kind, icon, label] = fileKinds.find(([pattern]) => pattern.test(file.name)) ?? [null, 'file', 'file', (file.name.split('.').length > 1 ? file.name.split('.').pop().toUpperCase().slice(0, 5) : 'File')];
-  const readable = /^image\/(?:png|jpeg|webp)$/.test(file.type) || /\.(?:png|jpe?g|webp)$/i.test(file.name)
-    || file.type.startsWith('text/') || /\.(?:txt|md|csv|log|json|xml|ya?ml|toml|ini|js|ts|html|css|py|c|cpp|h|cs|go|rs|sh|ps1|sql)$/i.test(file.name);
-  return { kind, icon, label, readable };
+  // Every file can be attached: what has text is read, the rest is handed over (and saved in the workspace) for the AI's tools.
+  return { kind, icon, label, readable: true };
 }
 const fileSize = (bytes) => bytes < 1024 ? bytes + ' B' : bytes < 1024 * 1024 ? Math.round(bytes / 1024) + ' KB' : (bytes / 1024 / 1024).toFixed(1) + ' MB';
 

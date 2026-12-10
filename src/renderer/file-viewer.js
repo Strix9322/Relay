@@ -157,6 +157,8 @@
     return result;
   }
 
+  window.relayDocReaders = { readXlsx, readPptx, loadScript }; // also used to read attachments (file-reader.js)
+
   // ---------- renderers: each returns what goes into the panel
   const renderers = {
     // PDFs are drawn by PDF.js with Relay's own toolbar (pages, zoom, fit width, rotate). The page list scrolls, only the

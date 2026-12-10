@@ -1135,31 +1135,59 @@ async function prepareImage(file) {
   } finally { bitmap.close(); }
 }
 
+// What came out of reading each attached file (the text the AI got, and where the file is saved), by file, for the cards.
+const attachmentTexts = new WeakMap();
+const attachmentPaths = new WeakMap();
+const isPicture = (file) => /^image\/(?:png|jpeg|webp|gif|bmp|avif|x-icon)$/.test(file.type) || /\.(?:png|jpe?g|webp|gif|bmp|avif|ico)$/i.test(file.name);
+
+async function addPictureToMessage(message, file) {
+  message.thumbnails ??= [];
+  const bitmap = await createImageBitmap(file);
+  const ratio = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+  canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  message.thumbnails.push({ name: file.name, src: canvas.toDataURL('image/webp', 0.68) });
+  message.images ??= [];
+  message.images.push(await prepareImage(file));
+}
+
+// A file that goes along with the message is saved in the workspace (when there is one), so the AI can open, run or unpack it.
+async function saveAttachedFile(file) {
+  if (typeof window.relayViewer?.saveAttachment !== 'function') return null;
+  try {
+    if (!await window.relayWorkspace?.current?.()) return null; // no workspace folder chosen: nothing to save into
+    return (await window.relayViewer.saveAttachment(file.name, new Uint8Array(await file.arrayBuffer())))?.path ?? null;
+  } catch { return null; }
+}
+
 async function buildMessage(text, files) {
   checkAttachmentLimits(files);
 
   const message = { role: 'user', content: text, promptText: text };
   for (const file of files) {
-    if (/^image\/(?:png|jpeg|webp)$/.test(file.type) || /\.(?:png|jpe?g|webp)$/i.test(file.name)) {
-      message.thumbnails ??= [];
-      const bitmap = await createImageBitmap(file);
-      const ratio = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
-      canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
-      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
-      message.thumbnails.push({ name: file.name, src: canvas.toDataURL('image/webp', 0.68) });
-      message.images ??= [];
-      message.images.push(await prepareImage(file));
-    } else if (file.type.startsWith('text/') || /\.(?:txt|md|csv|log|json|xml|ya?ml|toml|ini|js|ts|html|css|py|c|cpp|h|cs|go|rs|sh|ps1|sql)$/i.test(file.name)) {
-      if (file.size > maxTextAttachment) throw new Error(`${file.name} is over the ${Math.round(maxTextAttachment / 1048576)} MB text file limit.`);
-      const body = await file.text();
-      message.attachedFiles ??= [];
-      message.attachedFiles.push({ name: file.name, size: file.size, mime: file.type || 'text/plain', preview: body.slice(0, 6000) });
-      message.content += `\n\n--- ${file.name} ---\n${body}`;
-    } else {
-      throw new Error(`${file.name} is unsupported. Attach text or a PNG, JPEG, or WebP image.`);
+    if (isPicture(file)) { await addPictureToMessage(message, file); continue; }
+    // Everything else is read for its text when it has any (documents, PDFs, sheets, slides, archives, code, plain text),
+    // and is saved in the workspace: nothing is refused, the AI is told what the file is and where it is.
+    const read = await window.relayReadAttachment(file);
+    const saved = await saveAttachedFile(file);
+    const label = read.label ? ' (' + read.label + ')' : '';
+    let block = '--- ' + file.name + label + ' ---\n';
+    if (read.text) block += read.text + (read.truncated ? '\n[… the rest of the file is cut here: ' + window.relayAttachmentLimit.toLocaleString('en') + ' characters are included …]' : '');
+    else block += '[' + (read.note || 'No text could be read from this file.') + ']';
+    if (read.text && read.note) block += '\n[' + read.note + ']';
+    if (saved) block += '\n[The file itself is saved in the workspace as ' + saved + '. Open it, run it or unpack it with your tools when you need more than this.]';
+    message.content += '\n\n' + block;
+    message.attachedFiles ??= [];
+    message.attachedFiles.push({ name: file.name, size: file.size, mime: file.type || 'application/octet-stream', preview: (read.text || read.note || '').slice(0, 6000), ...(saved ? { savedPath: saved } : {}) });
+    attachmentTexts.set(file, (read.text || read.note || '').slice(0, 60000));
+    if (saved) attachmentPaths.set(file, saved);
+    // A scanned PDF has no text: its first pages go along as pictures.
+    for (const [index, page] of (read.images ?? []).entries()) {
+      const bytes = Uint8Array.from(atob(page), (char) => char.charCodeAt(0));
+      await addPictureToMessage(message, new File([bytes], file.name.replace(/\.[^.]*$/, '') + ' page ' + (index + 1) + '.jpg', { type: 'image/jpeg' }));
     }
   }
   return message;
@@ -1415,8 +1443,8 @@ function appendMessage(role, content, files = [], savedImages = [], savedMessage
     });
   }
   const docItems = others.length
-    ? others.map((file) => ({ name: file.name, size: file.size, type: file.type || '', getText: () => file.text() }))
-    : savedDocs.map((item) => ({ name: item.name, size: item.size, type: item.mime || '', getText: () => item.preview || '' }));
+    ? others.map((file) => ({ name: file.name, size: file.size, type: file.type || '', savedPath: () => attachmentPaths.get(file), getText: () => attachmentTexts.get(file) ?? file.text() }))
+    : savedDocs.map((item) => ({ name: item.name, size: item.size, type: item.mime || '', savedPath: () => item.savedPath, getText: () => item.preview || '' }));
   if (docItems.length) {
     const wrap = document.createElement('div');
     wrap.className = 'message-files';
@@ -1438,7 +1466,14 @@ function appendMessage(role, content, files = [], savedImages = [], savedMessage
       small.textContent = [info.label, Number.isFinite(item.size) && typeof fileSize === 'function' ? fileSize(item.size) : ''].filter(Boolean).join(' · ');
       textWrap.append(strong, small);
       card.append(tile, textWrap);
-      card.addEventListener('click', () => previewAttachedFile(item.name, info, item.getText));
+      card.addEventListener('click', async () => {
+        // A saved file opens in the side viewer (documents, sheets, slides, PDFs, pictures, text); anything else shows its text.
+        const saved = item.savedPath?.();
+        if (saved && typeof window.openFileViewer === 'function' && /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|txt|md|markdown|csv|tsv|json|png|jpe?g|gif|webp|bmp|svg|html?|mp4|webm|mp3|wav|ogg)$/i.test(saved)) {
+          try { await window.openFileViewer(saved); return; } catch { /* the text preview below */ }
+        }
+        previewAttachedFile(item.name, info, item.getText);
+      });
       wrap.append(card);
     }
     row.prepend(wrap);
