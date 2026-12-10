@@ -14,3 +14,16 @@ test('the pointer carries the maker\'s logo of the model that acts', () => {
 test('no logo is better than a wrong one', () => {
   assert.equal(actorLogo('local', 'my-own-finetune'), null);
 });
+
+test('the AI\'s pointer is the same blue arrow in the browser, on the desktop and on the whiteboard', () => {
+  const fs = require('node:fs');
+  const read = (file) => fs.readFileSync(require('node:path').join(__dirname, '..', file), 'utf8');
+  const browser = read('src/main/browser.cjs');
+  const pointer = browser.slice(browser.indexOf('async function showPointer'), browser.indexOf('async function clickAt'));
+  assert.match(pointer, /#55afff/);
+  assert.doesNotMatch(pointer, /#aaff00|170,255,0/);
+  assert.match(read('src/main/computer-overlay.html'), /#55afff/);
+  assert.match(read('src/main/computer-native.cs'), /85, 175, 255/);
+  assert.match(read('src/renderer/whiteboard.js'), /#55afff/);
+  assert.match(read('src/renderer/glide.css'), /rgba\(85, 175, 255/);
+});

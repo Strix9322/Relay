@@ -20,6 +20,8 @@
   const state = { objects: [], undo: [], redo: [], tool: 'pen', color: palette[0], width: 3, fill: false, dash: false,
     view: { x: 0, y: 0, scale: 1 }, background: 'dots', paper: '#ffffff', selection: [] };
   let draft = null; // object being drawn
+  let animBase = null; // while the AI draws or moves things: what the board shows (instead of the objects), step by step
+  let aiDraft = null; // the part of the AI's current object that is drawn so far
   let gesture = null; // pointer gesture in progress
   let spaceDown = false;
   let frame = 0;
@@ -253,6 +255,16 @@
       for (let index = 1; index < points.length; index++) {
         if (segmentDistance(x, y, points[index - 1][0], points[index - 1][1], points[index][0], points[index][1]) <= slack) return true;
       }
+      if (item.closed && points.length > 2) {
+        if (segmentDistance(x, y, points.at(-1)[0], points.at(-1)[1], points[0][0], points[0][1]) <= slack) return true;
+        if (item.fill) {
+          let inside = false;
+          for (let a = 0, b = points.length - 1; a < points.length; b = a++) {
+            if ((points[a][1] > y) !== (points[b][1] > y) && x < ((points[b][0] - points[a][0]) * (y - points[a][1])) / (points[b][1] - points[a][1]) + points[a][0]) inside = !inside;
+          }
+          if (inside) return true;
+        }
+      }
       return false;
     }
     if (item.type === 'line' || item.type === 'arrow') return segmentDistance(x, y, item.x1, item.y1, item.x2, item.y2) <= slack;
@@ -346,15 +358,32 @@
     if (item.type === 'pen' || item.type === 'highlighter') {
       const points = item.points;
       ctx.beginPath();
-      if (points.length === 1) { ctx.arc(points[0][0], points[0][1], ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill(); } else {
-        ctx.moveTo(points[0][0], points[0][1]);
-        for (let index = 1; index < points.length - 1; index++) {
-          const midX = (points[index][0] + points[index + 1][0]) / 2;
-          const midY = (points[index][1] + points[index + 1][1]) / 2;
-          ctx.quadraticCurveTo(points[index][0], points[index][1], midX, midY);
+      if (points.length === 1) { ctx.arc(points[0][0], points[0][1], ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill(); }
+      else if (item.closed && points.length > 2) {
+        // An irregular shape: the outline closes on itself (rounded between the points, or with straight edges), optionally filled.
+        const count = points.length;
+        if (item.sharp) { ctx.moveTo(points[0][0], points[0][1]); for (let index = 1; index < count; index++) ctx.lineTo(points[index][0], points[index][1]); } else {
+          ctx.moveTo((points[count - 1][0] + points[0][0]) / 2, (points[count - 1][1] + points[0][1]) / 2);
+          for (let index = 0; index < count; index++) {
+            const next = points[(index + 1) % count];
+            ctx.quadraticCurveTo(points[index][0], points[index][1], (points[index][0] + next[0]) / 2, (points[index][1] + next[1]) / 2);
+          }
         }
-        const last = points.at(-1);
-        ctx.lineTo(last[0], last[1]);
+        ctx.closePath();
+        if (item.fill) { ctx.fillStyle = item.fill; ctx.fill(); }
+        ctx.stroke();
+      } else {
+        ctx.moveTo(points[0][0], points[0][1]);
+        if (item.sharp) for (let index = 1; index < points.length; index++) ctx.lineTo(points[index][0], points[index][1]);
+        else {
+          for (let index = 1; index < points.length - 1; index++) {
+            const midX = (points[index][0] + points[index + 1][0]) / 2;
+            const midY = (points[index][1] + points[index + 1][1]) / 2;
+            ctx.quadraticCurveTo(points[index][0], points[index][1], midX, midY);
+          }
+          const last = points.at(-1);
+          ctx.lineTo(last[0], last[1]);
+        }
         ctx.stroke();
       }
     } else if (item.type === 'line' || item.type === 'arrow') {
@@ -436,8 +465,9 @@
     context.save();
     context.translate(state.view.x, state.view.y);
     context.scale(state.view.scale, state.view.scale);
-    for (const item of state.objects) if (!(editing && item.id === editing.id)) drawItem(context, item);
+    for (const item of animBase ?? state.objects) if (!(editing && item.id === editing.id)) drawItem(context, item);
     if (draft) drawItem(context, draft);
+    if (aiDraft) drawItem(context, aiDraft);
     const chosen = selected();
     if (chosen.length && !editing) {
       const unit = 1 / state.view.scale;
@@ -968,7 +998,21 @@
 
   // ----- Pictures: paste, drop, pick a file -----
   // Big pictures are scaled down so that a board stays light; the pixels are kept as WebP/PNG/JPEG data.
+  // A vector picture (SVG) is kept as vector: the board draws it sharply at any zoom, instead of from a small bitmap.
+  // It has no pixels of its own, so small ones (icons) get a comfortable size.
+  async function prepareVector(blob) {
+    if (blob.size > 6 * 1024 * 1024) return null;
+    const text = await blob.text();
+    if (!/<svg[s>]/i.test(text)) return null;
+    const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
+    const img = new Image();
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(new Error('The SVG could not be read.')); img.src = src; });
+    const width = img.naturalWidth || 300, height = img.naturalHeight || 150;
+    const grow = Math.max(width, height) < 400 ? 600 / Math.max(width, height) : 1;
+    return { src, width: width * grow, height: height * grow };
+  }
   async function prepareImage(blob) {
+    if (blob.type === 'image/svg+xml' || /.svg$/i.test(blob.name ?? '')) { const vector = await prepareVector(blob); if (vector) return vector; }
     const bitmap = await createImageBitmap(blob);
     const longest = Math.max(bitmap.width, bitmap.height);
     const scale = Math.min(1, 1600 / longest);
@@ -1350,9 +1394,14 @@
       if (!text.trim() || !finite(raw.x) || !finite(raw.y)) return null;
       return { id: base.id, type, color: base.color, x: raw.x, y: raw.y, size: clamp(finite(raw.size) ? raw.size : 20, 8, 200), text };
     }
-    if (type === 'pen') {
+    if (type === 'pen' || type === 'freeform') {
       const points = (Array.isArray(raw.points) ? raw.points : []).slice(0, 2000).filter((point) => Array.isArray(point) && finite(point[0]) && finite(point[1])).map((point) => [point[0], point[1]]);
-      return points.length ? { ...base, points } : null;
+      if (!points.length) return null;
+      const item = { ...base, type: 'pen', points };
+      // An irregular shape (freeform): the outline closes on itself and can be filled; sharp keeps straight edges.
+      if ((type === 'freeform' || raw.closed === true) && points.length > 2) { item.closed = true; if (hexColor(raw.fill)) item.fill = hexColor(raw.fill); }
+      if (raw.sharp === true) item.sharp = true;
+      return item;
     }
     if (hasBox(type) && type !== 'image') {
       if (![raw.x1, raw.y1, raw.x2, raw.y2].every(finite)) return null;
@@ -1383,15 +1432,10 @@
     const naturalHeight = img.naturalHeight || 300;
     const width = clamp(finite(args.width) ? args.width : Math.min(naturalWidth, canvas.clientWidth / state.view.scale * 0.6), 20, 4000);
     const height = width * naturalHeight / naturalWidth;
-    const pixels = Math.min(2400, Math.round(width * 2));
-    const picture = document.createElement('canvas');
-    picture.width = Math.max(1, pixels);
-    picture.height = Math.max(1, Math.round(pixels * naturalHeight / naturalWidth));
-    picture.getContext('2d').drawImage(img, 0, 0, picture.width, picture.height);
     const [cx, cy] = centerOfView();
     const x = finite(args.x) ? args.x : cx - width / 2;
     const y = finite(args.y) ? args.y : cy - height / 2;
-    return { id: uid(), key: uid(), type: 'image', src: picture.toDataURL('image/png'), x1: x, y1: y, x2: x + width, y2: y + height, color: '#000000', width: 0 };
+    return { id: uid(), key: uid(), type: 'image', src: img.src, x1: x, y1: y, x2: x + width, y2: y + height, color: '#000000', width: 0 };
   }
   // Formulas and text with formulas: typeset by KaTeX and placed as one picture. The picture keeps its source, so the AI
   // reads it back as text. A text without $ is one formula; otherwise the $…$ and $$…$$ parts are formulas.
@@ -1478,6 +1522,136 @@
     });
     return items;
   }
+  // ----- The AI's pointer: it travels over the board while it draws and drags, so the user watches it work -----
+  let aiEl = null, aiKey = '', aiHide = 0;
+  const aiWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  function aiPointer(actor) {
+    const key = actor ? (actor.svg ? 's' + actor.svg.length : 'p' + String(actor.png).length) : '';
+    if (aiEl && aiKey === key) return aiEl;
+    aiEl?.remove();
+    aiKey = key;
+    aiEl = document.createElement('div');
+    aiEl.className = 'board-ai';
+    aiEl.setAttribute('aria-hidden', 'true');
+    aiEl.innerHTML = '<div class="board-ai-aura"></div><svg class="board-ai-arrow" viewBox="0 0 24 24" width="24" height="24"><path d="M5 4.4 L10.5 18.3 L12.8 12.7 L18.3 10.7 Z" fill="#111" stroke="#111" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><path d="M5 4.4 L10.5 18.3 L12.8 12.7 L18.3 10.7 Z" fill="#55afff" stroke="#55afff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+    if (actor && (actor.svg || actor.png)) {
+      const chip = document.createElement('div');
+      chip.className = 'board-ai-chip';
+      const image = new Image();
+      image.alt = '';
+      image.src = actor.svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(actor.svg.replace('<svg', '<svg color="#000"')) : 'data:image/png;base64,' + actor.png;
+      if (actor.mono) image.style.filter = 'invert(1)';
+      chip.append(image);
+      aiEl.append(chip);
+    }
+    stage.append(aiEl);
+    return aiEl;
+  }
+  // The pointer's tip goes to a place on the board (world units).
+  function aiPlace(x, y) {
+    if (!aiEl) return;
+    const [sx, sy] = [state.view.x + x * state.view.scale, state.view.y + y * state.view.scale];
+    aiEl.style.transform = 'translate(' + (sx - 13) + 'px,' + (sy - 12) + 'px)';
+    aiEl.style.opacity = '1';
+    aiEl.dataset.x = String(x);
+    aiEl.dataset.y = String(y);
+    clearTimeout(aiHide);
+    aiHide = setTimeout(() => { if (aiEl) aiEl.style.opacity = '0'; }, 2400);
+  }
+  // Runs a movement of duration ms: step(t) gets the eased progress (0..1) on every frame; stops early if the turn goes away.
+  function aiRun(turn, ms, step, { linear = false } = {}) {
+    return new Promise((resolve) => {
+      const started = performance.now();
+      const tick = (now) => {
+        if (turn !== boardTurn) return resolve(false);
+        const raw = Math.min(1, (now - started) / Math.max(1, ms));
+        step(linear ? raw : ease(raw));
+        if (raw < 1) requestAnimationFrame(tick); else resolve(true);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+  // Slides the pointer from where it is to (x, y).
+  async function aiGo(turn, x, y, ms = 0) {
+    const fromX = Number(aiEl?.dataset.x), fromY = Number(aiEl?.dataset.y);
+    if (!Number.isFinite(fromX)) { aiPlace(x, y); await aiWait(160); return; }
+    const distance = Math.hypot(x - fromX, y - fromY) * state.view.scale;
+    await aiRun(turn, ms || clamp(180 + distance * 0.7, 220, 650), (t) => aiPlace(fromX + (x - fromX) * t, fromY + (y - fromY) * t));
+  }
+  // The points the pointer follows to draw an item, and what part of the item is there at progress t.
+  function aiPlan(item) {
+    if (item.type === 'pen') {
+      const points = item.closed ? [...item.points, item.points[0]] : item.points;
+      const lengths = [0];
+      for (let index = 1; index < points.length; index++) lengths.push(lengths[index - 1] + Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1]));
+      const total = lengths.at(-1) || 1;
+      const at = (t) => {
+        const want = total * t;
+        let index = 1;
+        while (index < points.length - 1 && lengths[index] < want) index++;
+        const span = lengths[index] - lengths[index - 1] || 1;
+        const k = Math.max(0, Math.min(1, (want - lengths[index - 1]) / span));
+        return [points[index - 1][0] + (points[index][0] - points[index - 1][0]) * k, points[index - 1][1] + (points[index][1] - points[index - 1][1]) * k, index, k];
+      };
+      return { start: points[0], ms: clamp(total * state.view.scale * 1.1, 300, 1500), linear: true,
+        step: (t) => {
+          const [x, y, index, k] = at(t);
+          // A shape gets its fill only when its outline is complete.
+          aiDraft = t >= 1 ? null : { ...item, fill: undefined, closed: false, points: [...points.slice(0, index), [x, y]] };
+          aiPlace(x, y);
+        } };
+    }
+    if (item.type === 'text') {
+      const box = textBox2(item);
+      return { start: [item.x, item.y + item.size * 0.5], ms: clamp(item.text.length * 45, 300, 1400), linear: true,
+        step: (t) => { aiDraft = { ...item, text: item.text.slice(0, Math.max(0, Math.ceil(item.text.length * t))) }; aiPlace(item.x + box.w * t, item.y + item.size * 0.5); } };
+    }
+    if (item.type === 'image') {
+      return { start: [item.x1, item.y1], ms: 420, step: (t) => { aiDraft = null; aiPlace(item.x1 + (item.x2 - item.x1) * t, item.y1 + (item.y2 - item.y1) * t); } };
+    }
+    // Lines, arrows and shapes are dragged out from one corner to the other, like with the mouse.
+    const length = Math.hypot(item.x2 - item.x1, item.y2 - item.y1);
+    return { start: [item.x1, item.y1], ms: clamp(length * state.view.scale * 0.9, 300, 900),
+      step: (t) => { const x2 = item.x1 + (item.x2 - item.x1) * t, y2 = item.y1 + (item.y2 - item.y1) * t; aiDraft = { ...item, x2, y2 }; aiPlace(x2, y2); } };
+  }
+  // Draws the new items one after another with the pointer (the ones that fit the time budget and are on screen; the rest just appear).
+  async function aiDrawAll(turn, base, added, actor) {
+    if (!added.length) return;
+    aiPointer(actor);
+    animBase = [...base];
+    let budget = 5200;
+    try {
+      for (const item of added) {
+        if (turn !== boardTurn) break;
+        if (budget <= 0 || !intersectsView(item)) { animBase.push(item); continue; }
+        const plan = aiPlan(item);
+        const started = performance.now();
+        await aiGo(turn, plan.start[0], plan.start[1]);
+        await aiRun(turn, plan.ms, plan.step, { linear: plan.linear });
+        aiDraft = null;
+        animBase.push(item);
+        redraw();
+        budget -= performance.now() - started;
+      }
+    } finally { aiDraft = null; animBase = null; redraw(); }
+  }
+  // Drags an existing item: the pointer goes to it, takes hold and carries it to its new place.
+  async function aiMoveItem(turn, base, item, dx, dy, actor) {
+    const box = bounds(item);
+    const grab = [box.x + box.w / 2, box.y + box.h / 2];
+    aiPointer(actor);
+    animBase = base.filter((other) => other.id !== item.id);
+    try {
+      if (intersectsView(item)) {
+        await aiGo(turn, grab[0], grab[1]);
+        aiEl?.classList.add('pressed');
+        await aiRun(turn, clamp(Math.hypot(dx, dy) * state.view.scale * 0.9, 350, 1300), (t) => { aiDraft = translated(item, dx * t, dy * t); aiPlace(grab[0] + dx * t, grab[1] + dy * t); });
+        aiEl?.classList.remove('pressed');
+      }
+    } finally { aiDraft = null; animBase = null; aiEl?.classList.remove('pressed'); redraw(); }
+  }
+
   async function drawOnBoard(turn, args) {
     if (turn !== boardTurn || turn.board !== (activeKey ?? activeConversation)) return { error: 'The whiteboard turn is no longer active.' };
     if (!active() && !turn.background) return { error: 'The whiteboard is closed.' };
@@ -1491,6 +1665,27 @@
       removedIds = state.objects.filter((item) => doomed.has(item.id)).map((item) => item.id);
       next = state.objects.filter((item) => !doomed.has(item.id));
       if (!removedIds.length) return { error: 'None of those ids is on the board. Use whiteboard_view to see the current ids.' };
+    } else if (args.mode === 'move') {
+      // Items dragged to a new place: by dx,dy, or so that their middle lands on to_x,to_y.
+      next = [...state.objects];
+      const movedIds = [];
+      for (const move of (Array.isArray(args.moves) ? args.moves : []).slice(0, 40)) {
+        const index = next.findIndex((item) => item.id === String(move?.id));
+        if (index < 0) continue;
+        const item = next[index];
+        const box = bounds(item);
+        const dx = finite(move.to_x) && finite(move.to_y) ? move.to_x - (box.x + box.w / 2) : finite(move.dx) ? move.dx : 0;
+        const dy = finite(move.to_x) && finite(move.to_y) ? move.to_y - (box.y + box.h / 2) : finite(move.dy) ? move.dy : 0;
+        if (!dx && !dy) continue;
+        if (turn !== boardTurn || turn.board !== (activeKey ?? activeConversation) || (!active() && !turn.background)) return { error: 'The whiteboard turn is no longer active.' };
+        await aiMoveItem(turn, next, item, dx, dy, args.actor);
+        next[index] = translated(item, dx, dy);
+        movedIds.push(item.id);
+      }
+      if (!movedIds.length) return { error: 'Nothing to move: give moves with the id of an item (from whiteboard_view) and dx,dy or to_x,to_y.' };
+      commit(next);
+      select([]);
+      return { ok: true, moved: movedIds.length, ids: movedIds, items: next.length, note: 'Moved. Call whiteboard_view to check how it looks if that matters.' };
     } else {
       if (args.mode === 'replace') next = [];
       for (const raw of (Array.isArray(args.objects) ? args.objects : []).slice(0, 200)) {
@@ -1505,6 +1700,8 @@
       }
       if (Array.isArray(args.images) && args.images.length) added.push(...await picturesOnBoard(args.images));
       if (!added.length) return { error: 'Nothing valid to draw: give objects (with type and coordinates), svg or pictures.' };
+      if (turn !== boardTurn || turn.board !== (activeKey ?? activeConversation) || (!active() && !turn.background)) return { error: 'The whiteboard turn is no longer active.' };
+      await aiDrawAll(turn, next, added, args.actor);
       if (turn !== boardTurn || turn.board !== (activeKey ?? activeConversation) || (!active() && !turn.background)) return { error: 'The whiteboard turn is no longer active.' };
       next = [...next, ...added];
     }

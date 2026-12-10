@@ -36,6 +36,7 @@ const browserTools = [
   tool('browser_click_at', 'Move the mouse to x,y (CSS pixels from browser_screenshot or browser_read) and click, exactly like a person. Works on any element, including custom controls, menus and canvas. Set double for a double click.', { x: integer, y: integer, double: boolean, button: { type: 'string', enum: ['left', 'right', 'middle'] }, modifiers: { type: 'array', items: string } }, ['x', 'y']),
   tool('browser_hover', 'Move the mouse to x,y and leave it there, like a person, to open hover menus and tooltips. Coordinates are CSS pixels from browser_screenshot or browser_find_text.', { x: integer, y: integer }, ['x', 'y']),
   tool('browser_drag', 'Press at from_x,from_y, move to to_x,to_y and release, like a person dragging with the mouse. Works for HTML5 drag and drop, sortable lists, sliders, resize handles and canvases. Use browser_screenshot first to get coordinates; verify the result afterwards.', { from_x: integer, from_y: integer, to_x: integer, to_y: integer, steps: { type: 'integer', description: 'Intermediate mouse moves (default 24); use more for slow or finicky drags.' }, button: { type: 'string', enum: ['left', 'right', 'middle'] } }, ['from_x', 'from_y', 'to_x', 'to_y']),
+  tool('browser_draw', "Draw with the mouse like a person: press at the first point of each stroke, move along its points and release. Use it for freehand lines, signatures, sketches and irregular shapes on canvases and drawing pages (Excalidraw, paint-style apps, signature boxes). strokes is 1-12 strokes, each a list of [x, y] points in CSS pixels (from browser_screenshot). closed joins the last point to the first (a shape); smooth rounds the corners into a curve (a blob or a hand-drawn line). Take a screenshot first, and verify the result afterwards.", { strokes: { type: 'array', maxItems: 12, items: { type: 'array', items: { type: 'array', items: { type: 'number' } } } }, closed: boolean, smooth: boolean, button: { type: 'string', enum: ['left', 'right', 'middle'] } }, ['strokes']),
   tool('browser_forward', 'Go forward in the active tab.', {}, []),
   tool('browser_reload', 'Reload the current page.', {}, []),
   tool('browser_tabs', 'Manage browser tabs. action "list" shows the pages of this browser (1-based index) and also every tab open in Relay (other browsers, whiteboards, chats, with what is in them); "new" opens a page (optionally with a url); "switch" activates the page with the given index, or, when tab is set to the name of a Relay tab such as "Browser 2" or "Whiteboard 1", brings that Relay tab on screen even if it is not shown now, so the browser and whiteboard tools work on it; "close" closes a page (default: the active one).', { action: { type: 'string', enum: ['list', 'new', 'switch', 'close'] }, index: integer, url: string, tab: string }, ['action']),
@@ -647,12 +648,13 @@ async function runTool(call, context) {
         report({ label: 'Using Browser · Typed into ' + result.field });
         return result;
       }
-      const pointerTool = ['browser_click_at', 'browser_type_text', 'browser_press_key', 'browser_hover', 'browser_drag', 'browser_run_script'].includes(name);
+      const pointerTool = ['browser_click_at', 'browser_type_text', 'browser_press_key', 'browser_hover', 'browser_drag', 'browser_draw', 'browser_run_script'].includes(name);
       if (pointerTool && (mode === 'plan' || mode === 'ask')) return { error: 'Mouse and keyboard control requires Chat, Review, or Auto mode.' };
       if (pointerTool && !(commandMode === 'auto' && webPolicy !== 'ask')) {
         const preview = name === 'browser_click_at' ? `${args.double ? 'Double-click' : args.button === 'right' ? 'Right-click' : 'Click'} at ${args.x}, ${args.y}`
           : name === 'browser_hover' ? `Hover at ${args.x}, ${args.y}`
           : name === 'browser_drag' ? `Drag from ${args.from_x}, ${args.from_y} to ${args.to_x}, ${args.to_y}`
+          : name === 'browser_draw' ? `Draw ${Array.isArray(args.strokes) ? args.strokes.length : 0} stroke(s) with the mouse`
           : name === 'browser_run_script' ? String(args.script ?? '').slice(0, 1500)
           : name === 'browser_type_text' ? String(args.text ?? '') : `Press ${[...(args.modifiers ?? []), args.key].join('+')}`;
         if (!await approve({ title: 'Approve browser control', subject: browser.activePage()?.url ?? 'Browser panel',
@@ -694,6 +696,11 @@ async function runTool(call, context) {
         const result = await browser.drag({ x: Number(args.from_x), y: Number(args.from_y) }, { x: Number(args.to_x), y: Number(args.to_y) },
           { steps: Number.isSafeInteger(args.steps) ? args.steps : undefined, button: args.button }, signal);
         report({ label: `Using Browser · Dragged (${result.from.x}, ${result.from.y}) → (${result.to.x}, ${result.to.y})` });
+        return result;
+      }
+      if (name === 'browser_draw') {
+        const result = await browser.draw(args.strokes, { button: args.button, closed: args.closed === true, smooth: args.smooth === true }, signal);
+        report({ label: `Using Browser · Drew ${result.strokes} Stroke${result.strokes === 1 ? '' : 's'}` });
         return result;
       }
       if (name === 'browser_forward') {
@@ -1032,7 +1039,7 @@ async function runTool(call, context) {
       }
       const result = await whiteboard(drawArgs, 'draw');
       if (missing.length && !result.error) result.missing_pictures = missing;
-      report({ label: result.error ? 'Using Whiteboard · Canvas Unavailable' : { clear: 'Using Whiteboard · Cleared Canvas', remove: 'Using Whiteboard · Removed Canvas Objects' }[args.mode] ?? 'Using Whiteboard · Drew on Canvas' });
+      report({ label: result.error ? 'Using Whiteboard · Canvas Unavailable' : { clear: 'Using Whiteboard · Cleared Canvas', remove: 'Using Whiteboard · Removed Canvas Objects', move: 'Using Whiteboard · Moved Canvas Objects' }[args.mode] ?? 'Using Whiteboard · Drew on Canvas' });
       // The board changed, so earlier readings of it are out of date.
       return result.error ? result : { ...result, drew: true };
     }

@@ -809,12 +809,12 @@ function attachBrowser(window, pagePath) {
   let actor = null;
   function setActor(next) { actor = next && next.model ? { provider: String(next.provider ?? ''), model: String(next.model) } : null; }
 
-  // The AI's pointer: a soft rounded arrow in Relay's lime with a glow under it and the logo of the model that is acting beside it.
+  // The AI's pointer: a soft rounded arrow in Relay's blue (the same one the AI has on the desktop and the whiteboard) with a glow under it and the logo of the model that is acting beside it.
   // It shows up where the AI acts, glides from the previous spot to the new one, and fades away when the AI is idle.
   // Returns how long the glide takes, so the caller waits for the arrival before it clicks.
   async function showPointer(page, x, y, options = {}) {
     const logo = actor ? actorLogo(actor.provider, actor.model) : null;
-    const payload = { ms: options.ms, linear: options.linear === true, press: options.press, click: options.click === true, ripple: options.ripple !== false, hold: options.hold,
+    const payload = { ms: options.ms, path: options.path, linear: options.linear === true, press: options.press, click: options.click === true, ripple: options.ripple !== false, hold: options.hold,
       key: actor ? actor.provider + ':' + actor.model : '', logo };
     try {
       const glide = await page.executeJavaScriptInIsolatedWorld(1001, [{ code: '(' + function (x, y, o) {
@@ -829,7 +829,7 @@ function attachBrowser(window, pagePath) {
           pointer.style.cssText = 'position:fixed;z-index:2147483647;left:0;top:0;width:52px;height:44px;pointer-events:none;opacity:0;transition:opacity 240ms ease';
           const aura = document.createElement('div');
           aura.style.cssText = 'position:absolute;left:-2px;top:-3px;width:42px;height:42px;border-radius:50%;'
-            + 'background:radial-gradient(circle,rgba(170,255,0,.62) 0%,rgba(170,255,0,.22) 42%,rgba(170,255,0,0) 72%);filter:blur(1.5px)';
+            + 'background:radial-gradient(circle,rgba(85,175,255,.62) 0%,rgba(85,175,255,.22) 42%,rgba(85,175,255,0) 72%);filter:blur(1.5px)';
           pointer.append(aura);
           try { aura.animate([{ opacity: .75, transform: 'scale(.88)' }, { opacity: 1, transform: 'scale(1.1)' }], { duration: 1500, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' }); } catch (error) { /* the glow just stays still */ }
           const arrow = document.createElement('div');
@@ -838,7 +838,7 @@ function attachBrowser(window, pagePath) {
           // One outline, drawn twice: a wide dark one under, a lime one over it; the round joins and caps round every corner.
           const svg = document.createElementNS(svgNS, 'svg');
           svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '24'); svg.setAttribute('height', '24');
-          for (const [fill, width] of [['#111', 5], ['#aaff00', 2.6]]) {
+          for (const [fill, width] of [['#111', 5], ['#55afff', 2.6]]) {
             const path = document.createElementNS(svgNS, 'path');
             path.setAttribute('d', 'M5 4.4 L10.5 18.3 L12.8 12.7 L18.3 10.7 Z');
             path.setAttribute('fill', fill); path.setAttribute('stroke', fill); path.setAttribute('stroke-width', String(width));
@@ -849,7 +849,7 @@ function attachBrowser(window, pagePath) {
           pointer.append(arrow);
           document.documentElement.append(pointer);
         }
-        // The logo of the model that acts, on a small dark chip with Relay's lime edge.
+        // The logo of the model that acts, on a small dark chip with a blue edge.
         if (pointer.dataset.key !== o.key) {
           pointer.dataset.key = o.key;
           pointer.querySelector('.chip')?.remove();
@@ -857,7 +857,7 @@ function attachBrowser(window, pagePath) {
             const chip = document.createElement('div');
             chip.className = 'chip';
             chip.style.cssText = 'position:absolute;left:27px;top:23px;width:21px;height:21px;border-radius:7px;display:grid;place-items:center;overflow:hidden;'
-              + 'background:rgba(14,15,12,.95);border:1px solid rgba(170,255,0,.4);box-shadow:0 2px 8px rgba(0,0,0,.45),0 0 10px rgba(170,255,0,.18)';
+              + 'background:rgba(14,15,12,.95);border:1px solid rgba(85,175,255,.4);box-shadow:0 2px 8px rgba(0,0,0,.45),0 0 10px rgba(85,175,255,.18)';
             const mark = document.createElement('div');
             mark.style.cssText = 'width:13px;height:13px;display:block;line-height:0' + (o.logo.mono ? ';filter:invert(1);color:#000' : '');
             if (o.logo.svg) { const svg = parse(o.logo.svg); if (svg) mark.append(svg); }
@@ -887,8 +887,10 @@ function attachBrowser(window, pagePath) {
         if (had) {
           const distance = Math.hypot(x - fromX, y - fromY);
           glide = o.ms ?? (distance < 3 ? 0 : Math.max(240, Math.min(720, Math.round(190 + distance * 0.75))));
-          if (glide > 0 && distance >= 1) pointer.animate([{ transform: place(fromX, fromY) }, { transform: place(x, y) }], { duration: glide, easing: o.linear ? 'linear' : 'cubic-bezier(.45,.05,.2,1)' });
+          if (glide > 0 && distance >= 1 && !(o.path && o.path.length > 1)) pointer.animate([{ transform: place(fromX, fromY) }, { transform: place(x, y) }], { duration: glide, easing: o.linear ? 'linear' : 'cubic-bezier(.45,.05,.2,1)' });
         }
+        // A drawn stroke: the pointer follows every point of the path (evenly spaced, so it moves at a steady speed).
+        if (o.path && o.path.length > 1 && o.ms > 0) { glide = o.ms; pointer.animate(o.path.map((point) => ({ transform: place(point[0], point[1]) })), { duration: o.ms, easing: 'linear' }); }
         pointer.style.transform = place(x, y);
         pointer.dataset.x = String(x); pointer.dataset.y = String(y);
         pointer.style.opacity = '1';
@@ -903,7 +905,7 @@ function attachBrowser(window, pagePath) {
         if (o.ripple) {
           const ripple = document.createElement('div');
           ripple.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;left:' + (x - 14) + 'px;top:' + (y - 14) + 'px;width:28px;height:28px;'
-            + 'border-radius:50%;border:2px solid #aaff00;opacity:0;transition:transform 380ms ease-out,opacity 380ms ease-out;transform:scale(.4)';
+            + 'border-radius:50%;border:2px solid #55afff;opacity:0;transition:transform 380ms ease-out,opacity 380ms ease-out;transform:scale(.4)';
           document.documentElement.append(ripple);
           setTimeout(() => { ripple.style.opacity = '1'; ripple.style.transform = 'scale(1.3)'; }, glide + 40);
           setTimeout(() => { ripple.style.opacity = '0'; }, glide + 300);
@@ -1030,6 +1032,94 @@ function attachBrowser(window, pagePath) {
     await delay(350, undefined, { signal });
     await settle(page, signal, 2500);
     return { dragged: true, mode, from: { x: x1, y: y1 }, to: { x: x2, y: y2 }, url: browserUrl(page.getURL()) ?? url, title: page.getTitle() };
+  }
+
+  // Evenly spaced points along a polyline, so a stroke is drawn (and the pointer moves) at a steady speed.
+  function resamplePath(points, spacing = 7, limit = 700) {
+    const out = [points[0]];
+    let carried = 0;
+    for (let index = 1; index < points.length; index++) {
+      const [ax, ay] = points[index - 1], [bx, by] = points[index];
+      const length = Math.hypot(bx - ax, by - ay);
+      let at = spacing - carried;
+      while (at <= length && out.length < limit) { out.push([ax + ((bx - ax) * at) / length, ay + ((by - ay) * at) / length]); at += spacing; }
+      carried = length - (at - spacing);
+    }
+    const last = points.at(-1);
+    if (Math.hypot(last[0] - out.at(-1)[0], last[1] - out.at(-1)[1]) > 0.5) out.push(last);
+    return out.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+  }
+  // Rounds the corners: a smooth curve through the points (Catmull-Rom), closed when asked.
+  function smoothPath(points, closed) {
+    const n = points.length;
+    if (n < 3) return points;
+    const at = (index) => closed ? points[(index + n) % n] : points[Math.max(0, Math.min(n - 1, index))];
+    const out = [];
+    const segments = closed ? n : n - 1;
+    for (let index = 0; index < segments; index++) {
+      const [p0, p1, p2, p3] = [at(index - 1), at(index), at(index + 1), at(index + 2)];
+      for (let step = 0; step < 8; step++) {
+        const t = step / 8, t2 = t * t, t3 = t2 * t;
+        out.push([0, 1].map((axis) => 0.5 * ((2 * p1[axis]) + (-p0[axis] + p2[axis]) * t + (2 * p0[axis] - 5 * p1[axis] + 4 * p2[axis] - p3[axis]) * t2 + (-p0[axis] + 3 * p1[axis] - 3 * p2[axis] + p3[axis]) * t3)));
+      }
+    }
+    out.push(closed ? points[0] : points[n - 1]);
+    return out;
+  }
+
+  // Draw with the mouse: press at the first point of every stroke, move along the points, release. Freehand lines, sketches and
+  // irregular shapes on canvases and drawing pages. The pointer on the page travels the same path.
+  async function draw(strokes, { button = 'left', closed = false, smooth = false } = {}, signal) {
+    const { page, url } = activeView();
+    if (!Array.isArray(strokes) || !strokes.length || strokes.length > 12) throw new Error('Give 1–12 strokes, each a list of [x, y] points.');
+    if (!['left', 'right', 'middle'].includes(button)) button = 'left';
+    const flag = { left: 1, right: 2, middle: 4 }[button];
+    const paths = strokes.map((stroke) => {
+      if (!Array.isArray(stroke) || stroke.length < 2 || stroke.length > 600) throw new Error('Each stroke is 2–600 points.');
+      let points = stroke.map((point) => pointInView(Number(point?.[0]), Number(point?.[1])));
+      if (closed && points.length > 2) points = smooth ? points : [...points, points[0]];
+      if (smooth) points = smoothPath(points, closed && points.length > 2);
+      return resamplePath(points, 6);
+    });
+    const debug = page.debugger;
+    let attachedHere = false;
+    const mouse = (type, x, y, buttons) => debug.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : button, buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
+    let drawn = 0;
+    try {
+      if (!debug.isAttached()) { debug.attach('1.3'); attachedHere = true; }
+      for (const path of paths) {
+        signal?.throwIfAborted();
+        const glide = await showPointer(page, path[0][0], path[0][1], { ripple: false, hold: 4000 });
+        await delay(glide + 90, undefined, { signal });
+        page.focus();
+        await mouse('mouseMoved', path[0][0], path[0][1], 0);
+        await mouse('mousePressed', path[0][0], path[0][1], flag);
+        const travel = Math.max(200, path.length * 14);
+        const started = Date.now();
+        void showPointer(page, path.at(-1)[0], path.at(-1)[1], { path, ms: travel, press: true, ripple: false, hold: 4000 });
+        try {
+          for (let index = 1; index < path.length; index++) {
+            signal?.throwIfAborted();
+            await mouse('mouseMoved', path[index][0], path[index][1], flag);
+            await delay(Math.max(4, (travel * index) / path.length - (Date.now() - started)), undefined, { signal });
+          }
+        } finally {
+          try { await mouse('mouseReleased', path.at(-1)[0], path.at(-1)[1], 0); } catch { /* the page is gone */ }
+        }
+        void showPointer(page, path.at(-1)[0], path.at(-1)[1], { press: false, ms: 0, ripple: false });
+        drawn++;
+        await delay(120, undefined, { signal });
+      }
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      throw new Error('Drawing failed: ' + error.message);
+    } finally {
+      if (attachedHere) { try { debug.detach(); } catch { /* already detached */ } }
+    }
+    controls = undefined;
+    await delay(250, undefined, { signal });
+    await settle(page, signal, 2000);
+    return { drew: true, strokes: drawn, points: paths.reduce((sum, path) => sum + path.length, 0), url: browserUrl(page.getURL()) ?? url, title: page.getTitle() };
   }
 
   async function forward(signal) {
@@ -1470,7 +1560,7 @@ function attachBrowser(window, pagePath) {
     toggleDevTools, detachDevTools, dockDevTools, closeDevTools,
     open, prepare, read, follow, back, search, activePage, messageTarget, sendMessage, buttonTarget, clickButton, fieldTarget, typeField,
     privateActive: () => privateTabs.has(activeTab),
-    setActor, screenshot, clickAt, typeText, pressKey, scroll, hover, drag, forward, reload, tabAction, waitFor, findText, runScript, inspect,
+    setActor, screenshot, clickAt, typeText, pressKey, scroll, hover, drag, draw, forward, reload, tabAction, waitFor, findText, runScript, inspect,
   };
   }
 

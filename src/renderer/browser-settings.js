@@ -138,13 +138,18 @@
   const markCurrent = (id) => navButtons.forEach((node) => node.setAttribute('aria-current', String(node.dataset.target === id)));
   markCurrent(sections[0][0]);
   window.relayGlide?.({ host: nav, item: 'button[data-target]', isActive: (node) => node.getAttribute('aria-current') === 'true', kind: 'pill', hostClass: 'glide-pill', color: 'backgroundColor' });
+  // A section picked in the list stays the current one until the user scrolls by hand (the last ones cannot reach the top).
+  let pinned = null;
   function go(id) {
+    pinned = id;
     markCurrent(id);
     const target = $(id);
     if (target) scroll.scrollTo({ top: target.offsetTop - 8, behavior: 'smooth' });
   }
   // The section being read lights up in the list.
+  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) scroll.addEventListener(type, () => { pinned = null; }, { passive: true });
   scroll.addEventListener('scroll', () => {
+    if (pinned) { markCurrent(pinned); return; }
     let current = sections[0][0];
     for (const [id] of sections) { const node = $(id); if (node && !node.hidden && node.offsetTop - 40 <= scroll.scrollTop) current = id; }
     markCurrent(current);
