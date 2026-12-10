@@ -191,8 +191,10 @@ function attachBrowser(window, pagePath) {
       activeElectronSessions.add(page.session);
       void extensions.syncSession(page.session);
       diagnostics.watchSession(page.session);
-      page.session.setPermissionRequestHandler((_page, _permission, callback) => callback(false));
-      page.session.setPermissionCheckHandler(() => false);
+      // Pages get no permissions, except pointer lock: games (a mouse-look camera) need it, it needs a click on the page to start,
+      // and Esc always gives the mouse back. Everything else (camera, location, notifications...) stays refused.
+      page.session.setPermissionRequestHandler((_page, permission, callback) => callback(permission === 'pointerLock'));
+      page.session.setPermissionCheckHandler((_page, permission) => permission === 'pointerLock');
       page.session.on('will-download', (event, item, source) => {
         if (privateContents.has(source)) { event.preventDefault(); return; } // a private tab leaves no files behind
         let protocol = '';
