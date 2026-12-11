@@ -304,14 +304,14 @@ composer.addEventListener('drop', (event) => {
 const turnStats = document.getElementById('turn-stats');
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 function knownContextWindow(provider, model) {
-  const id = String(model).toLowerCase();
-  if (provider === 'anthropic' || provider === 'claude') return 200000;
-  if (provider === 'gemini' || id.includes('gemini')) return 1048576;
-  if (provider === 'openai' || provider === 'codex') return /gpt-4\.1/.test(id) ? 1047576 : /gpt-4o/.test(id) ? 128000 : /^o\d/.test(id) ? 200000 : 400000;
+  const id = String(model ?? '').toLowerCase();
+  if (provider === 'anthropic' || provider === 'claude' || id.includes('claude')) return 200000;
+  if (provider === 'gemini' || id.includes('gemini') || id.includes('hydrogen') || id.includes('neon')) return 1048576;
+  if (provider === 'openai' || provider === 'codex' || id.includes('gpt-') || /^o\d/.test(id)) return /gpt-4\.1/.test(id) ? 1047576 : /gpt-4o/.test(id) ? 128000 : /^o\d/.test(id) ? 200000 : 400000;
   // V4 and V4.1 Flash have a one-million-token window; the older deepseek-chat and -reasoner have 128K.
-  if (provider === 'deepseek') return /flash|v4/.test(id) ? 1000000 : 128000;
-  if (provider === 'xai') return 256000;
-  if (provider === 'mistral') return 128000;
+  if (provider === 'deepseek' || id.includes('deepseek')) return /flash|v4/.test(id) ? 1000000 : 128000;
+  if (provider === 'xai' || id.includes('grok')) return 256000;
+  if (provider === 'mistral' || id.includes('mistral')) return 128000;
   if (provider === 'groq') return 131072;
   return null;
 }
@@ -386,13 +386,14 @@ function renderTurnStats() {
   // With the statistics switched off (Settings > Appearance) only the context left remains here; the mode sits beside it.
   turnStats.replaceChildren(...(settingsControls['show-chat-stats']?.checked === false ? [] : [groupA, groupB]));
   const windowSize = last.contextWindow ?? knownContextWindow(last.provider, last.model);
-  if (windowSize && last.contextTokens) {
-    const percent = Math.min(100, Math.max(0, Math.round(100 * last.contextTokens / windowSize)));
+  const promptTokens = last.contextTokens || (last.cached > last.input ? last.input + last.cached : last.input) || 0;
+  if (windowSize && promptTokens) {
+    const percent = Math.min(100, Math.max(0, Math.round(100 * promptTokens / windowSize)));
     const ring = document.createElement('span');
     ring.className = 'context-ring';
     ring.style.setProperty('--used', 100 - percent + '%');
     ring.dataset.level = limitLevel(100 - percent);
-    const item = statItem('', `${100 - percent}% left`, `Context window: ${100 - percent}% left. ${compact.format(last.contextTokens)} of ${last.contextWindow ? '' : '~'}${compact.format(windowSize)} tokens in the last prompt. ${autoCompactOn() ? 'Relay compacts it automatically at ${compact.format(autoCompactLimit(windowSize))} tokens. ' : ''}Type /compact to free space.`);
+    const item = statItem('', `${100 - percent}% left`, `Context window: ${100 - percent}% left. ${compact.format(promptTokens)} of ${last.contextWindow ? '' : '~'}${compact.format(windowSize)} tokens in the last prompt. ${autoCompactOn() ? 'Relay compacts it automatically at ${compact.format(autoCompactLimit(windowSize))} tokens. ' : ''}Type /compact to free space.`);
     item.prepend(ring);
     item.classList.add('stat-button');
     item.tabIndex = 0;

@@ -198,6 +198,16 @@ function addAttachment(file) {
     meta.textContent = file.pasted ? `${info.label} \u00b7 ${file.pasted.lines} lines \u00b7 ${fileSize(file.size)}` : info.label + ' \u00b7 ' + fileSize(file.size) + (info.readable ? '' : ' \u00b7 not readable');
     text.append(name, meta);
     item.append(tile, text);
+    item.style.cursor = 'pointer';
+    item.addEventListener('click', async () => {
+      try {
+        const read = typeof window.relayReadAttachment === 'function' ? await window.relayReadAttachment(file) : null;
+        const content = read?.text || (info.readable ? await file.text() : read?.note || 'No preview available for this file.');
+        window.openTextViewer?.(file.name, content);
+      } catch {
+        window.openTextViewer?.(file.name, 'Could not read this attachment.');
+      }
+    });
   }
   const remove = document.createElement('button');
   remove.type = 'button';
@@ -207,7 +217,8 @@ function addAttachment(file) {
   icon.className = 'ph ph-x';
   icon.setAttribute('aria-hidden', 'true');
   remove.append(icon);
-  remove.addEventListener('click', () => {
+  remove.addEventListener('click', (event) => {
+    event.stopPropagation();
     attachedFiles.delete(file);
     item.remove();
     if (preview) URL.revokeObjectURL(preview.src);

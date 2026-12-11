@@ -1072,6 +1072,8 @@
 :root[data-light] .question-other-input::placeholder { color: var(--text-muted); }
 :root[data-light] .question-skip { border: 0; background: transparent; color: var(--text-muted); }
 :root[data-light] .question-skip:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: var(--surface-hover); }
+:root[data-light] .visual-interactive-inline { background: transparent; border: 0; }
+:root[data-light] .visual-interactive-frame { border: 0; background: transparent; }
 :root[data-light] .file-tile.logo { background: color-mix(in srgb, var(--text, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper))) 8%, transparent); border: 1px solid var(--line); }
 /* tabs.css */
 :root[data-light] .titlebar .icon-button#app-menu, :root[data-light] .titlebar .icon-button#tab-overview, :root[data-light] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
@@ -2738,6 +2740,8 @@
 :root[data-palette] .question-other-input::placeholder { color: var(--text-muted); }
 :root[data-palette] .question-skip { border: 0; background: transparent; color: var(--text-muted); }
 :root[data-palette] .question-skip:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: var(--surface-hover); }
+:root[data-palette] .visual-interactive-inline { background: transparent; border: 0; }
+:root[data-palette] .visual-interactive-frame { border: 0; background: transparent; }
 :root[data-palette] .file-tile.logo { background: color-mix(in srgb, var(--text, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper))) 8%, transparent); border: 1px solid var(--line); }
 /* tabs.css, dark palettes */
 :root[data-palette] .titlebar .icon-button#app-menu, :root[data-palette] .titlebar .icon-button#tab-overview, :root[data-palette] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }

@@ -135,11 +135,12 @@ async function probe({ binary, env, cwd }) {
 // The CLI counts what came from the cache apart; everywhere in Relay the input is the whole of it.
 const inputOf = (usage) => (usage.inputTokens ?? 0) + (usage.cachedReadTokens ?? 0) + (usage.cachedWriteTokens ?? 0);
 
-async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record }) {
+async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks }) {
   signal.throwIfAborted();
   const connection = open(binary, env, cwd);
   let sessionId = resumeId;
   let content = '', newMessage = false, thinking = false, live = false, contextTokens = 0, contextWindow = null;
+  let suppressText = false, nudgeDidWork = false, planTodos = [];
   const started = Date.now();
   let firstOutput = null;
   const tools = new Map();
@@ -151,6 +152,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resum
   connection.onUpdate = (update) => {
     if (!live) return; // an earlier conversation being loaded is already in Relay
     if (update.sessionUpdate === 'agent_message_chunk') {
+      if (suppressText && !nudgeDidWork) return;
       const part = typeof update.content?.text === 'string'
         ? update.content.text
         : Array.isArray(update.content)
@@ -163,11 +165,14 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resum
       content += text;
       progress(text);
     } else if (update.sessionUpdate === 'agent_thought_chunk') {
+      if (suppressText && !nudgeDidWork) return;
       firstOutput ??= Date.now();
       if (!thinking) { thinking = true; report({ thinking: true, title: 'Thinking' }); }
       if (update.content?.text) report({ thinkingText: update.content.text });
     } else if (update.sessionUpdate === 'plan') {
-      report({ todos: (update.entries ?? []).map((item) => ({ content: String(item.content ?? ''), status: item.status })) });
+      const mapped = (update.entries ?? []).map((item) => ({ content: String(item.content ?? ''), status: item.status }));
+      planTodos = mapped;
+      report({ todos: mapped });
     } else if (update.sessionUpdate === 'usage_update') {
       if (Number.isFinite(update.used)) contextTokens = update.used;
       if (Number.isFinite(update.size)) contextWindow = update.size;
@@ -178,6 +183,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resum
       tools.set(update.toolCallId, call);
       const ended = ['completed', 'failed'].includes(call.status);
       const { name, input } = permissionFor(call);
+      if (suppressText && !/update_tasks/i.test(String(name ?? '') + ' ' + String(call.title ?? '')) && !plumbingStep(name, input)) nudgeDidWork = true;
       if (ended && !known?.ended && call.kind !== 'think') {
         const output = textOf(call.content) || call.rawOutput?.output || call.rawOutput || '';
         record?.({ id: update.toolCallId, tool: name === 'Unknown' || !name ? call.title ?? 'tool' : name, input: Object.keys(input ?? {}).length ? input : { title: call.title }, result: output, error: call.status === 'failed' });
@@ -254,6 +260,19 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resum
         }
         result = { ...result, usage: nudge.usage ?? result.usage, stopReason: nudge.stopReason ?? result.stopReason };
       }
+    }
+    const remaining = typeof openTasks === 'function'
+      ? openTasks()
+      : planTodos.map((item, idx) => ({ ...item, number: idx + 1 })).filter((item) => item.status !== 'completed');
+    if (content && result?.stopReason !== 'refusal' && !signal.aborted && sessionId && remaining.length) {
+      suppressText = true;
+      const taskHint = remaining.map((item) => `${item.number}. ${item.content} (${item.status})`).join('; ');
+      await connection.call('session/prompt', {
+        sessionId,
+        prompt: [{ type: 'text', text: `[Relay] Your reply above was already sent to the user, but the task list still has open items: ${taskHint}. If those steps are actually finished (for example the visual/answer was already shown), call mcp_relay_update_tasks now with completed: [${remaining.map((item) => item.number).join(',')}] and output nothing. Only finish genuinely missing work, or if blocked/waiting on the user, output nothing.` }],
+      }, 0).catch(() => null);
+      suppressText = false;
+      signal.throwIfAborted();
     }
     const usage = result?.usage ?? {};
     if (!content) throw new Error(result?.stopReason === 'refusal' ? 'Antigravity declined this request.' : 'Antigravity finished without a reply.');

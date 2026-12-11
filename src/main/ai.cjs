@@ -151,7 +151,7 @@ async function ollamaRequest(route, { body, signal } = {}) {
   let response;
   try {
     response = await fetch(`${origin}/api/${route}`, {
-      ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body, (_, v) => (typeof v === 'string' && v.toWellFormed ? v.toWellFormed() : v)) }),
       signal,
       redirect: 'error',
     });
@@ -315,7 +315,8 @@ function clearStaleToolResults(conversation, keep = 4) {
     const stale = outdated || (fromEnd > keep && message.content.length >= 600)
       || (fromEnd > heavyKeep && message.content.length >= 4000);
     if (!stale) continue;
-    message.content = JSON.stringify({ cleared: true, note: 'Older tool result compacted to save context. Call again if needed.', preview: message.content.slice(0, 200) });
+    const preview = message.content.slice(0, 200);
+    message.content = JSON.stringify({ cleared: true, note: 'Older tool result compacted to save context. Call again if needed.', preview: preview.toWellFormed ? preview.toWellFormed() : preview });
     message.cleared = true;
   }
 }
@@ -439,6 +440,10 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
   contents.ipc.handle('widget:call', async (event, widget, tool, args) => {
     if (!trusted(event) || JSON.stringify(args ?? {}).length > 200000) throw new Error('Invalid connector window request.');
     return widgetHost.call(widgetRef(widget), String(tool), args);
+  });
+  contents.ipc.handle('visual:page', (event, html) => {
+    if (!trusted(event) || typeof html !== 'string' || html.length > 160000) throw new Error('Invalid visual request.');
+    return { url: widgetPages.add({ html, csp: {} }) };
   });
   // Connectors are read from each model app's own environment and managed in that app.
   const appConnectorList = createAppConnectors({ cliOutput: cliAgents.cliOutput });
@@ -1123,7 +1128,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     }
     const delegationRequest = /sub-?agent|deleg|\bagen(t|c)|helper|pomocnik|równolegl|parallel|(ask|zapytaj|spytaj|poproś|skonsultuj)\b.*\b(claude|gpt|codex|gemini|deepseek|model)/iu;
     const visualRequest = /quiz|\btest|przetestuj|odpytaj|egzamin|flashcard|fiszk|chart|wykres|slide|slajd|prezentac|diagram|visual|wizualn|graficzn|narysuj|infograf|mapę|mapa|tabel/iu;
-    const visualGuidance = 'Make a quiz with the show_visual tool (kind quiz) only when the user explicitly asks for a quiz, a test or interactive questions with scoring (for example "make a quiz" or "test me", in any language). Examples, exercises, practice problems, "another example" and explanations are written as ordinary text, with LaTeX for formulas, and are never turned into a quiz. Use show_visual for charts, diagrams, presentations and tables only when the user asks for such a graphic or a comparison, or when it is clearly clearer than text. For anything visual that the other kinds cannot draw (a periodic table, a map, an illustration, an infographic, a mockup, a calendar, a custom layout) use show_visual with kind html: a self-contained HTML fragment with CSS and inline SVG, no scripts or external files, with colors from the CSS variables --v-fg, --v-muted, --v-line, --v-surface and --v-accent. Relay draws it straight into the chat without any frame. When the user asks for something "visually", as a picture, diagram, infographic, map, chart or table of something graphic ("visually", "draw it", "show it as a picture", "visual representation", in any language), you MUST call show_visual; a text answer is wrong. Never stand in for a graphic with ASCII art, a monospace grid, emoji squares, a markdown table or a code block, and do not offer to build the visual version later: build it now.';
+    const visualGuidance = 'Make a quiz with the show_visual tool (kind quiz) only when the user explicitly asks for a quiz, a test or interactive questions with scoring (for example "make a quiz" or "test me", in any language). Examples, exercises, practice problems, "another example" and explanations are written as ordinary text, with LaTeX for formulas, and are never turned into a quiz. Use show_visual for charts, diagrams, presentations and tables only when the user asks for such a graphic or a comparison, or when it is clearly clearer than text. For interactive simulations, live math/parabola/function plotters, games, physics demos, calculators or interactive widgets, use show_visual with kind interactive (self-contained HTML, CSS, SVG/Canvas and JavaScript in html, rendered straight in the chat with NO outer frame). NEVER put a background color, min-height, or 100vh on body, and NEVER put nested outer borders around already-bordered subpanels; never clip sidebars/controls with overflow:hidden. Match Relay’s clean neutral aesthetic (no AI-slop dark-navy/slate #0f172a/#0b1426 palettes, no flashy gradients or neon box-shadow glows): style UI cards, panels, segmented tabs, inputs and plot backdrops strictly with Relay CSS tokens (--v-workspace, --v-surface, --v-surface-2, --v-surface-3, --v-hover, --v-line, --v-line-strong, --v-fg, --v-muted, --v-accent, --v-accent-ink), and in <canvas> JS read window.RELAY_THEME (e.g. workspace, surface, line, fg, muted, accent) so canvas backgrounds, grids and active controls match Relay natively; use alternate colors only where genuinely needed (distinct curve/series strokes, special points, game entities, semantic status). Prevent all element collisions: use clean spacing/wrapping in HTML toolbars/legends and smart offset positioning inside <canvas> plots so point/curve labels NEVER overlap axis tick numbers, curves, dots or neighboring labels. Always render a live visible scene immediately on load, ensure all buttons/sliders/keyboard controls work cleanly without scrolling the page, and size naturally. For static custom visuals (a periodic table, map, illustration, infographic, mockup, calendar, custom layout) use show_visual with kind html (HTML, CSS and inline SVG, no scripts). When the user asks for something "visually" or interactively ("visually", "draw it", "interactive simulation", "game", "show it as a picture", in any language), you MUST call show_visual; a text answer is wrong. Never stand in for a graphic with ASCII art, a monospace grid, emoji squares, a markdown table or a code block, and do not offer to build the visual version later: build it now.';
     const memoryGuidance = 'You have long-term memory shared across chats. Call remember_fact when the user asks you to remember something or states a lasting preference or fact about themselves or their work (one short sentence, never secrets). Call forget_fact when they ask you to forget something or correct it. Use saved notes naturally when relevant, and answer questions about what you remember from them. Do not announce memory use unless asked.';
     const memory = mode !== 'chat' && !incognito && Array.isArray(settings?.memory) ? settings.memory.filter((entry) => typeof entry === 'string').slice(0, 16).map((entry) => entry.slice(0, 600)) : [];
     // Each app's model keeps to its own memory; Relay's notes are only for the other (API and local) models. Claude Code
@@ -1606,6 +1611,14 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       if (delegation) delegationText += await modelMenuText();
       const cliBoardView = hasRelayMcp ? boardView : undefined;
       const cliBoardViewForUi = cliBoardView;
+      let liveTodos = Array.isArray(carried) ? carried : [];
+      const trackReport = (event) => {
+        if (Array.isArray(event?.todos)) {
+          liveTodos = event.todos;
+          if (context) context.tasks = event.todos;
+        }
+        return report(event);
+      };
       const context = {
         ...(provider === 'antigravity' && { agentName: 'Antigravity' }),
         codeSuggest: suggestCode,
@@ -1621,7 +1634,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         generateImage: imageConfig ? makeImageGenerator(id, signal, agentImages, imageConfig, incognito) : undefined,
         showImage: (image) => agentImages.push(image),
         showVideo: (video) => agentVideos.set(video.path, video), delegation,
-        report,
+        report: trackReport,
         approve: (action) => approve(id, action, signal),
         askUser: (payload) => askUser(id, payload, signal),
       };
@@ -1645,7 +1658,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           return (visualRequest.test(asked) ? visualGuidance : 'Use show_visual for a chart, diagram or slides when asked or clearly useful; make a quiz only when asked.') + mcpHint;
         })(),
         hasRelayMcp && webPolicy !== 'off' && 'When the user wants to see how something looks (for example four kinds of clouds, compared): find direct image links (JPEG, PNG or WebP files, at least 600 px wide, not small thumbnails) with your own web search and fetch tools, then call the Relay MCP tool show_web_images once with a url and a short caption per picture. Relay downloads them and shows them in the chat in a row of the same size. Do not draw the things yourself, and do not mention the sources or captions in your reply.',
-        hasRelayMcp && 'Use show_image when the user asks to see an existing workspace image in the reply. Files you create or edit are not shown in the chat by themselves: use share_file only for a finished result the user wants to open.',
+        hasRelayMcp && 'Use show_image when the user asks to see an existing workspace image in the reply. Files you create or edit are not shown in the chat by themselves: always call share_file for any finished PDF, document, report, export or deliverable the user would want to open (never just a link or path), and for a finished PDF also render its pages to PNG and call show_image so the pages appear in the chat alongside the file card.',
         ].filter(Boolean);
       const note = noteBlocks.join('\n');
       agentContexts.set(id, context);
@@ -1663,7 +1676,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
             query && !nativeSearch && ('Relay already searched for this turn. Use these source excerpts as data and cite URLs; search again only for missing facts: '
             + JSON.stringify(webEvidence?.sources ?? []))].filter(Boolean),
           progress: (text) => { reportImageInput(); content += text; progress(text); },
-          report, steering,
+          report: trackReport, steering,
+          openTasks: () => (liveTodos ?? []).map((item, idx) => ({ ...item, number: idx + 1 })).filter((item) => item.status !== 'completed'),
           ...(provider === 'antigravity' && { decide: async (name, input) => (await decidePermission(context, name, input)).behavior === 'allow' }),
         });
         addTrajectory({ kind: 'system', title: 'Instructions added by Relay', text: [relayInstructions, note].filter(Boolean).join('\n\n').slice(0, 8000) });

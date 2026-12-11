@@ -185,7 +185,14 @@ function openSessionsMenu() {
   }));
   window.openRelayContextMenu?.(items, box.left, box.bottom + 4);
 }
-terminalSessions.addEventListener('click', openSessionsMenu);
+let sessionsMenuWasOpen = false;
+terminalSessions.addEventListener('pointerdown', () => {
+  sessionsMenuWasOpen = document.getElementById('context-menu')?.matches(':popover-open') ?? false;
+});
+terminalSessions.addEventListener('click', () => {
+  if (sessionsMenuWasOpen) { sessionsMenuWasOpen = false; return; }
+  openSessionsMenu();
+});
 terminalClose.addEventListener('click', hideTerminalPanel);
 
 const newTerminalButton = document.getElementById('new-terminal-session');

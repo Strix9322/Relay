@@ -25,7 +25,7 @@ function widgetCsp(csp = {}) {
     'style-src ' + join("'unsafe-inline'", files),
     'img-src ' + join('data:', 'blob:', files),
     'media-src ' + join('data:', 'blob:', files),
-    'font-src ' + join('data:', files),
+    'font-src ' + join("'self'", 'data:', files),
     'worker-src blob:',
     'connect-src ' + or(sites(csp.connectDomains)),
     'frame-src ' + or(sites(csp.frameDomains)),

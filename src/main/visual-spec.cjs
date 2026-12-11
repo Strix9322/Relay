@@ -1,11 +1,12 @@
 // show_visual: the AI describes a chart, a slide deck or a quiz as plain data and Relay draws it. The data is
 // checked and trimmed here so the page only ever receives well-formed, size-limited specs.
-const kinds = ['chart', 'slides', 'quiz', 'layers', 'flow', 'tree', 'timeline', 'table', 'html'];
+const kinds = ['chart', 'slides', 'quiz', 'layers', 'flow', 'tree', 'timeline', 'table', 'html', 'interactive'];
 const chartTypes = ['bar', 'line', 'area', 'pie', 'doughnut', 'scatter'];
 const layouts = ['title', 'content', 'two-column', 'quote', 'chart'];
 
-const text = (value, max = 400) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
-const longText = (value, max = 1200) => typeof value === 'string' ? value.replace(/\r/g, '').trim().slice(0, max) : '';
+const wellFormed = (s) => (typeof s.toWellFormed === 'function' ? s.toWellFormed() : s);
+const text = (value, max = 400) => typeof value === 'string' ? wellFormed(value.replace(/\s+/g, ' ').trim().slice(0, max)) : '';
+const longText = (value, max = 1200) => typeof value === 'string' ? wellFormed(value.replace(/\r/g, '').trim().slice(0, max)) : '';
 const number = (value) => Number.isFinite(Number(value)) && value !== null && value !== '' ? Number(value) : null;
 
 const chartSchema = {
@@ -39,7 +40,7 @@ const parameters = {
     root: { type: 'object', description: 'For kind tree (hierarchy, mind map, taxonomy, file structure): the root node. Nest children up to 4 levels.',
       properties: { label: { type: 'string' }, children: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' } }, required: ['label'] } } }, required: ['label'] },
     events: { type: 'array', description: 'For kind timeline, in order.', items: { type: 'object', properties: { date: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' } }, required: ['title'] } },
-    html: { type: 'string', description: 'For kind html (diagrams, maps, periodic tables, illustrations, infographics, mockups, custom layouts): self-contained HTML+CSS+inline SVG fragment (no html/head/body; No JavaScript, forms or external URLs). Use CSS vars --v-fg, --v-muted, --v-line, --v-surface, --v-accent; transparent background with no outer card; width:100%; max-width:960px (min-width<=900px, 10-13px type for dense grids). Color repeated cells via CSS var style="--c:#..." on one shared base class. Keep compact (<5,000 tokens).' },
+    html: { type: 'string', description: 'For kind html (No JavaScript, forms or external URLs; static HTML+CSS+inline SVG) OR kind interactive (live interactive HTML+CSS+JS+SVG/Canvas simulations, games, parabola/function plotters, physics/math explorers, calculators — rendered seamlessly inline in chat with rounded corners and NO outer Relay frame). IMPORTANT: NEVER set a background or fixed 100vh height on body, NEVER wrap everything in an outer bordered box around other bordered boxes, and NEVER clip sidebars/controls with overflow:hidden. Follow Relay’s native neutral look strictly (avoid AI-slop dark-navy/slate #0b1426/#0f172a/#1e293b palettes, flashy gradients, or neon glows): use Relay CSS variables (--v-workspace, --v-surface, --v-surface-2, --v-surface-3, --v-line, --v-line-strong, --v-fg, --v-muted, --v-accent, --v-accent-ink) for all cards, tabs, buttons, inputs and plot/canvas backdrops, and read window.RELAY_THEME inside <canvas>/JS; use alternate colors only where genuinely needed (multi-series curves, markers, game entities, semantic badges). Ensure zero overlapping elements: wrap toolbars/legends cleanly and offset point/curve annotations on canvas away from axis tick labels, curves and other labels. Always render an active live scene on load and make sure buttons/sliders work immediately.' },
     columns: { type: 'array', items: { type: 'string' }, description: 'For kind table: column headers.' },
     rows: { type: 'array', description: 'For kind table: rows of cell texts (comparison tables, specs, schedules).', items: { type: 'array', items: { type: 'string' } } },
     questions: { type: 'array', description: 'Quiz questions with 2-6 options. answer is the index (0-based) of the correct option, or an array of indexes when several are correct.',
@@ -141,9 +142,11 @@ function buildVisual(args) {
   const kind = args?.kind;
   if (!kinds.includes(kind)) return { error: 'kind must be one of: ' + kinds.join(', ') + '.' };
   const title = text(args.title, 140);
-  if (kind === 'html') {
+  if (kind === 'html' || kind === 'interactive') {
     const html = longText(args.html, 80000);
-    if (html.length < 20) return { error: 'html needs an HTML fragment (CSS in a style element, HTML and inline SVG, no scripts).' };
+    if (html.length < 20) return { error: kind === 'interactive'
+      ? 'interactive needs a self-contained HTML+CSS+JS fragment in html.'
+      : 'html needs an HTML fragment (CSS in a style element, HTML and inline SVG, no scripts).' };
     return { spec: { kind, title, html } };
   }
   if (kind === 'layers') {

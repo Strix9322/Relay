@@ -693,6 +693,11 @@ function withActiveTurnSnapshot(entry, scope, history) {
     provider: turn.provider,
     model: turn.model,
     interrupted: 'restarted',
+    usage: {
+      input: 0, output: 0,
+      seconds: Math.max(0, Math.round((Date.now() - (turn.wallStart || Date.now())) / 1000)),
+      at: Date.now(), steps: (turn.steps ?? []).length, provider: turn.provider, model: turn.model, whole: true,
+    },
     trajectory: { start: turn.wallStart, end: Date.now(), main: [], steps: (turn.steps ?? []).map((step) => ({ ...step })) },
     ...(turn.visuals?.length && { visuals: turn.visuals }),
     ...(turn.widgets?.length && { widgets: turn.widgets }),
@@ -705,6 +710,7 @@ function withActiveTurnSnapshot(entry, scope, history) {
     const merged = {
       ...base,
       ...snapshot,
+      usage: mergeResumedUsage(base.usage, snapshot.usage),
       ...(base.trajectory?.main?.length && { trajectory: { ...snapshot.trajectory, main: [...base.trajectory.main] } }),
     };
     const at = list.indexOf(base);
@@ -934,7 +940,8 @@ function selectConversation(conversation) {
         if (message.videos?.length) showChatVideos(view.row, message.videos, conversation);
         for (const widget of message.widgets ?? []) window.relayWidgets?.attach(view.row, widget);
         for (const spec of message.visuals ?? []) { try { window.relayVisuals.attach(view.row, spec); } catch { /* a damaged saved visual is skipped */ } }
-        if (message.files?.length) window.renderFileCards?.(view.row, message.files);
+        const files = message.role === 'assistant' ? documentFilesFromBody(view.body, message.files) : message.files;
+        if (files?.length) window.renderFileCards?.(view.row, files);
         if (message.officeDocs?.length) window.renderOfficeCards?.(view.row, message.officeDocs);
         for (const design of message.designs ?? []) if (typeof recordArtifact === 'function') recordArtifact({ kind: 'design3d', path: design.id, designId: design.id, name: design.title || '3D model', row: view.row }, conversation);
         if (message.usage) queueMicrotask(() => showMessageUsage(view.row, message.usage));
@@ -2472,9 +2479,26 @@ aiService.onTool((id, action) => {
 
 // The files the agent chose to hand over (share_file) show up as cards under its reply; a click opens them in the file
 // viewer. Files it only edited are not listed here.
+const cardDocPattern = /\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|csv|tsv)$/i;
+function documentFilesFromBody(body, existing = []) {
+  const seen = new Map();
+  for (const file of existing ?? []) if (file?.path) seen.set(file.path.toLowerCase(), file);
+  for (const link of body?.querySelectorAll?.('a[href]') ?? []) {
+    const raw = (link.getAttribute('href') || '').trim();
+    if (!raw || /^(?:https?:|mailto:|tel:|data:|javascript:|#)/i.test(raw)) continue;
+    let decoded = raw;
+    try { decoded = decodeURIComponent(raw); } catch { /* keep raw */ }
+    if (!cardDocPattern.test(decoded)) continue;
+    const clean = decoded.replace(/^file:\/\/\/?/i, '');
+    if (!seen.has(clean.toLowerCase())) seen.set(clean.toLowerCase(), { path: clean });
+  }
+  return [...seen.values()].slice(0, 12);
+}
 function attachTurnFiles(turn, response) {
-  if (!turn.sharedFiles?.size || typeof window.renderFileCards !== 'function') return;
-  response.files = [...turn.sharedFiles.values()].slice(0, 12);
+  if (typeof window.renderFileCards !== 'function') return;
+  const files = documentFilesFromBody(turn.response?.body, turn.sharedFiles ? [...turn.sharedFiles.values()] : []);
+  if (!files.length) return;
+  response.files = files;
   if (turn.response?.row?.isConnected) window.renderFileCards(turn.response.row, response.files);
   saveConversations();
 }
@@ -2565,6 +2589,7 @@ function renderQueuedActions(turn, item) {
   now.addEventListener('click', () => {
     if (!activeTurn || activeTurn !== turn) return;
     turn.sendNext = true;
+    turn.sendNowItem = item;
     stopActiveTurn();
     updateComposer();
   });
@@ -2589,10 +2614,14 @@ function onSteered(turn, token) {
 // The answer is over: whatever the agent did not take in is sent now (unless the user pressed Stop, then it goes back
 // into the text field).
 function deliverQueued(turn) {
-  const waiting = (turn.queue ?? []).filter((item) => !item.delivered);
+  const waiting = (turn.queue ?? []).filter((item) => !item.delivered || item === turn.sendNowItem);
   for (const item of waiting) item.row?.remove();
   turn.queue = [];
-  if (!waiting.length) { if (turn.sendNext) void submitPrompt(); return; }
+  turn.sendNowItem = null;
+  if (!waiting.length) {
+    if (turn.sendNext && (promptField.value.trim() || attachedFiles.size)) void submitPrompt({ noResume: true });
+    return;
+  }
   const text = waiting.map((item) => item.typed).filter(Boolean).join('\n');
   const hold = (turn.stopRequested && !turn.sendNext) || promptField.value.trim();
   promptField.value = hold && promptField.value.trim() ? promptField.value.trim() + '\n' + text : text;
@@ -2600,7 +2629,7 @@ function deliverQueued(turn) {
   const replyTo = waiting.find((item) => item.replyTo)?.replyTo;
   if (replyTo && !replyTarget) setReplyTarget(replyTo);
   updateComposer();
-  if (!hold) void submitPrompt();
+  if (!hold) void submitPrompt({ noResume: true });
 }
 
 // Notes for the model that ride along (hidden) with the user's next message, e.g. a finished quiz. One per key,
@@ -2612,7 +2641,7 @@ window.relayChatNote = (key, text) => { if (text) pendingNotes.set(key, String(t
 async function submitPrompt(options) {
   const resume = options?.resume ?? null;
   // Nothing typed after an interrupted run: Send / Enter carries on instead.
-  if (!resume && !promptField.value.trim() && attachedFiles.size === 0 && !activeTurn && typeof resumeInterrupted === 'function' && resumeInterrupted()) return;
+  if (!resume && !options?.noResume && !promptField.value.trim() && attachedFiles.size === 0 && !activeTurn && typeof resumeInterrupted === 'function' && resumeInterrupted()) return;
   const notes = resume ? [] : [...pendingNotes.values()];
   const hiddenContext = [resume ? '' : hiddenForNext, ...notes].filter(Boolean).join('\n\n');   // taken at once, so it can never end up on a later message
   if (!resume) hiddenForNext = '';
@@ -2821,7 +2850,7 @@ async function submitPrompt(options) {
         if (typeof recordUsageTurn === 'function') recordUsageTurn(helper.provider, helper.model, mode, helper);
       }
     }
-    const runUsage = result.inputTokens || result.outputTokens ? {
+    const runUsage = (result.inputTokens || result.outputTokens || result.cancelled || result.error || reply.trim() || turn.effects) ? {
       input: result.inputTokens ?? 0, output: result.outputTokens ?? 0, seconds: Math.round((performance.now() - turn.startedAt) / 1000),
       cached: result.cachedTokens ?? null, cacheWrite: result.cacheWriteTokens ?? null, at: Date.now(), steps: result.steps ?? 0, generationMs: result.generationMs || performance.now() - turn.runStartedAt,
       contextTokens: result.contextTokens || (result.inputTokens ?? 0) + (result.outputTokens ?? 0),

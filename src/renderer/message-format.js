@@ -2,7 +2,7 @@
 // A single dollar only starts a formula when the text up to the closing one looks like math (it contains ^ _ = + < > { } |
 // or a backslash), does not begin or end with a space, and is not followed by a digit: "costs $5 and $10" stays text.
 const mathStart = /\\[([]|\$/;
-const mathSpan = /^(?:\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|\$(?!\s)(?=[^$\n]*[\\^_=+<>{}|])[^$\n]+?(?<!\s)\$(?!\d))/;
+const mathSpan = /^(?:\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|\$(?!\s)(?:[+-]?\d+(?:[.,]\d+)?|(?=[^$\n]*[\\^_=+<>{}|*/-])[^$\n]+?)(?<!\s)\$(?!\d))/;
 // A display formula that starts a line is one block, so Markdown cannot cut it up: a line that is only "=" or "---"
 // inside it would otherwise turn the lines above into a heading and the formula would fall apart.
 const displayMath = /^ {0,3}(?:\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$)[ \t]*(?:\n|$)/;
@@ -106,6 +106,6 @@ function renderMessage(body, content, { workspaceLinks = false } = {}) {
   rawMessages.set(body, content);
   body.replaceChildren(fragment);
   body.classList.add('formatted-message');
-  // Only scan for formulas when the text has a formula delimiter ($$, \( , \[ or \begin{): the scan walks every text node.
-  if (/\$\$|\\[([]|\\begin\{/.test(content)) window.renderMathInElement(body, { trust: false, maxExpand: 400, maxSize: 24, errorCallback: () => {} });
+  // Only scan for formulas when the rendered text has a formula delimiter ($$, \( , \[ or \begin{): the scan walks every text node.
+  if (/\$\$|\\[([]|\\begin\{/.test(body.textContent)) window.renderMathInElement(body, { trust: false, maxExpand: 400, maxSize: 24, errorCallback: () => {} });
 }

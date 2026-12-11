@@ -345,7 +345,7 @@ function createCliAgents({ describeWidget } = {}) {
 
   // Runs one turn. `messages` is the Relay transcript; the CLI keeps its own session, so a
   // follow-up only sends the newest prompt when the earlier transcript matches the session.
-  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false }) {
+  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks }) {
     const value = await status(id);
     if (!value.available || (!value.authenticated && !value.launchable)) throw new Error(value.detail);
     if (!value.enabled) throw new Error(`${agents[id].name} is turned off in Settings → Providers.`);
@@ -391,7 +391,7 @@ function createCliAgents({ describeWidget } = {}) {
     }
     // Claude Code gets the rule in its own system prompt (runClaude).
     if (!worker && taskTools[id]) relayInstructions = [relayInstructions, taskRule(taskTools[id])].filter(Boolean).join('\n\n');
-    const options = { model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, incognito, webPolicy, steering, record, worker,
+    const options = { model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, incognito, webPolicy, steering, record, worker, openTasks,
       progress: (text) => { written += text; progress(text); },
       onSession: (sessionId) => { if (sessionId && sessionId !== liveSession) { liveSession = sessionId; remember(sessionId, '', false); } } };
     let result;

@@ -372,8 +372,9 @@ function createProviders() {
     const headers = id === 'anthropic'
       ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
       : { ...(key && { Authorization: 'Bearer ' + key }), ...(id === 'openrouter' && { 'X-Title': 'Relay' }) };
+    const jsonBody = body ? JSON.stringify(body, (_, v) => (typeof v === 'string' && v.toWellFormed ? v.toWellFormed() : v)) : undefined;
     const response = await fetch(base + route, {
-      ...(body && { method: 'POST', body: JSON.stringify(body) }),
+      ...(body && { method: 'POST', body: jsonBody }),
       signal, redirect: 'error',
       headers: { ...headers, ...(body && { 'Content-Type': 'application/json' }) },
     }).catch((error) => {
@@ -897,7 +898,7 @@ function createProviders() {
           contents: [{ role: 'user', parts: [{ text: prompt + (transparent ? '\nPlain, uniform background that is easy to cut out.' : '') },
             ...references.map((picture) => ({ inlineData: { mimeType: picture.mime, data: picture.data } }))] }],
           generationConfig: { responseModalities: ['IMAGE', 'TEXT'], ...(ratio && { imageConfig: { aspectRatio: ratio } }) },
-        }),
+        }, (_, v) => (typeof v === 'string' && v.toWellFormed ? v.toWellFormed() : v)),
       }).catch((error) => { if (signal?.aborted) throw error; throw new Error('Could not reach the Gemini API.'); });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(`Gemini: ${data.error?.message ?? 'HTTP ' + response.status}`);

@@ -648,6 +648,17 @@
     boardButton.hidden = false;
     body.replaceChildren(el('div', { class: 'viewer-center' }, el('img', { class: 'viewer-image', alt: name, src })));
   };
+  window.openTextViewer = (name, text) => {
+    setViewer(true);
+    ++loadToken;
+    freeCurrent();
+    current = { path: null, urls: [], cleanups: [] };
+    setHeader(name || 'Attachment', '', '');
+    panel.dataset.kind = 'text';
+    sourceToggle.hidden = true;
+    boardButton.hidden = true;
+    body.replaceChildren(el('div', { class: 'viewer-stack' }, el('pre', { class: 'viewer-source', text: String(text ?? '') })));
+  };
   // Where a file from the chat can be opened. HTML opens in the browser by default; the choice is remembered per kind of file.
   // "Run" opens a terminal beside the chat and starts the program in it.
   const openMethods = { browser: { label: 'Browser', icon: 'globe' }, editor: { label: 'Code editor', icon: 'code' }, viewer: { label: 'Preview', icon: 'eye' }, photo: { label: 'Photo Editor', icon: 'paint-brush' },
@@ -831,8 +842,14 @@
       more.hidden = choices.length < 2;
     };
     showMethod();
+    let moreWasOpen = false;
+    more.addEventListener('pointerdown', (event) => {
+      event.stopPropagation();
+      moreWasOpen = document.getElementById('context-menu')?.matches(':popover-open') ?? false;
+    });
     more.addEventListener('click', (event) => {
       event.stopPropagation();
+      if (moreWasOpen) { moreWasOpen = false; return; }
       const path = pathOf();
       if (!path) return;
       const box = more.getBoundingClientRect();
@@ -864,8 +881,8 @@
       card.addEventListener('click', () => { void window.openWorkspaceFile(file.path); });
       wrap.append(card);
     }
-    const bar = row.querySelector(':scope > .message-actions');
-    if (bar) bar.before(wrap); else row.append(wrap);
+    const anchor = row.querySelector(':scope > .message-actions') ?? row.querySelector(':scope > .run-interrupted');
+    if (anchor) anchor.before(wrap); else row.append(wrap);
     mergeCards(row);
   };
   // A document made in an editor and saved as a file is one thing: it gets one card (the file's).
@@ -898,8 +915,8 @@
       card.addEventListener('click', () => { void window.relayTabs?.openOfficeBesideCurrent?.(doc); });
       wrap.append(card);
     }
-    const bar = row.querySelector(':scope > .message-actions');
-    if (bar) bar.before(wrap); else row.append(wrap);
+    const anchor = row.querySelector(':scope > .message-actions') ?? row.querySelector(':scope > .run-interrupted');
+    if (anchor) anchor.before(wrap); else row.append(wrap);
     mergeCards(row);
   };
 })();

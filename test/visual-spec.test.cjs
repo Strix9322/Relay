@@ -53,13 +53,79 @@ test('quiz feedback in an old saved chat shows only the verdict when there is no
   }
 });
 
-test('very large html is cut to the size limit', () => {
-  const { spec } = buildVisual({ kind: 'html', html: '<div>' + 'x'.repeat(200000) + '</div>' });
+test('very large html is cut to the size limit without leaving lone surrogates', () => {
+  const { spec } = buildVisual({ kind: 'html', html: '<div>' + 'x'.repeat(79994) + '🌙' + 'x'.repeat(20) + '</div>' });
   assert.ok(spec.html.length <= 80000);
+  assert.equal(spec.html.isWellFormed(), true);
 });
 
 test('the tool description tells the model how to use the html kind', () => {
   assert.ok(visualParameters.properties.kind.enum.includes('html'));
+  assert.ok(visualParameters.properties.kind.enum.includes('interactive'));
   assert.match(visualParameters.properties.html.description, /--v-fg/);
   assert.match(visualParameters.properties.html.description, /No JavaScript/);
+});
+
+test('interactive visuals accept scripts and build an isolated document without outer chrome', () => {
+  const html = '<div class="app"><canvas id="c"></canvas></div><script>localStorage.setItem("k","1")</script>';
+  const { spec, error } = buildVisual({ kind: 'interactive', title: 'Orbita', html });
+  assert.equal(error, undefined);
+  assert.equal(spec.kind, 'interactive');
+  assert.equal(spec.html, html);
+
+  const make = (tag) => ({
+    tagName: String(tag || 'div').toUpperCase(),
+    children: [], dataset: {}, style: {}, className: '', textContent: '', listeners: {}, attributes: {}, isConnected: true,
+    classList: { toggle: () => false, contains: () => false, add() {}, remove() {} },
+    hasAttribute: () => false,
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    addEventListener(type, handler) { this.listeners[type] = handler; },
+    append(...items) { this.children.push(...items.map((item) => (typeof item === 'object' && item ? item : Object.assign(make('span'), { textContent: String(item) })))); },
+    replaceChildren(...items) { this.children = []; this.append(...items); },
+    querySelector: () => null, querySelectorAll: () => [],
+  });
+  let pageDoc = '';
+  const stubStyle = () => ({ getPropertyValue: () => '' });
+  const context = {
+    getComputedStyle: stubStyle,
+    window: {
+      relayWidgetsApi: { visualPage: (doc) => { pageDoc = doc; return Promise.resolve({ url: 'relay-widget://test/index.html' }); } },
+      getComputedStyle: stubStyle,
+    },
+    document: { createElement: make, documentElement: make('html'), getElementById: () => null },
+    requestAnimationFrame: (fn) => fn(),
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'visuals.js'), 'utf8'), context);
+  const wrap = context.window.relayVisuals.render(spec);
+  assert.equal(wrap.className, 'visual-interactive-inline');
+  const frame = wrap.children.find((c) => c.tagName === 'IFRAME');
+  assert.ok(frame);
+  assert.equal(frame.attributes.sandbox, 'allow-scripts allow-same-origin allow-pointer-lock');
+  assert.equal(frame.attributes.scrolling, 'no');
+  assert.equal(wrap.children.length, 1);
+  assert.ok(pageDoc.indexOf(html) !== -1);
+  assert.ok(pageDoc.indexOf('<style id="relay-force-css">') > pageDoc.indexOf(html));
+  assert.match(pageDoc, /localStorage/);
+  assert.doesNotMatch(pageDoc, /relay-visual-esc/);
+  assert.match(pageDoc, /relay-visual-radius/);
+  const headScriptMatch = pageDoc.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script><\/head>/);
+  assert.ok(headScriptMatch);
+  new vm.Script(headScriptMatch[1]);
+  assert.match(pageDoc, /--v-workspace/);
+  assert.match(pageDoc, /--v-surface-3/);
+  assert.match(pageDoc, /RELAY_THEME/);
+
+  const slopHtml = '<style>.panel{background:#0b1426;border:1px solid #1e3a5f;box-shadow:0 0 18px rgba(56,189,248,0.35),0 4px 12px rgba(0,0,0,0.4);color:#cbd5e1}.accent{color:#38bdf8}.amber{color:#f59e0b}.green{color:#10b981}</style><div class="panel" style="background:linear-gradient(135deg,#070d19,#0f172a)"><span style="color:#94a3b8">x</span></div><script>const space="#0b1426";</script>';
+  context.window.relayVisuals.render({ kind: 'interactive', title: 'Parabola', html: slopHtml });
+  const bodyHtml = pageDoc.slice(pageDoc.indexOf('<body>') + 6, pageDoc.indexOf('<script>const space'));
+  assert.doesNotMatch(bodyHtml, /#0b1426|#1e3a5f|#38bdf8|#070d19|#0f172a|#cbd5e1|#94a3b8/);
+  assert.match(pageDoc, /background:\s*var\(--v-surface\)/);
+  assert.match(pageDoc, /var\(--v-line-strong\)/);
+  assert.match(pageDoc, /box-shadow:\s*0 4px 12px rgba\(0,0,0,0\.4\)/);
+  assert.match(pageDoc, /var\(--v-fg\)/);
+  assert.match(pageDoc, /var\(--v-accent\)/);
+  assert.match(pageDoc, /\.amber\{color:\s*#f59e0b\}/);
+  assert.match(pageDoc, /\.green\{color:\s*#10b981\}/);
+  assert.match(pageDoc, /style="background: var\(--v-workspace\)"/);
+  assert.match(pageDoc, /const space="#0b1426"/);
 });

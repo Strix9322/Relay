@@ -94,6 +94,7 @@ contextBridge.exposeInMainWorld('relayApp', {
 contextBridge.exposeInMainWorld('relayWidgetsApi', {
   open: (widget) => ipcRenderer.invoke('widget:open', widget),
   call: (widget, tool, args) => ipcRenderer.invoke('widget:call', widget, tool, args),
+  visualPage: (html) => ipcRenderer.invoke('visual:page', html),
 });
 
 contextBridge.exposeInMainWorld('relayAgents', {
