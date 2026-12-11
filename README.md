@@ -4,7 +4,7 @@
 
 **One window for every AI model, your code, your documents and the web.**
 
-[![Platform](https://img.shields.io/badge/platform-Windows-0078d4?style=flat-square)](#requirements)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078d4?style=flat-square)](#requirements)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square)](https://www.electronjs.org)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Status](https://img.shields.io/badge/status-beta-orange?style=flat-square)](#status)
@@ -105,11 +105,23 @@ Pen, highlighter, text, pictures, arrows and a growing set of shapes: rectangle,
 
 ## Requirements
 
-- Windows 10 or 11 (the only tested platform)
+- Windows 10 or 11, or Linux x86_64 with X11 (Ubuntu 22.04 or newer and similar)
 - Node.js 22 or newer to run from source
 - Optional: VirtualBox for the virtual machine, Ollama for local models
 
+## Install on Linux
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Strix9322/Relay/main/install.sh | bash
+```
+
+It downloads the newest Linux build into `~/.local/share/Relay` and adds Relay to the application menu. You can also download `Relay-linux-x64.AppImage` (make it executable and run it) or `Relay-linux-x64.tar.gz` from [GitHub Releases](https://github.com/Strix9322/Relay/releases).
+
+What works differently on Linux: Computer Use needs an X11 session and `python3-xlib` + `python3-pil`; dictation builds whisper.cpp on first use (needs `cmake` and a C++ compiler); the virtual machine needs VirtualBox, and its live screen has no mouse. Windows-only: the PowerShell installer and the Windows keychain for API keys.
+
 ## Run from source
+
+On Linux run **`./Relay.sh`** (installs the dependencies on the first run and starts Relay).
 
 On Windows the quickest way is to double-click **`Relay.cmd`**: it installs the dependencies on the first run, offers to create a desktop shortcut (it asks once) and starts Relay. Or from a terminal:
 
@@ -125,7 +137,8 @@ npm start
 | `npm run shots` | take the screenshots of this file from a separate demo instance |
 | `npm run theme` | regenerate the light themes after changing colours in the style sheets |
 | `npm run notices` | refresh `THIRD_PARTY_NOTICES.txt` (after `npm install` in `office-build` too) |
-| `npm run dist` | build the Windows installer into `dist/` |
+| `npm run dist` / `npm run dist:win` | build the Windows installer and zip into `dist/` |
+| `npm run dist:linux` | build the Linux AppImage and tar.gz into `dist/` (build it on Linux: node-pty is compiled for the system) |
 
 The document editors are bundled in `vendor/office`. Their source lives in `office-build`; rebuild the bundle there after changing it.
 
@@ -170,7 +183,7 @@ Found a security problem? See [SECURITY.md](SECURITY.md).
 
 ## Status
 
-Beta. Relay is in active development and only Windows is tested.
+Beta. Relay is in active development: Windows is the best tested platform, Linux (X11) is supported since v0.1.2.
 
 ## License
 

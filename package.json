@@ -12,7 +12,9 @@
     "theme": "node scripts/light-theme.cjs",
     "shots": "node scripts/run-shots.cjs",
     "photo-e2e": "node scripts/run-photo-e2e.cjs",
-    "dist": "electron-builder --win nsis zip --x64 --publish never"
+    "dist": "electron-builder --win nsis zip --x64 --publish never",
+    "dist:win": "electron-builder --win nsis zip --x64 --publish never",
+    "dist:linux": "electron-builder --linux AppImage tar.gz --x64 --publish never"
   },
   "dependencies": {
     "@astral-sh/ruff-wasm-nodejs": "0.17.6",
@@ -75,6 +77,35 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "Relay-Setup-${version}.${ext}"
+    },
+    "linux": {
+      "icon": "logos/relay.png",
+      "category": "Development",
+      "synopsis": "A desktop workspace for AI models",
+      "maintainer": "Strix9322 <210059595+Strix9322@users.noreply.github.com>",
+      "artifactName": "Relay-linux-x64.${ext}",
+      "executableName": "relay",
+      "desktop": {
+        "entry": {
+          "Name": "Relay",
+          "Comment": "A desktop workspace for AI models",
+          "StartupWMClass": "relay"
+        }
+      },
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     }
   }
 }
