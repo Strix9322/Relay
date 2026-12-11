@@ -1,11 +1,17 @@
 name: Release builds
 
 # Builds the Windows installer and the Linux packages when a version tag is pushed (v0.1.2, ...), and adds them to the
-# GitHub release of that tag. Run it by hand ("Run workflow") to get the builds as downloadable artifacts only.
+# GitHub release of that tag. Run it by hand ("Run workflow") with a tag to add the builds of the current main branch to an
+# existing release, or without one to get the builds as downloadable artifacts only.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to add the builds to (for example v0.1.2). Empty: only keep them as artifacts.'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -36,10 +42,10 @@ jobs:
             dist/Relay-Setup-*.exe
             dist/Relay-win-x64.zip
       - name: Add to the release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
         shell: bash
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release upload "${{ github.ref_name }}" dist/Relay-Setup-*.exe dist/Relay-win-x64.zip --clobber
+        run: gh release upload "${{ inputs.tag || github.ref_name }}" dist/Relay-Setup-*.exe dist/Relay-win-x64.zip --clobber
 
   linux:
     needs: test
@@ -59,6 +65,6 @@ jobs:
             dist/Relay-linux-x64.AppImage
             dist/Relay-linux-x64.tar.gz
       - name: Add to the release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release upload "${{ github.ref_name }}" dist/Relay-linux-x64.AppImage dist/Relay-linux-x64.tar.gz --clobber
+        run: gh release upload "${{ inputs.tag || github.ref_name }}" dist/Relay-linux-x64.AppImage dist/Relay-linux-x64.tar.gz --clobber
