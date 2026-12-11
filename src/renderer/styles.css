@@ -397,11 +397,18 @@ textarea {
 }
 
 textarea::placeholder { color: #fff; opacity: 1; }
-.composer[data-mode='chat'] .toolbar { min-height: 42px; padding: 4px 8px; }
-.composer[data-mode='chat'] #prompt { flex: 1; width: 0; min-width: 0; min-height: 1lh; max-height: 5lh; padding: 3px 2px 3px 14px; }
-.composer[data-mode='chat'] .actions { min-width: 0; }
-.composer[data-mode='chat'] .actions .icon-button { flex: none; }
-.composer[data-mode='chat'] .model-picker { max-width: min(300px, 50cqw); }
+.composer .toolbar { min-height: 42px; padding: 4px 8px; }
+.composer #prompt { flex: 1; width: 0; min-width: 0; min-height: 1lh; max-height: calc(1lh + 6px); padding: 3px 2px 3px 4px; overflow-y: auto; scrollbar-width: none; }
+.composer #prompt::-webkit-scrollbar { display: none; }
+/* One line while the text is short and the hint never wraps. Longer text makes the bar grow upwards, up to five lines, then it
+   scrolls inside (no scroll bar). The + and the buttons stay level with the last line of text. */
+.composer[data-grown] .toolbar { align-items: flex-end; }
+.composer[data-grown] #prompt { max-height: calc(5lh + 12px); padding-block: 5px; }
+.composer[data-grown] .toolbar > :not(#prompt) { margin-bottom: 2px; }
+.composer #prompt::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer .actions { min-width: 0; }
+.composer .actions .icon-button { flex: none; }
+.composer .model-picker { max-width: min(300px, 50cqw); }
 
 .composer-status {
   margin: 0 16px;
@@ -1614,10 +1621,8 @@ main:has(.turn-stats:not([hidden])) .composer { margin-bottom: 0; }
 .composer .agent-mode:hover:enabled, .composer .agent-mode:focus-visible { background: var(--surface-hover); color: #fff; }
 .composer .limit-ring { position: absolute; top: calc(100% + 2px); right: 10px; width: 26px; height: 26px; }
 .composer .limit-ring[hidden] { display: none; }
-/* Centred under the box: the spacer balances the room of the selector and the ring on the right. When the row gets
-   narrow the spacer gives way first, so the statistics move left and never run under them. */
-main:has(.composer) .turn-stats { box-sizing: border-box; justify-content: safe center; padding: 3px 112px 0 0; clip-path: inset(0 112px 0 0); }
-main:has(.composer) .turn-stats::before { content: ''; flex: 0 1000 100px; min-width: 0; }
+/* Centred under the box: equal room on both sides for the folder picker (left) and the selector and ring (right). */
+main:has(.composer) .turn-stats { box-sizing: border-box; justify-content: safe center; padding: 3px 150px 0; clip-path: inset(0 150px); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ---------- Whiteboard mode ---------- */
@@ -1663,9 +1668,9 @@ body[data-board='on'] #greeting { font-size: 24px; }
    extremely narrow one drops the prompt onto its own row with the controls below it. */
 .composer { container: composer / inline-size; }
 @container composer (max-width: 330px) {
-  .composer[data-mode='chat'] .toolbar { flex-wrap: wrap; row-gap: 0; padding: 6px 8px 6px; }
-  .composer[data-mode='chat'] #prompt { order: -1; flex: 1 0 100%; width: 100%; min-height: 1.4lh; padding: 10px 8px 8px; }
-  .composer[data-mode='chat'] .model-picker { max-width: min(260px, 65%); }
+  .composer .toolbar { flex-wrap: wrap; row-gap: 0; padding: 6px 8px 6px; }
+  .composer #prompt { order: -1; flex: 1 0 100%; width: 100%; min-height: 1.4lh; max-height: calc(1.4lh + 18px); padding: 10px 8px 8px; }
+  .composer .model-picker { max-width: min(260px, 65%); }
 }
 
 /* ---------- Notifications (toasts) ---------- */
@@ -1699,8 +1704,8 @@ body[data-board='on']:not([data-chat='hidden']) #toasts { inset: 46px auto auto 
 
 /* In a narrow composer the model picker shrinks to its provider icon. */
 @container composer (max-width: 440px) {
-  .composer[data-mode='chat'] #active-model:has(> img, > i, > svg, > .model-logo-icon) > span:last-child { display: none; }
-  .composer[data-mode='chat'] #model-picker { padding-inline: 8px; gap: 4px; }
+  .composer #active-model:has(> img, > i, > svg, > .model-logo-icon) > span:last-child { display: none; }
+  .composer #model-picker { padding-inline: 8px; gap: 4px; }
 }
 
 /* Turn statistics stay on one line; the least important items drop out as the row gets narrow. */
@@ -2666,17 +2671,18 @@ main[data-tab='trajectory'] .chat-log { display: none; }
 /* The date sits on the same line as the token count (same size, centred like the icons) */
 .message-date { align-self: center; margin-left: 8px; font-size: 11.5px; line-height: normal; font-variant-numeric: tabular-nums; cursor: default; }
 /* Code mode: the model picker sits on the right, next to the microphone and the send button */
-.composer[data-mode='code'] #model-picker { order: 1; margin-left: auto; }
-.composer[data-mode='code'] .actions { order: 2; margin-left: 0; }
 
-/* Workspace picker: bottom left of the Code composer */
-.workspace-picker { order: -1; max-width: 190px; }
+/* Workspace picker: on the line under the composer, at the left (under the +), like the Plan selector at the right. */
+.composer .workspace-picker {
+  position: absolute; top: calc(100% + 2px); left: 10px; order: 0; max-width: 190px; min-height: 26px; padding: 0 8px;
+  background: transparent; color: var(--text-muted); font-size: 13px; cursor: pointer;
+}
+.composer .workspace-picker:hover, .composer .workspace-picker:focus-visible, .composer .workspace-picker[aria-expanded='true'] { background: var(--surface-hover); color: #fff; }
 .workspace-picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-picker > i:first-child { font-size: 15px; }
 .workspace-picker > i:last-child { font-size: 11px; color: var(--text-muted); }
-.composer[data-mode='chat'] .workspace-picker, .composer[data-mode='chat'] .workspace-menu { display: none; }
 #attach { order: -2; }
-.workspace-menu { position: absolute; z-index: 8; left: 8px; bottom: calc(100% - 4px); min-width: 230px; max-width: min(360px, calc(100% - 16px)); display: grid; gap: 1px; padding: 6px; border: 1px solid var(--line-strong, var(--line)); border-radius: 14px; background: var(--surface-2, #1c1c1f); box-shadow: 0 14px 40px #0009; }
+.workspace-menu { position: absolute; z-index: 8; left: 8px; bottom: -8px; min-width: 230px; max-width: min(360px, calc(100% - 16px)); display: grid; gap: 1px; padding: 6px; border: 1px solid var(--line-strong, var(--line)); border-radius: 14px; background: var(--surface-2, #1c1c1f); box-shadow: 0 14px 40px #0009; }
 .workspace-menu[hidden] { display: none; }
 .workspace-menu button { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
 .workspace-menu button:hover { background: var(--surface-hover, #ffffff14); }

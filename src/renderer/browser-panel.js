@@ -287,6 +287,12 @@ document.getElementById('browser-address').addEventListener('submit', (event) =>
   const host = /^[^\s/]+\.[a-z]{2,}(?::\d+)?(?:[/?#][^\s]*)?$/i.test(address);
   showBrowserError('');
   browserAddress.blur();
+  // A path on this computer opens the file instead of searching for it.
+  if (/^file:\/\//i.test(address) || /^(?:[a-z]:[\\/]|\\\\[^\\/]|\/(?!\/)|~\/)/i.test(address)) {
+    showBrowser(true);
+    void browserBridge.openFile(address).catch(showBrowserError);
+    return;
+  }
   let url;
   if (scheme || host || local) {
     url = scheme ? address : (local ? 'http://' : 'https://') + address;
@@ -808,6 +814,7 @@ document.addEventListener('toggle', syncBrowserBounds, true);
       { label: 'Print…', icon: 'printer', disabled: !usable, run: () => void bridge.page({ action: 'print' }).catch(showBrowserError) },
       { label: 'Save page as…', icon: 'floppy-disk', disabled: !usable, run: () => void bridge.page({ action: 'save' }).then((result) => { if (result?.saved) showBrowserError('Saved to ' + result.saved); }, showBrowserError) },
       { label: 'Translate page…', icon: 'translate', disabled: !usable, run: () => open('https://translate.google.com/translate?sl=auto&tl=' + encodeURIComponent((navigator.language || 'en').split('-')[0]) + '&u=' + encodeURIComponent(url)) },
+      { label: 'Open file…', icon: 'folder-open', run: () => { showBrowser(true); void browserBridge.openFileDialog().catch(showBrowserError); } },
       { label: 'Find in page…', icon: 'magnifying-glass', disabled: !usable, run: openFind },
       { node: zoomRow },
       '-',

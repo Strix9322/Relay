@@ -352,7 +352,7 @@ function createConnectorRuntime({ userDataDir, appRootDir, shell, safeStorage, f
     const direct = registry.getProjectEnabled(projectKey);
     if (direct.length > 0) return direct;
     // Also check basename if a full workspace path was passed
-    const base = path.basename(String(projectKey));
+    const base = path.basename(String(projectKey).replace(/\\/g, '/'));
     if (base && base !== projectKey) {
       return registry.getProjectEnabled(base);
     }

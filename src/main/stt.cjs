@@ -14,6 +14,8 @@ const { pipeline } = require('node:stream/promises');
 
 const BIN_URL = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip';
 const BIN_SIZE = 9168428;
+// Linux has no ready-made program: the source of this release is built once with cmake and a C++ compiler.
+const SOURCE_URL = 'https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.7.6.tar.gz';
 // "small" is the smallest model that handles Polish well; the quantised file is 190 MB.
 const MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin';
 const MODEL_SIZE = 190085487;
@@ -22,9 +24,9 @@ const MAX_WAV = 40 * 1024 * 1024;
 function attachStt(contents, pagePath) {
   const pageUrl = pathToFileURL(pagePath).href;
   const root = () => path.join(app.getPath('userData'), 'whisper');
-  const cli = () => path.join(root(), 'bin', 'Release', 'whisper-cli.exe');
+  const cli = () => process.platform === 'win32' ? path.join(root(), 'bin', 'Release', 'whisper-cli.exe') : path.join(root(), 'bin', 'whisper-cli');
   const model = () => path.join(root(), 'model.bin');
-  const supported = process.platform === 'win32' && process.arch === 'x64';
+  const supported = (process.platform === 'win32' && process.arch === 'x64') || process.platform === 'linux';
   let installing = null;
   let running = null;
 
@@ -62,18 +64,46 @@ function attachStt(contents, pagePath) {
     });
   }
 
+  const run = (file, args, options = {}) => new Promise((resolve, reject) => {
+    execFile(file, args, { maxBuffer: 1 << 24, ...options }, (error, _stdout, stderr) => error ? reject(new Error((stderr || error.message).slice(-300))) : resolve());
+  });
+
+  // Linux: download the source, build whisper-cli and put it (with its libraries) into the app's data folder.
+  async function buildLinux(temp) {
+    for (const tool of ['cmake', 'g++', 'make', 'tar']) {
+      await run('which', [tool]).catch(() => { throw new Error('Dictation needs ' + tool + ' to build the speech program: sudo apt install build-essential cmake'); });
+    }
+    const archive = path.join(temp, 'source.tar.gz');
+    const response = await fetch(SOURCE_URL, { redirect: 'follow' });
+    if (!response.ok || !response.body) throw new Error('Download failed (' + response.status + ').');
+    await pipeline(Readable.fromWeb(response.body), fsSync.createWriteStream(archive));
+    await fs.mkdir(path.join(temp, 'src'), { recursive: true });
+    await run('tar', ['-xzf', archive, '-C', path.join(temp, 'src'), '--strip-components=1']);
+    progress({ stage: 'Building the speech program (a few minutes)…', percent: 3 });
+    const build = path.join(temp, 'src', 'build');
+    await run('cmake', ['-S', path.join(temp, 'src'), '-B', build, '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_SHARED_LIBS=OFF', '-DWHISPER_BUILD_TESTS=OFF', '-DWHISPER_BUILD_EXAMPLES=ON'], { timeout: 120000 });
+    await run('cmake', ['--build', build, '--target', 'whisper-cli', '-j', String(Math.max(1, os.cpus().length - 1))], { timeout: 1800000 });
+    const bin = path.join(temp, 'bin');
+    await fs.mkdir(bin, { recursive: true });
+    await fs.copyFile(path.join(build, 'bin', 'whisper-cli'), path.join(bin, 'whisper-cli'));
+    await fs.chmod(path.join(bin, 'whisper-cli'), 0o755);
+  }
+
   async function install() {
-    if (!supported) throw new Error('Dictation is available on Windows (64-bit) only.');
+    if (!supported) throw new Error('Dictation is available on Windows (64-bit) and Linux only.');
     if (installed()) return status();
     installing ??= (async () => {
       const temp = path.join(os.tmpdir(), 'relay-whisper-' + crypto.randomUUID());
       await fs.mkdir(temp, { recursive: true });
       try {
         progress({ stage: 'Downloading the speech program…', percent: 0 });
-        const zip = path.join(temp, 'bin.zip');
-        await download(BIN_URL, zip, BIN_SIZE, 'Downloading the speech program…', 0, 4);
-        await unzip(zip, path.join(temp, 'bin'));
-        if (!fsSync.existsSync(path.join(temp, 'bin', 'Release', 'whisper-cli.exe'))) throw new Error('The speech program is missing from the download.');
+        if (process.platform === 'linux') await buildLinux(temp);
+        else {
+          const zip = path.join(temp, 'bin.zip');
+          await download(BIN_URL, zip, BIN_SIZE, 'Downloading the speech program…', 0, 4);
+          await unzip(zip, path.join(temp, 'bin'));
+          if (!fsSync.existsSync(path.join(temp, 'bin', 'Release', 'whisper-cli.exe'))) throw new Error('The speech program is missing from the download.');
+        }
         const modelFile = path.join(temp, 'model.bin');
         await download(MODEL_URL, modelFile, MODEL_SIZE, 'Downloading the speech model (190 MB)…', 4, 95);
         await fs.rm(root(), { recursive: true, force: true });

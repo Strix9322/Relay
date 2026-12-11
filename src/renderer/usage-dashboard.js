@@ -88,6 +88,13 @@ settingsControls['save-history'].addEventListener('change', () => {
   else persistUsageLedger();
 });
 
+// Titles, summaries, memory and panel questions cost tokens outside the chat turns: the main process reports them here.
+window.relayAI?.onUsage?.((usage) => {
+  const result = { inputTokens: usage.input, outputTokens: usage.output, cachedTokens: usage.cached, cacheWriteTokens: usage.cacheWrite };
+  if (typeof trackProviderTokens === 'function') trackProviderTokens(usage.provider, result);
+  recordUsageTurn(usage.provider, usage.model, 'code', result);
+});
+
 function recordUsageTurn(provider, model, mode, result) {
   addUsageRecord(Date.now(), mode === 'chat' ? 'chat' : 'code', provider, model,
     result.inputTokens, result.outputTokens, result.cachedTokens, result.cacheWriteTokens);

@@ -5,6 +5,8 @@
   const dock = document.getElementById('agents-dock');
   if (!dock) return;
   const roleLabel = { explore: 'Explore', research: 'Research', review: 'Review', build: 'Build' };
+  // Finished helpers stay in the list until the user clears them, so the limit is only there to keep a runaway list bounded.
+  const keepAgents = 600;
   const expanded = new Set();
   const fullReport = new Set();
   let collapsed = false;
@@ -15,7 +17,14 @@
   const restored = (agent) => agent?.status === 'queued' || agent?.status === 'running'
     ? { ...agent, status: 'failed', activity: 'Interrupted', note: 'Relay was closed while this subagent was working.', finishedAt: agent.log?.at(-1)?.at ?? agent.startedAt ?? Date.now() }
     : agent;
-  const agentsOf = (conversation) => conversation.agents ??= new Map((Array.isArray(conversation.subagents) ? conversation.subagents : []).filter((agent) => agent?.id).slice(-20).map((agent) => [agent.id, restored({ ...agent, log: Array.isArray(agent.log) ? agent.log : [] })]));
+  const agentsOf = (conversation) => conversation.agents ??= new Map((Array.isArray(conversation.subagents) ? conversation.subagents : []).filter((agent) => agent?.id).slice(-keepAgents).map((agent) => [agent.id, restored({ ...agent, log: Array.isArray(agent.log) ? agent.log : [] })]));
+  // Counters of the whole chat. The list is bounded and older helpers leave it, but these numbers stay with the chat:
+  // how many helpers were started, how many gave a result, and how many ended without one.
+  const statsOf = (conversation) => conversation.subagentStats ??= (() => {
+    const list = [...agentsOf(conversation).values()];
+    return { launched: list.length, completed: list.filter((agent) => agent.status === 'completed').length,
+      failed: list.filter((agent) => agent.status === 'failed').length, cancelled: list.filter((agent) => agent.status === 'cancelled').length };
+  })();
   // Many helpers start and finish within moments: the history is written once for all of them.
   let saving = 0;
   const save = () => {
@@ -66,9 +75,13 @@
   window.updateSubagent = (event, owner = currentConversation) => {
     if (!event?.id) return;
     const map = agentsOf(owner);
+    const stats = statsOf(owner);
+    const before = map.get(event.id);
+    if (!before) stats.launched++;
+    if ((!before || running(before)) && !running(event) && Object.hasOwn(stats, event.status)) stats[event.status]++;
     map.set(event.id, { ...event, log: Array.isArray(event.log) ? event.log : [] });
-    // The newest twenty are kept.
-    while (map.size > 20) { const oldest = [...map.values()].find((agent) => !running(agent)); if (!oldest) break; map.delete(oldest.id); }
+    // The newest ones are kept (finished helpers go first, the oldest of them).
+    while (map.size > keepAgents) { const oldest = [...map.values()].find((agent) => !running(agent)); if (!oldest) break; map.delete(oldest.id); }
     if (owner === currentConversation) queueRender();
     // Saved with the chat when a helper starts and when it finishes (not on every step).
     if (!running(event) || (event.log?.length ?? 0) <= 1) save();
@@ -229,7 +242,8 @@
   function render() {
     clearTimeout(queued);
     queued = 0;
-    const agents = [...agentsOf(currentConversation).values()];
+    // Those still working come first, the finished ones below them (each group keeps its order).
+    const agents = [...agentsOf(currentConversation).values()].sort((a, b) => Number(!running(a)) - Number(!running(b)));
     dock.hidden = !agents.length;
     window.relaySideCards?.sync?.();
     clearInterval(timer);

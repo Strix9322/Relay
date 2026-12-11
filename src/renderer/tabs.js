@@ -28,8 +28,8 @@
 
   const model = createTabModel();
   const meta = {
-    chat: { icon: 'chat-circle', label: 'Chat' },
-    code: { icon: 'code', label: 'Code' },
+    chat: { icon: 'code', label: 'Session' },
+    code: { icon: 'code', label: 'Session' },
     editor: { icon: 'code-block', label: 'Code Editor', handle: 'toggle-editor' },
     browser: { icon: 'globe', label: 'Browser', handle: 'toggle-browser' },
     whiteboard: { icon: 'chalkboard-simple', label: 'Whiteboard', handle: 'whiteboard-mode' },
@@ -430,6 +430,7 @@
     }
     setHome(false);
     if (kind === 'chat' || kind === 'code') {
+      kind = 'code'; // one kind of session: it can work with files and commands
       const tab = model.add(kind, { conv: freshConversation(kind) });
       if (!activate(tab.id)) model.remove(tab.id);
       render();
@@ -759,7 +760,7 @@
     if (!hostMain && closing.kind === 'office' && !window.relayOffice?.doc(closing.docId)?.dirty) window.relayOffice?.forget(closing.docId);
     if (closing.kind === 'browser') void window.relayBrowserSession?.destroySession?.(closing.id);
     if (!model.tabs.length) {
-      const fresh = model.add('chat', { conv: freshConversation('chat') });
+      const fresh = model.add('code', { conv: freshConversation('code') });
       model.setActive(fresh.id);
     }
     apply();
@@ -985,9 +986,8 @@
   });
 
   $('tab-add').addEventListener('click', () => openMenu([
-    { heading: 'Chats', icon: 'chats-circle' },
-    { label: 'Chat', icon: 'chat-circle', run: () => openKind('chat') },
-    { label: 'Code', icon: 'code', run: () => openKind('code') },
+    { heading: 'Sessions', icon: 'chats-circle' },
+    { label: 'New session', icon: 'code', run: () => openKind('chat') },
     { heading: 'Documents', icon: 'files' },
     { label: 'Document', icon: 'file-text', run: () => openKind('doc') },
     { label: 'Spreadsheet', icon: 'table', run: () => openKind('sheet') },
@@ -1017,8 +1017,7 @@
     return [
       { heading: 'Relay' },
       { label: 'File', icon: 'file', submenu: [
-        { label: 'New chat', icon: 'chat-circle', hint: 'Ctrl+T', run: () => openKind('chat') },
-        { label: 'New code session', icon: 'code', run: () => openKind('code') },
+        { label: 'New session', icon: 'code', hint: 'Ctrl+T', run: () => openKind('chat') },
         { label: 'Add project folder…', icon: 'folder-plus', run: () => { setHome(false); click('add-workspace'); } },
         '-',
         { label: 'Close tab', icon: 'x', hint: 'Ctrl+W', disabled: !tab, run: () => tab && closeTab(tab.id) },
@@ -1617,7 +1616,7 @@
       row.className = 'home-session';
       const badge = document.createElement('span');
       badge.className = 'home-badge' + (is3d ? ' home-badge-3d' : isPcb ? ' home-badge-pcb' : '');
-      badge.append(icon(is3d ? 'cube' : isPcb ? 'cpu' : kind === 'code' ? 'code' : 'chat-circle'));
+      badge.append(icon(is3d ? 'cube' : isPcb ? 'cpu' : 'code'));
       if (!isSpecial && (entry.turn || (entry === currentConversation && activeTurn))) badge.dataset.busy = '';
       else if (!isSpecial && entry.unread) badge.dataset.unread = '';
       const title = document.createElement('strong');

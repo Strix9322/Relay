@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, nativeImage, shell } = require('electron');
 const path = require('node:path');
 
 // Electron 45 / Chromium on Windows 11 + NVIDIA can stall DWM or blank DirectComposition
@@ -49,7 +49,9 @@ function showWindow() {
 
 async function createTray() {
   try {
-    const icon = await app.getFileIcon(process.execPath);
+    // On Linux the file icon of the Electron binary is not available, so the tray uses Relay's own logo.
+    const icon = process.platform === 'win32' ? await app.getFileIcon(process.execPath)
+      : nativeImage.createFromPath(path.join(__dirname, '..', '..', 'logos', 'relay.png')).resize({ width: 22, height: 22 });
     tray = new Tray(icon);
     tray.setToolTip('Relay');
     tray.setContextMenu(Menu.buildFromTemplate([
@@ -80,7 +82,7 @@ async function userDisplayName() {
 
 function createWindow({ workspaceRoot, editorFile } = {}) {
   const window = new BrowserWindow({
-    icon: path.join(__dirname, '..', '..', 'logos', 'relay.ico'),
+    icon: path.join(__dirname, '..', '..', 'logos', process.platform === 'win32' ? 'relay.ico' : 'relay.png'),
     width: 1060,
     height: 680,
     minWidth: 360,

@@ -888,6 +888,8 @@
 :root[data-light] .chat-view-menu small { color: var(--text-muted); }
 :root[data-light] .chat-view-menu button { border: 0; background: none; color: inherit; }
 :root[data-light] .chat-view-menu button:hover { background: var(--surface-hover, color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 7.8%, transparent)); }
+:root[data-light] .composer .workspace-picker { background: transparent; color: var(--text-muted); }
+:root[data-light] .composer .workspace-picker:hover, :root[data-light] .composer .workspace-picker:focus-visible, :root[data-light] .composer .workspace-picker[aria-expanded='true'] { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] .workspace-picker > i:last-child { color: var(--text-muted); }
 :root[data-light] .workspace-menu { border: 1px solid var(--line-strong, var(--line)); background: var(--surface-2, color-mix(in srgb, var(--tone-ink) 5.3%, var(--tone-paper))); box-shadow: 0 14px 40px rgb(40 28 12 / 13.2%); }
 :root[data-light] .workspace-menu button { border: 0; background: none; color: inherit; }
@@ -2541,6 +2543,8 @@
 :root[data-palette] .chat-view-menu small { color: var(--text-muted); }
 :root[data-palette] .chat-view-menu button { border: 0; background: none; color: inherit; }
 :root[data-palette] .chat-view-menu button:hover { background: var(--surface-hover, color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 7.8%, transparent)); }
+:root[data-palette] .composer .workspace-picker { background: transparent; color: var(--text-muted); }
+:root[data-palette] .composer .workspace-picker:hover, :root[data-palette] .composer .workspace-picker:focus-visible, :root[data-palette] .composer .workspace-picker[aria-expanded='true'] { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] .workspace-picker > i:last-child { color: var(--text-muted); }
 :root[data-palette] .workspace-menu { border: 1px solid var(--line-strong, var(--line)); background: var(--surface-2, color-mix(in srgb, var(--tone-ink) 5.3%, var(--tone-paper))); box-shadow: 0 14px 40px #0009; }
 :root[data-palette] .workspace-menu button { border: 0; background: none; color: inherit; }

@@ -401,16 +401,15 @@ function renderConversations() {
   const filter = chatFilter.value.trim().toLowerCase();
   const entries = conversations
     .filter((conversation) => !conversation.incognito && hasMessages(conversation))
-    .filter((conversation) => [mode, 'both'].includes(conversationKind(conversation)))
     .filter(({ title, project }) => `${title} ${project ?? ''}`.toLowerCase().includes(filter))
     .toSorted(chatView.sort === 'name' ? (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) : (a, b) => b.updatedAt - a.updatedAt);
   chatList.dataset.mode = mode;
   const searching = Boolean(filter);
   const heading = document.getElementById('sidebar-heading');
-  if (heading) heading.textContent = mode === 'code' ? 'Workspaces' : 'Chats';
-  if (mode === 'chat' || !chatView.group) {
+  if (heading) heading.textContent = 'Sessions';
+  if (!chatView.group) {
     const shown = visibleChats('', entries, searching);
-    chatList.replaceChildren(...shown.items.map((conversation) => conversationItem(conversation, mode === 'code')), ...(shown.more ? [moreButton('', shown.more)] : []));
+    chatList.replaceChildren(...shown.items.map((conversation) => conversationItem(conversation, conversationKind(conversation) !== 'chat')), ...(shown.more ? [moreButton('', shown.more)] : []));
     return;
   }
   const groups = new Map();
@@ -719,7 +718,7 @@ function withActiveTurnSnapshot(entry, scope, history) {
 
 function serializeConversationEntry(entry, active, sources) {
   const transcript = (history) => {
-    const recent = history.slice(-400);
+    const recent = history.slice(-600);
     const lastBoardRead = recent.findLast(message => message.boardObservation);
     return recent.map(message => {
       if (message.images?.length) {
@@ -760,7 +759,8 @@ function serializeConversationEntry(entry, active, sources) {
     assignedModel: entry.assignedModel,
     edited: entry.edited, changedFiles: entry.changedFiles, changesBase: entry.changesBase,
     title: savedTitle, project: entry.project, updatedAt: entry.updatedAt, boardId: entry.boardId, todos: entry.todos, codeDeclined: entry.codeDeclined,
-    subagents: entry.agents ? [...entry.agents.values()].slice(-20) : entry.subagents,
+    subagents: entry.agents ? [...entry.agents.values()].slice(-600) : entry.subagents,
+    ...(entry.subagentStats && { subagentStats: entry.subagentStats }),
     mode: savedMode,
     codeMode: active ? agentMode.value : entry.codeMode,
     ...(entry.resultsPanelOpen !== undefined && { resultsPanelOpen: entry.resultsPanelOpen }),
@@ -1062,18 +1062,12 @@ function setWorkspaceMode(mode, animate = true) {
   chatLog.hidden = !(isChat ? chatMessages : messages).length && ![...chatLog.children].some((row) => !row.hidden);
   followChatBottom = true;
   syncChatScrollPosition();
-  promptField.rows = isChat ? 1 : 3;
+  promptField.rows = 1;
   promptField.placeholder = isChat ? 'Ask anything…' : 'Ask anything… @ files, $ skills, / commands';
-  if (isChat) {
-    attachButton.after(promptField);
-    composer.querySelector('.toolbar').before(attachmentsTray);
-  }
-  else {
-    // The reply banner sits above the text field, with the attachments just above the field.
-    document.getElementById('reply-context').after(promptField);
-    promptField.before(attachmentsTray);
-  }
-  (isChat ? microphone : agentMode).before(modelPicker, composerThinking);
+  // Every session has the same bar: + , the text field, then the model, the microphone and send.
+  attachButton.after(promptField);
+  composer.querySelector('.toolbar').before(attachmentsTray);
+  microphone.before(modelPicker, composerThinking);
   updateComposer();
   composer.dispatchEvent(new Event('workspace-mode'));
   if (!motion) return;
@@ -1097,9 +1091,19 @@ function setWorkspaceMode(mode, animate = true) {
   if (!isChat) modeAnimations.push(agentMode.animate([{ opacity: 0 }, { opacity: 1 }], timing));
 }
 
+// The bar grows when the text no longer fits on one line, and goes back to one line when it is empty again.
+function syncPromptGrowth() {
+  const grown = composer.hasAttribute('data-grown');
+  if (!grown && promptField.value && promptField.scrollHeight > promptField.clientHeight + 2) composer.setAttribute('data-grown', '');
+  else if (grown && !promptField.value) composer.removeAttribute('data-grown');
+}
+promptField.addEventListener('input', syncPromptGrowth);
+setInterval(syncPromptGrowth, 250);
+
+window.relaySwitchMode = switchMode;
 chatModeButton.addEventListener('click', () => switchMode('chat'));
 codeModeButton.addEventListener('click', () => switchMode('code'));
-setWorkspaceMode('chat', false);
+setWorkspaceMode('code', false);
 
 function updateTokens(result) {
   inputTokens += result.inputTokens;
@@ -2537,6 +2541,9 @@ function withdrawQueued(turn, item, restore) {
   updateComposer();
 }
 function renderQueued(turn, item) {
+  // A message sent while the agent is still working: the chat goes down to it, also when the view was scrolled up before.
+  followChatBottom = true;
+  stopScrollToLatest();
   const view = appendMessage('user', item.typed, item.files);
   const row = view.row ?? view;
   row.classList.add('queued');

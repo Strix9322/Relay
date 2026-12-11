@@ -38,9 +38,11 @@ function removeOverlay(window) {
 }
 
 function createDriver() {
-  const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const child = spawn(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-    '-File', path.join(__dirname, 'computer-native.ps1')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = process.platform === 'win32'
+    ? spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'computer-native.ps1')],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    : spawn('python3', ['-I', path.join(__dirname, 'computer-native.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
   const lines = createInterface({ input: child.stdout });
   let pending;
   let closed = false;
@@ -57,7 +59,7 @@ function createDriver() {
   };
   child.on('error', close);
   child.stdin.on('error', close);
-  child.on('exit', () => close(new Error(diagnostic.trim() || 'The Windows computer driver stopped.')));
+  child.on('exit', () => close(new Error(diagnostic.trim() || 'The computer driver stopped.')));
   lines.on('line', (line) => {
     if (!pending) return;
     try {
@@ -67,8 +69,8 @@ function createDriver() {
     } catch (error) { pending.reject(error); }
   });
   async function request(message) {
-    if (closed || pending) throw new Error('The Windows computer driver is unavailable or busy.');
-    const timer = setTimeout(() => close(new Error('Windows did not respond to the computer action.')), 8000);
+    if (closed || pending) throw new Error('The computer driver is unavailable or busy.');
+    const timer = setTimeout(() => close(new Error('The system did not respond to the computer action.')), 8000);
     try {
       return await new Promise((resolve, reject) => {
         pending = { resolve, reject };
@@ -83,7 +85,8 @@ function createDriver() {
 }
 
 function attachComputer(owner) {
-  if (process.platform !== 'win32') return undefined;
+  // Windows (PowerShell driver) and Linux under X11 (Python driver); other systems have no computer access.
+  if (process.platform !== 'win32' && process.platform !== 'linux') return undefined;
   let active;
   const ended = new WeakSet();
   const stop = (session) => {
@@ -154,7 +157,7 @@ function attachComputer(owner) {
       const pixels = screen.dipToScreenRect(null, bounds);
       const frame = [pixels.x, pixels.y, pixels.width, pixels.height];
       const handle = window.getNativeWindowHandle();
-      const overlayHandle = handle.length === 8 ? Number(handle.readBigUInt64LE()) : handle.readUInt32LE();
+      const overlayHandle = handle.length === 8 ? Number(handle.readBigUInt64LE()) : handle.length === 4 ? handle.readUInt32LE() : 0;
       session.overlays.set(id, { window, bounds, number: index + 1, frame, overlayHandle });
       window.setIgnoreMouseEvents(true);
       window.setAlwaysOnTop(true, 'screen-saver');
@@ -280,7 +283,7 @@ function attachComputer(owner) {
     try {
       if (!session.driver) {
         const allowed = await approve({
-          title: 'Share your Windows desktop', subject: label,
+          title: process.platform === 'win32' ? 'Share your Windows desktop' : 'Share your desktop', subject: label,
           description: 'Allow this model to view all monitors and control the desktop for this reply? Press Ctrl+Alt+Shift+F8 to stop at any time.',
         });
         session.controller.signal.throwIfAborted();

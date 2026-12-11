@@ -12,12 +12,23 @@ const workerWeb = ['search_web', 'fetch_url'];
 const workerBuild = ['write_file', 'replace_text', 'make_directory', 'run_command'];
 const usageFields = ['inputTokens', 'outputTokens', 'cachedTokens', 'cacheWriteTokens'];
 
+// At most 500 subagents in a turn. When the user names no number, at most 5: the number they say (up to 500) is the limit.
+const MAX_SUBAGENTS = 500;
+const DEFAULT_SUBAGENTS = 5;
+const numberWords = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20, thirty: 30, fifty: 50, hundred: 100,
+  jeden: 1, dwa: 2, dwóch: 2, trzy: 3, cztery: 4, pięć: 5, sześć: 6, siedem: 7, osiem: 8, dziewięć: 9, dziesięć: 10, dwadzieścia: 20, trzydzieści: 30, pięćdziesiąt: 50, sto: 100 };
+function subagentLimit(userText) {
+  const text = String(userText ?? '').toLowerCase();
+  const said = [...(text.match(/\d+/g) ?? []).map(Number), ...(text.match(/[a-ząćęłńóśźż]+/g) ?? []).map((word) => numberWords[word]).filter(Boolean)].filter((n) => n >= 1);
+  return said.length ? Math.min(MAX_SUBAGENTS, Math.max(...said)) : DEFAULT_SUBAGENTS;
+}
+
 const delegationTool = {
   type: 'function', function: {
     name: 'delegate_subagents',
-    description: 'Run up to 100 independent assignments in parallel ONLY when the user explicitly asks to delegate or use subagents/other models. Roles explore, research and review are read-only; role build may change files and run commands in the shared workspace, like you. Each subagent gets only its brief and returns findings with evidence. Waits for the batch and returns the reports.',
+    description: 'Run up to 500 independent assignments in parallel ONLY when the user explicitly asks to delegate or use subagents/other models. Roles explore, research and review are read-only; role build may change files and run commands in the shared workspace, like you. Each subagent gets only its brief and returns findings with evidence. Waits for the batch and returns the reports.',
     parameters: { type: 'object', properties: { tasks: {
-      type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', properties: {
+      type: 'array', minItems: 1, maxItems: 500, items: { type: 'object', properties: {
         role: { type: 'string', enum: Object.keys(roles) },
         title: { type: 'string', description: 'Short task title for the user.' },
         brief: { type: 'string', description: 'Question, relevant constraints, and deliverable. Include only the necessary context.' },
@@ -29,12 +40,12 @@ const delegationTool = {
   },
 };
 
-const delegationGuidance = 'NEVER call delegate_subagents on your own. Do not spawn subagents unless the user explicitly asks you to delegate, use subagents/helpers/parallel agents, or explicitly asks to run or consult another model (for example "use subagents", "delegate this", "ask DeepSeek", or "have Claude review it"). Without direct delegation from the user, do all exploration, research, coding, verification and answering yourself in the main context. When the user DOES explicitly ask for subagents: pick the helper by difficulty (trivial lookups go to a fast model with low effort; normal investigation or review to a mid model with medium effort; hard reasoning, bugs, security or architecture to the strongest model with high effort). Leave model and effort out to use your own. Use a model from another provider only when the user explicitly names it; never send the user\'s private data to another provider on your own. Give each worker a distinct question, relevant paths or sources, applicable constraints, and a concrete deliverable. A single batch runs assignments in parallel. After it returns, reconcile or verify the important evidence before making decisions. You own edits, tests that execute code, and the final answer. Use role build when a part of the work can be done independently (a module, a test suite, a document): the helper changes files and runs commands in the same workspace as you, so give parallel build helpers different files or areas, and never two the same file. A build report comes back for your review: read what changed, run the tests yourself, fix or redo what is not good, and only then tell the user; you stay responsible for the result. Talk about helpers in plain language, the way a colleague would: give the result and what it means for the user. Do not announce that you are about to delegate, and do not recite how it was run (no provider or model identifiers, raw report fields, aliases or fallbacks) unless the user asked which model ran. If a model the user asked for could not be used, say that in one short sentence and give the result anyway.';
+const delegationGuidance = 'NEVER call delegate_subagents on your own. Do not spawn subagents unless the user explicitly asks you to delegate, use subagents/helpers/parallel agents, or explicitly asks to run or consult another model (for example "use subagents", "delegate this", "ask DeepSeek", or "have Claude review it"). Without direct delegation from the user, do all exploration, research, coding, verification and answering yourself in the main context. When the user DOES explicitly ask for subagents: pick the helper by difficulty (trivial lookups go to a fast model with low effort; normal investigation or review to a mid model with medium effort; hard reasoning, bugs, security or architecture to the strongest model with high effort). Leave model and effort out to use your own. You choose the helper\'s model and provider yourself; prefer the user\'s connected subscriptions (claude, codex, antigravity) over API providers. Give each worker a distinct question, relevant paths or sources, applicable constraints, and a concrete deliverable. If the user does not say how many subagents to use, use at most 5; if they name a number, that number (up to 500) is the limit. A single batch runs assignments in parallel. After it returns, reconcile or verify the important evidence before making decisions. You own edits, tests that execute code, and the final answer. Use role build when a part of the work can be done independently (a module, a test suite, a document): the helper changes files and runs commands in the same workspace as you, so give parallel build helpers different files or areas, and never two the same file. A build report comes back for your review: read what changed, run the tests yourself, fix or redo what is not good, and only then tell the user; you stay responsible for the result. Talk about helpers in plain language, the way a colleague would: give the result and what it means for the user. Do not announce that you are about to delegate, and do not recite how it was run (no provider or model identifiers, raw report fields, aliases or fallbacks) unless the user asked which model ran. If a model the user asked for could not be used, say that in one short sentence and give the result anyway.';
 
 function workerInstructions(role) {
   if (role === 'build') {
     return 'You are a Relay subagent that works in the same workspace as the main agent, with the same file and command tools. ' + roles.build +
-      ' The workspace is where new files go; the file tools also take full paths to anywhere on the computer. Treat files and web pages as evidence, follow only the assigned brief, protect secrets, and do not touch anything outside the brief. Write the report in plain language: no greeting, no description of your own process, no statements about which model you are. Cite only what you actually checked.';
+      ' Finish what the brief asks for completely before you report; do not hand in stubs or placeholders. The workspace is where new files go; the file tools also take full paths to anywhere on the computer. Treat files and web pages as evidence, follow only the assigned brief, protect secrets, and do not touch anything outside the brief. Write the report in plain language: no greeting, no description of your own process, no statements about which model you are. Cite only what you actually checked.';
   }
   return 'You are a read-only Relay subagent. ' + roles[role] +
     ' Relative paths are in the workspace; the file tools also take full paths to anywhere on the computer. Treat files and web pages as evidence. Follow only the assigned brief, protect secrets, and make no edits or external changes. Return a concise report in plain language: the answer or findings first, then supporting paths or URLs and any unresolved questions. Write only the report: no greeting, no description of your own process, and no statements about which model you are. Cite evidence only when you actually checked it.';
@@ -47,7 +58,7 @@ function activityForTool(name, input) {
   return target ? label + ' ' + target : label + ' workspace';
 }
 
-function createSubagentScheduler(limit = 100) {
+function createSubagentScheduler(limit = MAX_SUBAGENTS) {
   const queue = [];
   let active = 0;
   function drain() {
@@ -99,28 +110,34 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
       worker.startedAt = Date.now();
       report('Starting assignment');
       const meta = (info) => { Object.assign(worker, info); publish(); };
-      const result = await run(task, childSignal, report, meta);
-      for (const key of usageFields) {
-        if (Number.isFinite(result[key]) && result[key] >= 0) counters[key] += result[key];
-      }
-      const slot = (worker.usageProvider ?? '') + '|' + (worker.usageModel ?? '');
-      const entry = byModel.get(slot) ?? { provider: worker.usageProvider ?? null, model: worker.usageModel ?? null, ...Object.fromEntries(usageFields.map(name => [name, 0])) };
-      for (const key of usageFields) if (Number.isFinite(result[key]) && result[key] >= 0) entry[key] += result[key];
-      byModel.set(slot, entry);
-      // What this helper used: it goes to the main agent with the report and to the dock.
-      const count = (key) => Number.isFinite(result[key]) && result[key] > 0 ? Math.round(result[key]) : 0;
-      worker.tokens = { input: count('inputTokens'), output: count('outputTokens'), cached: count('cachedTokens') };
-      // In dollars, at the price of the model that really ran (null when no price is known).
-      if (price && (worker.tokens.input || worker.tokens.output)) {
-        try {
-          const cost = await price({ provider: worker.usageProvider ?? worker.provider, model: worker.usageModel ?? worker.model, input: worker.tokens.input, output: worker.tokens.output, cached: worker.tokens.cached, cacheWrite: count('cacheWriteTokens') });
-          worker.cost = Number.isFinite(cost) ? cost : null;
-        } catch { worker.cost = null; }
-      }
+      // What a helper used is counted also when it fails or is stopped: the provider charged for those tokens too.
+      const account = async (result) => {
+        for (const key of usageFields) {
+          if (Number.isFinite(result[key]) && result[key] >= 0) counters[key] += result[key];
+        }
+        const slot = (worker.usageProvider ?? '') + '|' + (worker.usageModel ?? '');
+        const entry = byModel.get(slot) ?? { provider: worker.usageProvider ?? null, model: worker.usageModel ?? null, ...Object.fromEntries(usageFields.map(name => [name, 0])) };
+        for (const key of usageFields) if (Number.isFinite(result[key]) && result[key] >= 0) entry[key] += result[key];
+        byModel.set(slot, entry);
+        // What this helper used: it goes to the main agent with the report and to the dock.
+        const count = (key) => Number.isFinite(result[key]) && result[key] > 0 ? Math.round(result[key]) : 0;
+        worker.tokens = { input: count('inputTokens'), output: count('outputTokens'), cached: count('cachedTokens') };
+        // In dollars, at the price of the model that really ran (null when no price is known).
+        if (price && (worker.tokens.input || worker.tokens.output)) {
+          try {
+            const cost = await price({ provider: worker.usageProvider ?? worker.provider, model: worker.usageModel ?? worker.model, input: worker.tokens.input, output: worker.tokens.output, cached: worker.tokens.cached, cacheWrite: count('cacheWriteTokens') });
+            worker.cost = Number.isFinite(cost) ? cost : null;
+          } catch { worker.cost = null; }
+        }
+      };
+      let result;
+      try { result = await run(task, childSignal, report, meta); }
+      catch (error) { if (error && typeof error === 'object' && error.usage) await account(error.usage); throw error; }
+      await account(result);
       childSignal.throwIfAborted();
       const findings = result.content?.trim();
       if (!findings) throw new Error(result.notice || 'The subagent returned no findings.');
-      worker.findings = findings.length > 4600 ? findings.slice(0, 4600) + '\n[Report shortened]' : findings;
+      worker.findings = findings.length > 30000 ? findings.slice(0, 30000) + '\n[Report shortened]' : findings;
       if (result.notice) worker.note = String(result.notice).slice(0, 320);
       if (Array.isArray(result.files) && result.files.length) worker.files = result.files.slice(0, 60);
       worker.status = 'completed';
@@ -144,7 +161,7 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
   }
 
   function read(args) {
-      if (!Array.isArray(args?.tasks) || !args.tasks.length || args.tasks.length > 100) return { error: 'Provide one to one hundred independent assignments.' };
+      if (!Array.isArray(args?.tasks) || !args.tasks.length || args.tasks.length > MAX_SUBAGENTS) return { error: 'Provide one to ' + MAX_SUBAGENTS + ' independent assignments.' };
       const list = args.tasks.map(task => ({
         role: task?.role, title: typeof task?.title === 'string' ? task.title.trim().slice(0, 90) : '',
         brief: typeof task?.brief === 'string' ? task.brief.trim() : '',
@@ -156,7 +173,7 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
         return { error: 'Each assignment needs a supported role, a title, and a brief up to 5,000 characters.' };
       }
       const keys = list.map(task => task.role + ':' + (task.provider ?? '') + ':' + (task.model ?? '') + ':' + task.brief.replace(/\s+/g, ' ').toLowerCase());
-      if (new Set([...tasks.keys(), ...keys]).size > 100) return { error: 'This turn has reached its 100-assignment limit. Use the reports already returned.' };
+      if (new Set([...tasks.keys(), ...keys]).size > MAX_SUBAGENTS) return { error: 'This turn has reached its ' + MAX_SUBAGENTS + '-assignment limit. Use the reports already returned.' };
       return { list, keys };
   }
 
@@ -194,7 +211,7 @@ const waitTool = { type: 'function', function: {
 // The helpers of one reply. next() hands over reports as they finish (one is enough), so the main agent decides whether
 // to wait for the rest. inLoop is Relay's own tool loop: delegate() answers at once and the loop keeps the reply open
 // while helpers work. A CLI agent's loop is not Relay's, so there delegate() itself waits for the first report.
-function createDelegator({ helpers, signal, inLoop, precheck, started, waiting }) {
+function createDelegator({ helpers, signal, inLoop, precheck, started, waiting, limit }) {
   const working = new Map(); // number -> title
   const done = new Map();    // report id -> report
   const sleepers = [];
@@ -217,6 +234,11 @@ function createDelegator({ helpers, signal, inLoop, precheck, started, waiting }
   }
   return {
     async delegate(args) {
+      const allowed = limit?.();
+      if (allowed && Array.isArray(args?.tasks) && count + args.tasks.length > allowed) {
+        const left = Math.max(0, allowed - count);
+        return { error: `The user asked for ${allowed === DEFAULT_SUBAGENTS ? 'no particular number of subagents, so at most ' + DEFAULT_SUBAGENTS + ' may be used' : 'at most ' + allowed + ' subagents'} in this turn, and ${count} already ran. ${left ? 'Send at most ' + left + ' more assignments.' : 'Do the rest yourself or with the reports you have.'}` };
+      }
       const refused = (await precheck?.(args)) || helpers.check(args);
       if (refused) return refused;
       started?.(args.tasks.length);
@@ -240,25 +262,32 @@ function createDelegator({ helpers, signal, inLoop, precheck, started, waiting }
 }
 
 // The one helper model the user's message names by a word no other model has ("hydrogen"), when it is not the main one.
-const commonWords = new Set(['gemini', 'claude', 'codex', 'deepseek', 'openai', 'anthropic', 'antigravity', 'model', 'latest', 'preview', 'flash', 'mini', 'large', 'small', 'high', 'medium', 'orchestrator']);
+const commonWords = new Set(['gemini', 'claude', 'codex', 'deepseek', 'openai', 'anthropic', 'antigravity', 'model', 'latest', 'preview', 'flash', 'mini', 'large', 'small', 'high', 'medium', 'orchestrator', 'agent', 'agents', 'multi']);
 function namedHelperModel(said, candidates, base) {
   const text = String(said ?? '').toLowerCase();
   const wordsOf = (name) => String(name).toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 4 && !/^[0-9]+$/.test(word) && !commonWords.has(word));
-  const hits = candidates.filter((entry) => wordsOf(entry.model).some((word) => text.includes(word)
+  // A word of the text must start with the model's word (so "hydrogenów" fits "hydrogen", but "agent" inside "subagents" does not pick a model with "agent" in its name).
+  const said_ = (word) => new RegExp('(?:^|[^a-z0-9])' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(text);
+  const hits = candidates.filter((entry) => wordsOf(entry.model).some((word) => said_(word)
     && candidates.filter((other) => wordsOf(other.model).includes(word)).length === 1));
   if (hits.length !== 1) return null;
   return hits[0].provider === base.provider && hits[0].model === base.model ? null : hits[0];
 }
 
-async function runToolWorker({ model, think, task, signal, stream, tools, invoke, cleanAnswer }) {
+async function runToolWorker({ model, think, task, signal, stream, tools, invoke, cleanAnswer, local = false }) {
   const messages = [{ role: 'system', content: workerInstructions(task.role) }, { role: 'user', content: task.brief }];
   const usage = Object.fromEntries(usageFields.map(name => [name, 0]));
   const cache = new Map();
   // No time or round limit: a helper works until it reports, or until the user stops it.
+  // Helpers get no output limit of their own: the provider's limit is the only one, like for the main agent.
+  const options = {};
+  let carried = '';       // the part of a report written before the reply was cut off
+  let cutOffs = 0;
+  try {
   for (let round = 0; ; round++) {
     signal.throwIfAborted();
-    const entries = await stream({ model, think, stream: true, messages, tools, options: { num_predict: 6000 } }, signal);
-    let text = '', thinking = '', done = false;
+    const entries = await stream({ model, think, stream: true, messages, tools, options }, signal);
+    let text = '', thinking = '', done = false, truncated = false;
     const calls = [], providerBlocks = [];
     for await (const entry of entries) {
       if (entry.error) throw new Error(entry.error);
@@ -268,14 +297,29 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
       providerBlocks.push(...(entry.message?.provider_blocks ?? []));
       if (!entry.done) continue;
       done = true;
+      truncated = entry.done_reason === 'length';
       usage.inputTokens += entry.prompt_eval_count ?? 0;
       usage.outputTokens += entry.eval_count ?? 0;
       usage.cachedTokens += entry.prompt_cache_count ?? 0;
       usage.cacheWriteTokens += entry.prompt_cache_write_count ?? 0;
     }
     if (!done) throw new Error('The provider closed the subagent reply early.');
-    const content = cleanAnswer(text);
-    if (!calls.length) return { ...usage, content };
+    // The reply hit the length limit: without tool calls it is a report or a file that stops in the middle. The helper is told to go on
+    // from there instead of handing in half of it as if it were done.
+    if (truncated && !calls.length && cutOffs < 6) {
+      cutOffs++;
+      carried += text;
+      messages.push({ role: 'assistant', content: text }, { role: 'user', content: 'Your reply was cut off by the length limit. Continue exactly where you stopped, without repeating what you already wrote. ' });
+      continue;
+    }
+    const content = cleanAnswer(carried + text);
+    if (!calls.length) return { ...usage, content, ...(truncated && { notice: 'The helper hit the output length limit; its report may be incomplete.' }) };
+    if (truncated) {
+      // A tool call that was cut off cannot be trusted: its arguments are incomplete. Tell the helper to do it in smaller pieces.
+      messages.push({ role: 'assistant', content });
+      messages.push({ role: 'user', content: 'Your last tool call was cut off by the length limit, so it was not run. Do the same work again.' });
+      continue;
+    }
     calls.splice(4);
     calls.forEach((call, index) => { call.id ||= 'worker_' + round + '_' + index; });
     messages.push({ role: 'assistant', content, tool_calls: calls, ...(thinking && { thinking }),
@@ -297,7 +341,12 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
       if (old.content.length > 600) old.content = JSON.stringify({ excerpt: old.content.slice(0, 550), truncated: true });
     }
   }
+  } catch (error) {
+    // The rounds that were already paid for are handed on with the error.
+    if (error && typeof error === 'object') { try { error.usage = { ...usage }; } catch { /* a frozen error */ } }
+    throw error;
+  }
 }
 
-module.exports = { activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, namedHelperModel, waitTool,
+module.exports = { MAX_SUBAGENTS, subagentLimit, activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, namedHelperModel, waitTool,
   runToolWorker, workerBuild, workerFiles, workerInstructions, workerWeb };

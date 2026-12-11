@@ -754,7 +754,8 @@ function createCliAgents({ describeWidget } = {}) {
         threadId, input: [...input, ...attached.map((file) => ({ type: 'localImage', path: file }))], cwd, approvalPolicy: 'never',
         sandboxPolicy: sandbox === 'read-only' ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false },
         ...(model && model !== 'default' && { model }),
-        ...(typeof think === 'string' && think !== 'off' && { effort: think, summary: 'auto' }),
+        ...(typeof think === 'string' && think !== 'off' && { effort: think }),
+        ...(think !== 'off' && { summary: 'auto' }),
       });
       turnId = turn?.turn?.id ?? null;
       // turn/steer adds input to the running turn; Codex takes it in at its next step (after the tool that is running).
@@ -852,6 +853,7 @@ function createCliAgents({ describeWidget } = {}) {
     if (incognito) args.push('--ephemeral');
     if (model && model !== 'default') args.push('-m', model);
     if (typeof think === 'string' && think !== 'off') args.push('-c', `model_reasoning_effort="${think}"`);
+    if (think !== 'off') args.push('-c', 'model_reasoning_summary="auto"');
     if (resumeId) args.push('resume', resumeId);
     for (const file of imageFiles(inputImages)) args.push("-i", file);
     args.push('-');
@@ -990,6 +992,8 @@ function createCliAgents({ describeWidget } = {}) {
     // Relay answers permission requests itself; without the bridge, keep read-only modes read-only.
     if (!mcp && !['auto', 'plan'].includes(mode)) args.push('--disallowedTools', 'Bash Edit Write MultiEdit NotebookEdit');
     if (typeof think === 'string' && !['off', 'on'].includes(think)) args.push('--effort', think);
+    // Newer Claude models send their thinking empty ("omitted") unless a summary is asked for; without it nothing can be shown.
+    if (think !== 'off') args.push('--thinking-display', 'summarized');
     // A very long turn is compacted at 400k tokens of context. A lower limit cut ordinary tasks in half: reading a month of
     // mail was summarised twice, the agent lost details and read the same messages again.
     const env = environment('claude', { CLAUDE_CODE_AUTO_COMPACT_WINDOW: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW || '400000',

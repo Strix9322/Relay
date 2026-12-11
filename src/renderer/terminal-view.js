@@ -17,7 +17,7 @@ function terminalControls() {
   terminalTitle.textContent = selectedTerminal?.label ?? 'Terminal';
   terminalRestart.hidden = selectedTerminal?.state !== 'stopped';
   terminalSessions.hidden = sessions.size < 2;
-  terminalClose.hidden = sessions.size < 2;
+  terminalClose.hidden = false;
   terminalClose.disabled = selectedTerminal?.state === 'starting';
   terminalSessions.replaceChildren(...[...sessions.values()].map((session) => new Option(session.name, session.id)));
   if (selectedTerminal) terminalSessions.value = selectedTerminal.id;
@@ -133,13 +133,30 @@ window.relayTerminalView = {
 terminalSessions.addEventListener('change', () => selectTerminal(sessions.get(terminalSessions.value), true));
 terminalClose.addEventListener('click', () => {
   const session = selectedTerminal;
-  if (sessions.size < 2 || session.state === 'starting') return;
+  if (!session || session.state === 'starting') return;
   terminalBridge.close(session.id);
   sessions.delete(session.id);
   session.terminal.dispose();
   session.element.remove();
-  selectTerminal(sessions.values().next().value, true);
+  if (sessions.size) { selectTerminal(sessions.values().next().value, true); return; }
+  // The last terminal: the panel closes with it, and the next opening starts a fresh shell.
+  selectedTerminal = undefined;
+  terminalControls();
+  if (terminalToggle.getAttribute('aria-expanded') === 'true') terminalToggle.click();
+  else terminalPanel.hidden = true;
 });
+
+const newTerminalButton = document.getElementById('new-terminal-session');
+const openNewTerminal = () => window.relayTerminalView.newSession('', 'Terminal');
+newTerminalButton.addEventListener('click', openNewTerminal);
+// Ctrl+T inside the terminal opens another terminal (elsewhere it opens a new session).
+document.addEventListener('keydown', (event) => {
+  if (event.key.toLowerCase() !== 't' || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
+  if (terminalPanel.hidden || !terminalPanel.contains(document.activeElement)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  openNewTerminal();
+}, true);
 
 terminalToggle.addEventListener('click', () => {
   const show = terminalToggle.getAttribute('aria-expanded') !== 'true';

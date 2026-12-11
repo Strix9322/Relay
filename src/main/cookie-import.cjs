@@ -15,6 +15,12 @@ const chromiumBrowsers = windows ? [
   ['Edge', path.join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'Edge', 'User Data')],
   ['Brave', path.join(process.env.LOCALAPPDATA ?? '', 'BraveSoftware', 'Brave-Browser', 'User Data')],
   ['Vivaldi', path.join(process.env.LOCALAPPDATA ?? '', 'Vivaldi', 'User Data')],
+] : process.platform === 'linux' ? [
+  ['Chrome', path.join(os.homedir(), '.config', 'google-chrome')],
+  ['Chromium', path.join(os.homedir(), '.config', 'chromium')],
+  ['Edge', path.join(os.homedir(), '.config', 'microsoft-edge')],
+  ['Brave', path.join(os.homedir(), '.config', 'BraveSoftware', 'Brave-Browser')],
+  ['Vivaldi', path.join(os.homedir(), '.config', 'vivaldi')],
 ] : [];
 const firefoxRoot = process.platform === 'win32' ? path.join(process.env.APPDATA ?? '', 'Mozilla', 'Firefox')
   : process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support', 'Firefox') : path.join(os.homedir(), '.mozilla', 'firefox');
@@ -34,14 +40,33 @@ function isLocked(file) {
 }
 
 const processNames = { Chrome: 'chrome', Edge: 'msedge', Brave: 'brave', Vivaldi: 'vivaldi' };
+// Linux process names (pkill matches the executable name exactly) and the keyring entry each browser keeps its key in.
+const linuxProcessNames = { Chrome: 'chrome', Chromium: 'chromium', Edge: 'msedge', Brave: 'brave', Vivaldi: 'vivaldi-bin' };
+const linuxKeyringApps = { Chrome: 'chrome', Chromium: 'chromium', Edge: 'chrome', Brave: 'brave', Vivaldi: 'chrome' };
 const run = (file, args, timeout = 15000) => new Promise((resolve) => execFile(file, args, { windowsHide: true, timeout }, (error, stdout) => resolve({ ok: !error, stdout: String(stdout ?? '') })));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Closes a running Chromium browser so that its cookie file can be read: first politely (like clicking the X on
 // every window), then by force if it does not let go. Returns the program path so it can be started again.
-async function closeBrowser(source, { locked = isLocked, exec = run, wait = sleep } = {}) {
+async function closeBrowser(source, { locked = isLocked, exec = run, wait = sleep, platform = process.platform } = {}) {
+  if (platform === 'linux') {
+    const name = linuxProcessNames[source.browser];
+    if (!name) throw new Error(`${source.browser} cannot be closed by Relay. Close it yourself and try again.`);
+    const found = await exec('pgrep', ['-xo', name]);
+    const pid = found.stdout.trim().split('\n')[0];
+    let program = '';
+    if (pid) { try { program = fs.readlinkSync(`/proc/${pid}/exe`); } catch { /* it cannot be started again, the user opens it */ } }
+    await exec('pkill', ['-x', name]);
+    for (let attempt = 0; attempt < 16 && locked(source.cookies); attempt++) await wait(500);
+    if (locked(source.cookies)) {
+      await exec('pkill', ['-9', '-x', name]);
+      for (let attempt = 0; attempt < 10 && locked(source.cookies); attempt++) await wait(500);
+    }
+    if (locked(source.cookies)) throw new Error(`${source.browser} could not be closed. Close it yourself and try again.`);
+    return program;
+  }
   const name = processNames[source.browser];
-  if (!windows || !name) throw new Error(`${source.browser} cannot be closed by Relay. Close it yourself and try again.`);
+  if (platform !== 'win32' || !name) throw new Error(`${source.browser} cannot be closed by Relay. Close it yourself and try again.`);
   const found = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
     `(Get-Process -Name ${name} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path -Unique) -join '|'`]);
   const program = found.stdout.trim().split('|')[0] ?? '';
@@ -76,7 +101,7 @@ function listSources() {
     }
   }
   if (exists(firefoxRoot)) {
-    const profilesDir = path.join(firefoxRoot, 'Profiles');
+    const profilesDir = process.platform === 'linux' ? firefoxRoot : path.join(firefoxRoot, 'Profiles');
     const names = new Map();
     const ini = (() => { try { return fs.readFileSync(path.join(firefoxRoot, 'profiles.ini'), 'utf8'); } catch { return ''; } })();
     for (const block of ini.split(/\r?\n\s*\r?\n/)) {
@@ -116,7 +141,19 @@ function unprotect(base64) {
   });
 }
 
+// Linux: the key is derived from a password (the fixed "peanuts" for v10, the one in the desktop keyring for v11).
+const linuxKey = (password) => crypto.pbkdf2Sync(password, 'saltysalt', 1, 16, 'sha1');
+function keyringPassword(browser) {
+  return new Promise((resolve) => {
+    execFile('secret-tool', ['lookup', 'application', linuxKeyringApps[browser] ?? 'chrome'], { timeout: 15000 }, (error, stdout) => resolve(error ? '' : stdout.trim()));
+  });
+}
+
 async function chromiumKey(source) {
+  if (process.platform === 'linux') {
+    const stored = await keyringPassword(source.browser);
+    return { v10: linuxKey('peanuts'), v11: stored ? linuxKey(stored) : null };
+  }
   const state = readJson(path.join(source.root, 'Local State'));
   const encoded = state?.os_crypt?.encrypted_key;
   if (!encoded) throw new Error('Could not find the encryption key of this browser profile.');
@@ -130,6 +167,15 @@ function decryptValue(encrypted, key, stripHash) {
   const tag = buffer.subarray(0, 3).toString();
   if (tag === 'v20') return { protectedByApp: true };
   if (tag !== 'v10' && tag !== 'v11') return { value: buffer.toString('utf8') };
+  if (key && !Buffer.isBuffer(key)) {
+    const linux = key[tag];
+    if (!linux) return { failed: true };
+    try {
+      const decipher = crypto.createDecipheriv('aes-128-cbc', linux, Buffer.alloc(16, 0x20));
+      const plain = Buffer.concat([decipher.update(buffer.subarray(3)), decipher.final()]);
+      return { value: (stripHash && plain.length >= 32 ? plain.subarray(32) : plain).toString('utf8') };
+    } catch { return { failed: true }; }
+  }
   try {
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, buffer.subarray(3, 15));
     decipher.setAuthTag(buffer.subarray(buffer.length - 16));
@@ -236,4 +282,4 @@ function createCookieImport(getSession) {
   };
 }
 
-module.exports = { createCookieImport, closeBrowser, isLocked };
+module.exports = { createCookieImport, closeBrowser, isLocked, decryptValue };

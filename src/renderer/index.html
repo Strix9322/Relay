@@ -114,7 +114,7 @@
           <button type="button" id="toggle-sidebar" class="icon-button" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="false" title="Toggle sidebar"><i class="ph ph-sidebar-simple" aria-hidden="true"></i></button>
           <button type="button" id="chat-mode" class="icon-button" aria-label="Chat" title="Chat" aria-pressed="true"><i class="ph ph-chats" aria-hidden="true"></i></button>
           <button type="button" id="code-mode" class="icon-button" aria-label="Code" title="Code" aria-pressed="false"><i class="ph ph-code" aria-hidden="true"></i></button>
-          <input id="chat-title" class="chat-title" aria-label="Chat title" title="Edit chat title" value="New chat" maxlength="120" autocomplete="off" spellcheck="false">
+          <input id="chat-title" class="chat-title" aria-label="Chat title" title="Edit session title" value="New session" maxlength="120" autocomplete="off" spellcheck="false">
           <button type="button" id="toggle-browser" class="icon-button" aria-label="Browser" aria-controls="browser-panel" aria-expanded="false" title="Browser"><i class="ph ph-globe" aria-hidden="true"></i></button>
           <button type="button" id="toggle-editor" aria-controls="files-dialog" hidden>Code Editor</button>
           <button type="button" id="toggle-office" aria-controls="office-panel" aria-expanded="false" hidden>Office</button>
@@ -157,14 +157,14 @@
       </footer>
     </div>
     <div class="workspace">
-      <aside id="sidebar" class="sidebar" aria-label="Chats" hidden>
+      <aside id="sidebar" class="sidebar" aria-label="Sessions" hidden>
         <nav class="sidebar-nav" aria-label="Workspace navigation">
           <label class="sidebar-search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><input id="chat-filter" type="search" aria-label="Search chats" placeholder="Search chats"></label>
-          <button type="button" id="new-chat" class="sidebar-link" title="New chat (Ctrl+N)"><i class="ph ph-plus" aria-hidden="true"></i>New chat</button>
+          <button type="button" id="new-chat" class="sidebar-link" title="New session (Ctrl+N)"><i class="ph ph-plus" aria-hidden="true"></i>New session</button>
           <button type="button" id="open-skills" class="sidebar-link" aria-haspopup="dialog" aria-controls="skills-dialog"><i class="ph ph-books" aria-hidden="true"></i>Skills</button>
         </nav>
         <div class="sidebar-head">
-          <h2 id="sidebar-heading" class="sidebar-heading">Chats</h2>
+          <h2 id="sidebar-heading" class="sidebar-heading">Sessions</h2>
           <div class="sidebar-head-actions">
             <button type="button" id="chat-search-focus" class="icon-button" title="Search chats" aria-label="Search chats"><i class="ph ph-magnifying-glass" aria-hidden="true"></i></button>
             <button type="button" id="chat-view-options" class="icon-button" title="Sort and group" aria-label="Sort and group" aria-haspopup="menu" aria-expanded="false"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i></button>
@@ -190,7 +190,7 @@
         <section id="trajectory-view" class="trajectory-view" aria-label="Trajectory" hidden></section>
         <h1 id="greeting" class="greeting" hidden></h1>
         <section id="task-list" class="task-list" aria-label="Tasks" hidden></section>
-        <section class="composer" data-mode="chat" aria-label="Composer">
+        <section class="composer" data-mode="code" aria-label="Composer">
           <div id="limit-banner" class="limit-banner" role="alert" hidden></div>
           <div id="compact-banner" class="limit-banner compact-banner" role="status" aria-live="polite" hidden></div>
           <div id="question-dock" class="question-dock" role="region" aria-label="Questions" hidden></div>
@@ -234,7 +234,7 @@
               <option value="plan" title="Read the project and propose an implementation plan">Plan</option>
               <option value="ask" title="Answer questions about the project with read-only access">Ask</option>
               <option value="review" title="Request approval for every file or folder change">Review</option>
-              <option value="auto" title="Run commands and edit workspace files without approval">Auto</option>
+              <option value="auto" title="Run commands and edit workspace files without approval" selected>Auto</option>
             </select>
             <div class="actions">
               <button type="button" id="limit-ring" class="icon-button limit-ring" aria-haspopup="dialog" aria-controls="limit-popover" aria-expanded="false" hidden><span class="ring" aria-hidden="true"></span></button>
@@ -501,7 +501,8 @@
         <header class="terminal-header">
           <h2 id="terminal-title">Terminal</h2>
           <select id="terminal-sessions" aria-label="Terminal sessions" hidden></select>
-          <button type="button" id="close-terminal-session" class="icon-button" title="Close terminal session" aria-label="Close terminal session" hidden><i class="ph ph-x" aria-hidden="true"></i></button>
+          <button type="button" id="new-terminal-session" class="icon-button" title="New terminal (Ctrl+T)" aria-label="New terminal"><i class="ph ph-plus" aria-hidden="true"></i></button>
+          <button type="button" id="close-terminal-session" class="icon-button" title="Close terminal" aria-label="Close terminal"><i class="ph ph-x" aria-hidden="true"></i></button>
           <button type="button" id="restart-terminal" class="icon-button" title="Restart terminal" aria-label="Restart terminal" hidden><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
         </header>
         <div id="terminal-screen" class="terminal-screen"></div>
@@ -812,7 +813,7 @@
           <dl class="shortcut-list">
             <div><dt>Choose model</dt><dd><kbd>Ctrl</kbd> <kbd>M</kbd></dd></div>
             <div><dt>Favorite model 1–9</dt><dd><kbd>Ctrl</kbd> <kbd>1</kbd>…<kbd>9</kbd></dd></div>
-            <div><dt>New chat</dt><dd><kbd>Ctrl</kbd> <kbd>N</kbd></dd></div>
+            <div><dt>New session</dt><dd><kbd>Ctrl</kbd> <kbd>N</kbd></dd></div>
             <div><dt>Incognito chat</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd></dd></div>
             <div><dt>Toggle sidebar</dt><dd><kbd>Ctrl</kbd> <kbd>B</kbd></dd></div>
             <div><dt>Chat / Code</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></dd></div>
@@ -976,7 +977,7 @@
         <section class="settings-section" data-section="agent" hidden>
           <h3>Agent</h3>
           <div class="settings-card">
-            <label class="setting-row"><span>Default Code mode<small>The mode a new Code conversation starts in.</small></span><select id="default-code-mode"><option value="plan">Plan</option><option value="ask">Ask</option><option value="review">Review</option><option value="auto">Auto</option></select></label>
+            <label class="setting-row"><span>Default session mode<small>The mode a new session starts in.</small></span><select id="default-code-mode"><option value="plan">Plan</option><option value="ask">Ask</option><option value="review">Review</option><option value="auto" selected>Auto</option></select></label>
             <label class="setting-row"><span>Web and browser access<small>Whether the agent may search the web and use the browser.</small></span><select id="code-web"><option value="mode">Automatic</option><option value="ask">Always ask</option><option value="off">Off</option></select></label>
             <label class="setting-row"><span>Load tools on demand<small>Start each request with the basic tools and load the web, browser, charts, whiteboard or machine tools only when the task needs them. Saves tokens; turn off if a model does not call them.</small></span><input id="lazy-tools" type="checkbox" class="switch" checked></label>
           </div>

@@ -319,7 +319,6 @@
         seconds: Math.max(1, Math.round((Date.now() - startedAt) / 1000)),
       };
       if (totals.input || totals.output) {
-        if (typeof trackProviderTokens === 'function') trackProviderTokens(model.provider, { inputTokens: totals.input, outputTokens: totals.output });
         if (typeof loadReferencePrices === 'function') loadReferencePrices();
       }
       // Later requests know what was said; the document itself is read again each time.

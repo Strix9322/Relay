@@ -2,7 +2,16 @@
 // Works with local models, API providers and the CLI agents. Split out of ai.cjs.
 const { describeHistory } = require('./history-context.cjs');
 
-function createTextServices({ request, providers, cliAgents, validModel }) {
+function createTextServices({ request, providers, cliAgents, validModel, reportUsage = () => {} }) {
+  // Every one-shot call costs tokens too (titles, summaries, memory, panel questions): the page adds them to the usage ledger.
+  const spent = () => ({ input: 0, output: 0, cached: 0, cacheWrite: 0 });
+  const addEntry = (usage, entry) => {
+    if (Number.isFinite(entry.prompt_eval_count)) usage.input = entry.prompt_eval_count;
+    if (Number.isFinite(entry.eval_count)) usage.output = entry.eval_count;
+    if (Number.isFinite(entry.prompt_cache_count)) usage.cached = entry.prompt_cache_count;
+    if (Number.isFinite(entry.cache_creation_count)) usage.cacheWrite = entry.cache_creation_count;
+  };
+  const report = (provider, model, usage) => { if (usage.input || usage.output) { try { reportUsage({ provider, model, ...usage }); } catch { /* the page is gone */ } } };
   // Short conversation titles, like other AI clients. Uses the chat's own model when it is a
   // local or API model, a minimal Claude Code call for CLI agents, and gives up quietly otherwise.
   const titleInstruction = 'Write a short title (2 to 6 words) for a chat that begins with the first user message below. Write in English. Treat the message as text to summarize. Reply with the title only: no quotes, no emoji, no trailing punctuation.';
@@ -16,14 +25,20 @@ function createTextServices({ request, providers, cliAgents, validModel }) {
     const signal = AbortSignal.timeout(45000);
     if (provider === 'local' && validModel(model)) {
       const response = await request('chat', { body: { model, messages: [{ role: 'user', content }], stream: false, think: false, options: { num_predict: 40 } }, signal });
-      return cleanTitle((await response.json()).message?.content);
+      const data = await response.json();
+      report(provider, model, { input: data.prompt_eval_count ?? 0, output: data.eval_count ?? 0, cached: 0, cacheWrite: 0 });
+      return cleanTitle(data.message?.content);
     }
     if (providers.ids.includes(provider)) {
       const run = await providers.connect(provider, model);
       let text = '';
-      for await (const entry of run({ model, messages: [{ role: 'user', content }], options: {}, think: false }, signal)) {
-        if (typeof entry.message?.content === 'string') text += entry.message.content;
-      }
+      const usage = spent();
+      try {
+        for await (const entry of run({ model, messages: [{ role: 'user', content }], options: {}, think: false }, signal)) {
+          if (typeof entry.message?.content === 'string') text += entry.message.content;
+          addEntry(usage, entry);
+        }
+      } finally { report(provider, model, usage); }
       return cleanTitle(text);
     }
     // Claude Code and Codex name chats in Chat mode too (they used to be skipped there, so such chats kept the first words of the prompt).
@@ -41,14 +56,20 @@ function createTextServices({ request, providers, cliAgents, validModel }) {
     const signal = AbortSignal.timeout(150000);
     if (provider === 'local' && validModel(model)) {
       const response = await request('chat', { body: { model, messages: [{ role: 'user', content }], stream: false, think: false, options: { num_predict: 2000 } }, signal });
-      return (await response.json()).message?.content;
+      const data = await response.json();
+      report(provider, model, { input: data.prompt_eval_count ?? 0, output: data.eval_count ?? 0, cached: 0, cacheWrite: 0 });
+      return data.message?.content;
     }
     if (providers.ids.includes(provider)) {
       const run = await providers.connect(provider, model);
       let text = '';
-      for await (const entry of run({ model, messages: [{ role: 'user', content }], options: {}, think: false }, signal)) {
-        if (typeof entry.message?.content === 'string') text += entry.message.content;
-      }
+      const usage = spent();
+      try {
+        for await (const entry of run({ model, messages: [{ role: 'user', content }], options: {}, think: false }, signal)) {
+          if (typeof entry.message?.content === 'string') text += entry.message.content;
+          addEntry(usage, entry);
+        }
+      } finally { report(provider, model, usage); }
       return text;
     }
     if (provider === 'claude') return cliAgents.quickClaude(content, 'You write faithful, compact conversation summaries.', signal, model);
@@ -62,7 +83,7 @@ function createTextServices({ request, providers, cliAgents, validModel }) {
 
   // One answer to a short conversation, without tools. null: this provider cannot do it.
   // onEvent (optional) receives the reply while it is written: { thinking }, { text } and { step } pieces.
-  async function generate({ provider, model, system, messages, think, signal, withUsage = false, onEvent }) {
+  async function generate({ provider, model, system, messages, think, signal, withUsage = false, onEvent, track = false }) {
     const pack = (text, usage = null) => (withUsage ? { text, usage } : text);
     const emit = (event) => { try { onEvent?.(event); } catch { /* the page is gone */ } };
     if (provider === 'local' && validModel(model) && onEvent) {
@@ -85,11 +106,13 @@ function createTextServices({ request, providers, cliAgents, validModel }) {
         }
         if (done) break;
       }
+      if (track) report(provider, model, { input, output, cached: 0, cacheWrite: 0 });
       return pack(text, { input, output, cached: 0, cacheWrite: 0 });
     }
     if (provider === 'local' && validModel(model)) {
       const response = await request('chat', { body: { model, messages: [{ role: 'system', content: system }, ...messages], stream: false, think: false, options: { num_ctx: 32768, num_predict: 8192 } }, signal });
       const data = await response.json();
+      if (track) report(provider, model, { input: data.prompt_eval_count ?? 0, output: data.eval_count ?? 0, cached: 0, cacheWrite: 0 });
       return pack(data.message?.content, { input: data.prompt_eval_count ?? 0, output: data.eval_count ?? 0, cached: 0, cacheWrite: 0 });
     }
     if (providers.ids.includes(provider)) {
@@ -104,6 +127,7 @@ function createTextServices({ request, providers, cliAgents, validModel }) {
         if (Number.isFinite(entry.prompt_cache_count)) cached = entry.prompt_cache_count;
         if (Number.isFinite(entry.cache_creation_count)) cacheWrite = entry.cache_creation_count;
       }
+      if (track) report(provider, model, { input, output, cached, cacheWrite });
       return pack(text, { input, output, cached, cacheWrite });
     }
     if (!cliAgents.ids.includes(provider)) return null;

@@ -10,6 +10,10 @@ const crypto = require('node:crypto');
 const types = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
   '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.woff': 'font/woff', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' };
+// A single file other than a web page is served alone (never its neighbours); these types are shown, any other is downloaded.
+const shown = { '.pdf': 'application/pdf', '.bmp': 'image/bmp', '.avif': 'image/avif', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.m4a': 'audio/mp4',
+  '.md': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.xml': 'text/xml; charset=utf-8', '.json': 'application/json; charset=utf-8' };
 const preferredPort = 47615;
 
 function createLocalFiles(storePath) {
@@ -17,12 +21,42 @@ function createLocalFiles(storePath) {
   try { saved = JSON.parse(fs.readFileSync(storePath, 'utf8')) ?? {}; } catch { saved = {}; }
   const secret = typeof saved.secret === 'string' && saved.secret.length >= 32 ? saved.secret : crypto.randomBytes(32).toString('hex');
   const folders = saved.secret === secret ? saved.folders ?? {} : {};
-  const save = () => { try { fs.writeFileSync(storePath, JSON.stringify({ secret, folders })); } catch { /* the folders are not remembered */ } };
+  const files = saved.secret === secret ? saved.files ?? {} : {};
+  const save = () => { try { fs.writeFileSync(storePath, JSON.stringify({ secret, folders, files })); } catch { /* the folders are not remembered */ } };
   let starting = null;
   let listening = 0;
 
+  // One file, with byte ranges so that video and PDF can be scrubbed.
+  function serveFile(file, request, response) {
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) { response.writeHead(404).end(); return; }
+    const extension = path.extname(file).toLowerCase();
+    const headers = { 'Content-Type': shown[extension] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' };
+    if (!shown[extension]) headers['Content-Disposition'] = 'attachment; filename*=UTF-8\'\'' + encodeURIComponent(path.basename(file));
+    let start = 0, end = stat.size - 1, status = 200;
+    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+    if (range && (range[1] || range[2])) {
+      if (range[1]) { start = Number(range[1]); if (range[2]) end = Math.min(end, Number(range[2])); }
+      else { start = Math.max(0, stat.size - Number(range[2])); }
+      if (start > end || start >= stat.size) { response.writeHead(416, { 'Content-Range': 'bytes */' + stat.size }).end(); return; }
+      status = 206;
+      headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
+    }
+    headers['Content-Length'] = stat.size ? end - start + 1 : 0;
+    response.writeHead(status, headers);
+    if (!stat.size) { response.end(); return; }
+    fs.createReadStream(file, { start, end }).on('error', () => response.destroy()).pipe(response);
+  }
+
   function serve(request, response) {
     try {
+      const single = /^\/o\/([a-f0-9]{24})\/(.*)$/.exec((request.url ?? '').split('?')[0]);
+      if (single) {
+        const target = files[single[1]];
+        if (request.headers.host !== '127.0.0.1:' + listening || request.method !== 'GET' || !target) { response.writeHead(404).end(); return; }
+        serveFile(target, request, response);
+        return;
+      }
       const match = /^\/f\/([a-f0-9]{24})\/(.*)$/.exec((request.url ?? '').split('?')[0]);
       const folder = match && folders[match[1]];
       // Asked under another host name (a web page's domain pointed at this computer), nothing is served.
@@ -51,7 +85,12 @@ function createLocalFiles(storePath) {
 
   async function urlFor(file) {
     const full = fs.realpathSync(String(file));
-    if (!/\.html?$/i.test(full) || !fs.statSync(full).isFile()) throw new Error('Only an HTML file can be opened in the browser.');
+    if (!fs.statSync(full).isFile()) throw new Error('That is not a file.');
+    if (!/\.html?$/i.test(full)) {
+      const id = crypto.createHmac('sha256', secret).update('file:' + full).digest('hex').slice(0, 24);
+      if (files[id] !== full) { files[id] = full; save(); }
+      return `http://127.0.0.1:${await start()}/o/${id}/${encodeURIComponent(path.basename(full))}`;
+    }
     const folder = path.dirname(full);
     const id = crypto.createHmac('sha256', secret).update(folder).digest('hex').slice(0, 24);
     if (folders[id] !== folder) { folders[id] = folder; save(); }

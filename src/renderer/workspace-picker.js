@@ -9,12 +9,19 @@
   if (!button || !menu || !name || !label || !api?.known) return;
 
   let selectedRoot = '';
+  const composer = document.getElementById('composer') ?? button.closest('.composer');
+  // A session without a folder is a plain chat; choosing a folder turns it into a session that works in that folder.
+  const inFolder = () => composer?.dataset.mode === 'code';
   const refresh = (root = label.dataset.root) => {
     selectedRoot = root ?? '';
-    name.textContent = selectedRoot.split(/[\\/]/).filter(Boolean).at(-1) || 'No folder';
-    button.title = selectedRoot ? 'Workspace folder: ' + selectedRoot : 'Workspace folder';
+    name.textContent = (inFolder() && selectedRoot.split(/[\\/]/).filter(Boolean).at(-1)) || 'No folder';
+    button.title = inFolder() && selectedRoot ? 'Workspace folder: ' + selectedRoot : 'Choose a folder to work in';
   };
-  new MutationObserver(() => refresh()).observe(label, { attributes: true, attributeFilter: ['data-project', 'data-root'] });
+  composer?.addEventListener('workspace-mode', () => refresh());
+  // The folder dialog answers later: the session switches when the folder has really changed.
+  let enterOnChange = 0;
+  const enterFolderMode = () => { if (composer?.dataset.mode !== 'code') window.relaySwitchMode?.('code'); };
+  new MutationObserver(() => { refresh(); if (enterOnChange > Date.now() && selectedRoot) { enterOnChange = 0; enterFolderMode(); } }).observe(label, { attributes: true, attributeFilter: ['data-project', 'data-root'] });
   refresh();
   void api.current().then(root => { if (!selectedRoot) refresh(root); }).catch(() => {});
 
@@ -48,13 +55,13 @@
         const entry = item('folder-simple', folder.name, async () => {
           close();
           if (active || window.relayEditor?.confirmWorkspaceChange?.() === false) return;
-          try { refresh(await api.use(folder.path)); } catch (error) { window.showToast?.(String(error?.message ?? error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''), { key: 'workspace-use', kind: 'info', duration: 5000 }); }
+          try { refresh(await api.use(folder.path)); enterFolderMode(); } catch (error) { window.showToast?.(String(error?.message ?? error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''), { key: 'workspace-use', kind: 'info', duration: 5000 }); }
         }, active ? mark : null);
         entry.title = folder.path;
         return entry;
       }),
       ...(folders.length ? [document.createElement('hr')] : []),
-      item('plus', 'Add workspace…', () => { close(); document.getElementById('choose-workspace')?.click(); }));
+      item('plus', 'Add workspace…', () => { close(); enterOnChange = Date.now() + 120000; document.getElementById('choose-workspace')?.click(); }));
     menu.hidden = false;
     button.setAttribute('aria-expanded', 'true');
   }

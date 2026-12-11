@@ -78,7 +78,7 @@
 
   async function ensureInstalled() {
     const info = await stt.status();
-    if (!info.supported) throw new Error('Dictation works on Windows (64-bit) only.');
+    if (!info.supported) throw new Error('Dictation works on Windows (64-bit) and Linux only.');
     if (info.installed) return;
     if (!window.confirm('Dictation uses Whisper, a free open-source speech recognition that runs on this computer (nothing is sent anywhere).\n\nIt has to be downloaded once: about 200 MB. Download it now?')) throw Object.assign(new Error('cancelled'), { quiet: true });
     show('working', 'Downloading speech recognition…');
@@ -92,7 +92,7 @@
     } catch (error) {
       release();
       show('idle');
-      if (!error.quiet) toast(error.name === 'NotAllowedError' || error.name === 'NotFoundError' ? 'No microphone is available, or Windows does not allow Relay to use it (Settings → Privacy → Microphone).' : String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+      if (!error.quiet) toast(error.name === 'NotAllowedError' || error.name === 'NotFoundError' ? 'No microphone is available, or the system does not allow Relay to use it (check the microphone permission in your system settings).' : String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
       return;
     }
     chunks = [];

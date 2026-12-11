@@ -1653,7 +1653,21 @@ function attachBrowser(window, pagePath) {
   handle('open', (url) => getSession().open(url));
   // A local HTML file (from a chat card) opens as a new page of this chat's browser.
   const localFiles = createLocalFiles(path.join(app.getPath('userData'), 'browser-local-files.json'));
-  handle('openFile', async (file) => getSession().tabAction({ action: 'new', url: await localFiles.urlFor(file) }));
+  // A path typed in the address bar: C:\\Users\\me\\a.pdf, \\\\server\\share\\a.pdf, /home/me/a.pdf, ~/a.pdf or file:///home/me/a.pdf.
+  const toPath = (value) => {
+    let text = String(value ?? '').trim().replace(/^"(.*)"$/, '$1');
+    if (/^file:/i.test(text)) { try { text = require('node:url').fileURLToPath(text); } catch { throw new Error('That file address is not valid.'); } }
+    if (text === '~' || text.startsWith('~/')) text = path.join(require('node:os').homedir(), text.slice(1));
+    return text;
+  };
+  handle('openFile', async (file) => getSession().tabAction({ action: 'new', url: await localFiles.urlFor(toPath(file)) }));
+  // The "Open file…" entry of the browser menu: a file picker, then the file opens in a new tab.
+  handle('openFileDialog', async () => {
+    const picked = await dialog.showOpenDialog(window, { title: 'Open file', properties: ['openFile'] });
+    if (picked.canceled || !picked.filePaths?.[0]) return { canceled: true };
+    await getSession().tabAction({ action: 'new', url: await localFiles.urlFor(picked.filePaths[0]) });
+    return { opened: true };
+  });
   handle('search', (query) => getSession().search(query));
   // The open tabs of a chat: read them to save them with the chat, switch between live sessions, restore or destroy.
   handle('session', ({ action, sessionId, tabs: saved, active, profile } = {}) => {

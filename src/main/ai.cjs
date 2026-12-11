@@ -25,8 +25,8 @@ const { createWidgetHost } = require('./widget-host.cjs');
 const widgetPages = require('./widget-pages.cjs');
 const { apps: connectorApps, createAppConnectors } = require('./app-connectors.cjs');
 const { readClaudeMemory, readAppMemory, memoryPointer, isMemoryFile } = require('./claude-memory.cjs');
-const { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
-  runToolWorker, createDelegator, namedHelperModel, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
+const { subagentLimit, activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
+  runToolWorker, createDelegator, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
 const { normalizeServers, createMcpTurn, tools: mcpToolDefinitions } = require('./mcp-client.cjs');
 const { whiteboardInstructions, whiteboardTool, whiteboardDrawTool } = require('./whiteboard-bridge.cjs');
 const http = require('node:http');
@@ -824,7 +824,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     if (!Array.isArray(messages) || !messages.length || messages.length > 60 || !messages.every((entry) => ['user', 'assistant'].includes(entry?.role) && typeof entry.content === 'string'
       && (entry.images === undefined || (Array.isArray(entry.images) && entry.images.length <= 8 && entry.images.every((img) => typeof img === 'string' && img.length <= 8 * 1024 * 1024))))) throw new Error('Invalid request.');
     if (messages.reduce((sum, entry) => sum + entry.content.length, 0) > 600000) throw new Error('The document is too long for one request. Select a part of it.');
-    const generated = await generate({ provider, model, system: panelInstructions(kind), messages, think, withUsage: true, signal: AbortSignal.any([signal, AbortSignal.timeout(300000)]) });
+    const generated = await generate({ provider, model, system: panelInstructions(kind), messages, think, withUsage: true, track: true, signal: AbortSignal.any([signal, AbortSignal.timeout(300000)]) });
     if (generated === null || generated?.text === null) throw new Error('This model cannot be used here. Choose another one in the chat.');
     const raw = typeof generated === 'string' ? generated : generated?.text;
     const usage = typeof generated === 'object' ? generated?.usage ?? null : null;
@@ -1162,7 +1162,6 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     // provider (and a thinking level) by how hard the task is; another provider only when the user asked for it by name.
     let delegationText = delegationGuidance;
     const modelCache = new Map();
-    const providerAliases = { codex: ['codex', 'chatgpt', 'gpt', 'openai'], claude: ['claude', 'anthropic'], anthropic: ['claude', 'anthropic'], xai: ['grok', 'xai'], antigravity: ['antigravity', 'gemini'], deepseek: ['deepseek'], local: ['ollama', 'local'] };
     const helperAgents = ['claude', 'codex', 'antigravity'];   // subscription agents a helper can run on
     const knownProviders = () => [...new Set([...providers.ids, ...cliAgents.ids, 'local'])];
     const withTimeout = (promise, ms) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
@@ -1204,17 +1203,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         return '\nModels you may give helpers (field model, optional effort): ' + (lines.length ? lines.join('; ') : 'only your own') + '.'
           + (agentLines.length ? ' Through the user\'s subscriptions (set provider and model): ' + agentLines.join('; ') + '.' : '')
           + (others.length ? ' API providers that are set up (provider: its own model ids): ' + (await Promise.all(others.map(async (name) => name + (name === 'openrouter' ? ' (last resort)' : ': ' + ((await modelsOf(name)).slice(0, 6).join(', ') || 'any'))))).join('; ') + '.' : '')
-          + ' Use another provider only when the user asks for it by name. When they say subscription, use the subscription agent, not an API provider. Gemini models run through antigravity (provider: antigravity). OpenRouter is the last resort: use it only for a model no other connected provider has (Relay asks the user first), and never pick it just because it lists the model. The report says which model really ran (model_used); state that, and never claim a model you did not verify. Every report also has tokens_used (input, output, total) and cost_usd; the result has total_tokens_used and total_cost_usd. When the user asks what the helpers used or cost, answer from those numbers (say when a cost is unknown or only an estimate for a subscription), and do not say the usage is unknown.';
+          + ' You choose the model of every helper yourself, by how hard its task is. The user\'s connected subscriptions (claude, codex, antigravity) come first: prefer them over API providers whenever one of them has a suitable model; use an API provider only when no subscription model fits. Gemini models run through antigravity (provider: antigravity). OpenRouter is the last resort: use it only for a model no other connected provider has (Relay asks the user first), and never pick it just because it lists the model. The report says which model really ran (model_used); state that, and never claim a model you did not verify. Every report also has tokens_used (input, output, total) and cost_usd; the result has total_tokens_used and total_cost_usd. When the user asks what the helpers used or cost, answer from those numbers (say when a cost is unknown or only an estimate for a subscription), and do not say the usage is unknown.';
       } catch { return ''; }
     }
-    // What the user asked for counts from the whole conversation: a later "do it again" still means the models named before.
-    const userSaid = () => messages.filter((message) => message.role === 'user').map((message) => String(message.promptText || (typeof message.content === 'string' ? message.content : '') || '')).join(' ').toLowerCase();
-    const userMentions = (target, name) => {
-      const said = userSaid();
-      // The provider by name, the model by name, or any distinctive word of the model name ("haiku" of claude-haiku-5-5).
-      const words = String(name ?? '').toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 3 && !/^[0-9]+$/.test(word) && !['model', 'the'].includes(word));
-      return [...(providerAliases[target] ?? [target]), target, String(name ?? '').toLowerCase(), ...words].filter(Boolean).some((word) => said.includes(word));
-    };
     const plainName = (text) => String(text).toLowerCase().replace(/[^a-z0-9]/g, '');
     const findModel = (available, wanted) => {
       wanted = String(wanted).toLowerCase();
@@ -1238,40 +1229,34 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       if (!task.model && !task.effort && !task.provider) return base;
       let target = task.provider && knownProviders().includes(task.provider) ? task.provider : base.provider;
       const notes = [];
-      if (task.provider && target !== base.provider && !userMentions(target, task.model)) { target = base.provider; notes.push('another provider was not asked for by the user'); }
       let name = base.provider === target ? base.model : '';
       let available = await modelsOf(target);
       if (task.model) {
-        // OpenRouter only resells models, so it comes last: the model is looked for with the providers that are connected
-        // (the one asked for, the subscription agents, the API providers that are set up, local) and OpenRouter is used only
-        // when none of them has it. Unless the user asked for OpenRouter, that needs the user's approval (see below).
-        // Only the user's latest message counts for OpenRouter (an earlier mention is not a standing order).
-        const lastSaid = String(messages.findLast((message) => message.role === 'user')?.promptText || messages.findLast((message) => message.role === 'user')?.content || '').toLowerCase();
-        const wantsRouter = lastSaid.includes('openrouter');
-        let match = target !== 'openrouter' || wantsRouter ? findModel(available, task.model) : undefined;
-        if (!match) {
-          const configured = providers.ids.length ? (await withTimeout(providers.status(), 2000) ?? []).filter((entry) => entry.configured).map((entry) => entry.id) : [];
-          const candidates = [...(target === 'openrouter' ? [] : [target]), ...cliAgents.ids.filter((agent) => helperAgents.includes(agent)), ...configured, 'local'].filter((id, at, all) => id !== 'openrouter' && all.indexOf(id) === at);
-          // First the exact model, then the closest one of a provider the user named (DeepSeek's own id for "deepseek-v4.1-flash").
-          for (const finder of [findModel, closestModel]) {
-            for (const candidate of candidates) {
-              if (candidate !== target && !userMentions(candidate, task.model)) continue;
-              if (finder === closestModel && candidate !== target && !(providerAliases[candidate] ?? [candidate]).some((word) => userSaid().includes(word))) continue;
-              const models = await modelsOf(candidate);
-              const found = finder(models, task.model);
-              if (found) { target = candidate; available = models; match = found; notes.length = 0; break; }
-            }
-            if (match) break;
+        // The agent chooses the model of each helper. The user's connected subscriptions (Claude Code, Codex, Antigravity) come
+        // before the API providers; OpenRouter only resells models, so it comes last, and is used only when no other connected
+        // provider has the model (that needs the user's approval outside Auto mode, see below).
+        let match = target !== 'openrouter' ? findModel(available, task.model) : undefined;
+        const configured = providers.ids.length ? (await withTimeout(providers.status(), 2000) ?? []).filter((entry) => entry.configured).map((entry) => entry.id) : [];
+        const subscriptions = cliAgents.ids.filter((agent) => helperAgents.includes(agent));
+        const candidates = [...subscriptions, ...(target === 'openrouter' ? [] : [target]), ...configured, 'local'].filter((id, at, all) => id !== 'openrouter' && all.indexOf(id) === at);
+        // First the exact model, then the closest one.
+        for (const finder of [findModel, closestModel]) {
+          if (match && finder === findModel) break;
+          for (const candidate of candidates) {
+            const models = await modelsOf(candidate);
+            const found = finder(models, task.model);
+            if (found) { target = candidate; available = models; match = found; notes.length = 0; break; }
           }
-          if (!match && (configured.includes('openrouter') || target === 'openrouter') && userMentions('openrouter', task.model)) {
-            const routed = await modelsOf('openrouter');
-            const found = findModel(routed, task.model);
-            if (found) { target = 'openrouter'; available = routed; match = found; notes.length = 0; }
-          }
+          if (match) break;
+        }
+        if (!match && (configured.includes('openrouter') || target === 'openrouter')) {
+          const routed = await modelsOf('openrouter');
+          const found = findModel(routed, task.model);
+          if (found) { target = 'openrouter'; available = routed; match = found; notes.length = 0; }
         }
         if (match) name = match; else notes.push('model ' + task.model + ' not available');
         // A model that only OpenRouter has: asked once per turn, as for any other action outside Auto mode.
-        if (match && target === 'openrouter' && base.provider !== 'openrouter' && !wantsRouter && live.commandMode !== 'auto') {
+        if (match && target === 'openrouter' && base.provider !== 'openrouter' && live.commandMode !== 'auto') {
           openrouterConsent ??= approve(id, { title: 'Approve OpenRouter subagents', subject: 'openrouter.ai', preview: name + ' is not available in your connected providers. Run subagents through OpenRouter (billed per token)?' }, signal);
           if (!(await openrouterConsent)) throw new Error('OpenRouter was not approved, and ' + task.model + ' is not available in the connected providers.');
         }
@@ -1392,7 +1377,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
             }
             return { ...result, files };
           };
-          if (target.stream) return withFiles(await runToolWorker({ model: target.model, think: target.think, task, signal: workerSignal, stream: target.stream, tools: toolsOf(names), invoke, cleanAnswer: finalAnswer }));
+          if (target.stream) return withFiles(await runToolWorker({ model: target.model, think: target.think, task, signal: workerSignal, stream: target.stream, tools: toolsOf(names), invoke, cleanAnswer: finalAnswer, local: target.provider === 'local' }));
           const workerId = randomUUID();
           workerContexts.set(workerId, invoke);
           try {
@@ -1417,22 +1402,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           }
         },
       });
-      let toldModel = false;
       const delegator = createDelegator({
         helpers: turnHelpers, signal, inLoop: Boolean(stream),
-        // Weaker models leave the model fields out and the helpers silently run on the main model.
-        async precheck(args) {
-          if (toldModel || !Array.isArray(args?.tasks) || args.tasks.some((task) => task?.model || task?.provider)) return null;
-          const candidates = [];
-          for (const from of [provider, ...helperAgents.filter((agent) => agent !== provider && cliAgents.ids.includes(agent))]) {
-            for (const name of await modelsOf(from)) candidates.push({ provider: from, model: name });
-          }
-          const latest = messages.findLast((message) => message.role === 'user');
-          const wanted = namedHelperModel(latest?.promptText || latest?.content, candidates, { provider, model });
-          if (!wanted) return null;
-          toldModel = true;
-          return { error: `The user asked for the model ${wanted.model} and no assignment sets it. Call delegate_subagents again with "provider": "${wanted.provider}", "model": "${wanted.model}" (and "effort" if the user gave one) on every assignment.` };
-        },
+        limit: () => { const latest = messages.findLast((message) => message.role === 'user'); return subagentLimit(latest?.promptText || latest?.content); },
         started: (count) => report({ label: `Using Subagents \u00b7 Creating ${count} Subagent${count === 1 ? '' : 's'}` }),
         waiting: (count) => report({ waitingSubagents: count }),
       });
@@ -2318,7 +2290,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     }
   }));
 
-  const { generate, makeTitle, summarizeConversation } = createTextServices({ request, providers, cliAgents, validModel });
+  const { generate, makeTitle, summarizeConversation } = createTextServices({ request, providers, cliAgents, validModel,
+    reportUsage: (usage) => { if (!contents.isDestroyed()) contents.send('ai:usage', usage); } });
   contents.ipc.handle('ai:title', async (event, payload) => {
     if (!trusted(event) || typeof payload?.prompt !== 'string') throw new Error('Invalid title request.');
     try { return await makeTitle(payload); } catch { return null; }
@@ -2343,7 +2316,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         + ' Answer with JSON only: {"changes": [{"op": "add", "text": "...", "group": "preferences" | "profile" | "topic", "topic": "..."} | {"op": "update", "id": "...", "text": "...", "group": "preferences" | "profile" | "topic", "topic": "..."} | {"op": "delete", "id": "..."}], "topics": {"Topic name": "optional short line for any new or changed topic"}, "you": {"preferences": "optional short line", "profile": "optional short line"}, "say": "one short sentence on what changed"}';
     const releaseWake = holdWake('memory');
     try {
-      const generated = await generate({ provider: payload.provider, model: payload.model, system: 'You answer with one JSON object and nothing else.', messages: [{ role: 'user', content }], signal: AbortSignal.timeout(180000) });
+      const generated = await generate({ provider: payload.provider, model: payload.model, track: true, system: 'You answer with one JSON object and nothing else.', messages: [{ role: 'user', content }], signal: AbortSignal.timeout(180000) });
       const raw = String((typeof generated === 'string' ? generated : generated?.text) ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/g, '');
       const start = raw.indexOf('{');
       if (start < 0) throw new Error('The model did not answer. Choose another model in the chat and try again.');

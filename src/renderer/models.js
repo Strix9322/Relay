@@ -177,6 +177,11 @@ const vendorLogos = {
   stepfun: ['../../logos/vendors/stepfun.svg'], nousresearch: ['../../logos/vendors/nous.svg', true], ai21: ['../../logos/vendors/ai21.svg', true],
   'aion-labs': ['../../logos/vendors/aionlabs.svg', true], upstage: ['../../logos/vendors/upstage.svg', true], inflection: ['../../logos/vendors/inflection.svg', true],
   alibaba: ['../../logos/vendors/alibaba.svg'], thinkingmachines: null,
+  xiaomi: ['../../logos/vendors/xiaomi.svg'], recraft: ['../../logos/vendors/recraft.svg', true], 'black-forest-labs': ['../../logos/vendors/bfl.svg', true],
+  inclusionai: ['../../logos/vendors/ling.svg'], sakana: ['../../logos/vendors/sakana.svg'], morph: ['../../logos/vendors/morph.svg'], krea: ['../../logos/vendors/krea.svg', true],
+  fireworks: ['../../logos/vendors/fireworks.svg'], 'ibm-granite': ['../../logos/vendors/ibm.svg', true], ibm: ['../../logos/vendors/ibm.svg', true], rekaai: ['../../logos/vendors/reka.svg', true],
+  relace: ['../../logos/vendors/relace.svg', true], typesafe: ['../../logos/vendors/typesafe.svg', true], reflection: ['../../logos/vendors/reflection.svg'],
+  perceptron: ['../../logos/vendors/perceptron.svg', true], 'inference-net': ['../../logos/vendors/inference.svg', true],
 };
 // When the vendor prefix is unknown or missing, the model's own name decides.
 const familyPatterns = [
@@ -185,6 +190,7 @@ const familyPatterns = [
   [/grok/, 'x-ai'], [/kimi/, 'moonshotai'], [/\bglm|zai/, 'z-ai'], [/minimax/, 'minimax'], [/nemotron/, 'nvidia'], [/command|\baya\b/, 'cohere'],
   [/sonar/, 'perplexity'], [/\bphi-?\d/, 'microsoft'], [/\bnova\b/, 'amazon'], [/ernie/, 'baidu'], [/hunyuan/, 'tencent'], [/\bseed/, 'bytedance'],
   [/\bstep-?\d/, 'stepfun'], [/hermes/, 'nousresearch'], [/jamba/, 'ai21'],
+  [/\bmimo\b|mimo-/, 'xiaomi'], [/\bflux\b|flux-/, 'black-forest-labs'], [/granite/, 'ibm'], [/\b(?:ling|ring)-\d/, 'inclusionai'], [/recraft/, 'recraft'],
 ];
 function logoFor(vendor, name) {
   const clean = String(vendor ?? '').replace(/^~/, '').toLowerCase();
