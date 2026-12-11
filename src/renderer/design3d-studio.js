@@ -2412,6 +2412,24 @@
       if (scaled !== geo) geo.dispose();
       return scaled;
     }
+    // The ground a model already has: the widest part built so far that is flat or only rolls a little (a meadow, a dune).
+    function findGround() {
+      let best = null, bestArea = 0;
+      const box = new THREE.Box3(), size = new THREE.Vector3();
+      for (const object of partMap.values()) {
+        let solid = false;
+        object.traverse((o) => { if (o.isMesh && !o.userData?.isFx) solid = true; });
+        if (!solid) continue;
+        object.updateMatrixWorld(true);
+        box.setFromObject(object);
+        if (box.isEmpty()) continue;
+        box.getSize(size);
+        const area = size.x * size.z;
+        if (size.y <= Math.max(size.x, size.z) * 0.12 && area > bestArea) { best = object; bestArea = area; }
+      }
+      return best;
+    }
+
     function buildPartNode(part, matLib, params, depth, hiddenSet) {
       if (!part || typeof part !== 'object') return null;
       try {
@@ -2691,23 +2709,60 @@
         const wrap = new THREE.Group();
         wrap.name = name;
         wrap.userData.partId = id;
-        // "on": the copies stand on that part (a terrain built earlier), wherever its surface is.
-        const land = sc.on ? partMap.get(String(sc.on)) : null;
+        // "on": the copies stand on that part (a terrain built earlier), wherever its surface is. Without it they stand on the
+        // ground the model already has (the widest flat or rolling part built before), so nothing hangs in the air over a dune.
+        // "onSurface": the copies grow out of that part's skin (spines on a trunk, studs, hairs), turned along its normal.
+        const stickTo = sc.onSurface ? partMap.get(String(sc.onSurface)) : null;
+        const land = stickTo ? null : sc.on ? partMap.get(String(sc.on)) : sc.ground === false ? null : findGround();
         land?.updateMatrixWorld(true);
+        stickTo?.updateMatrixWorld(true);
         const ray = new THREE.Raycaster();
-        const places = craft.scatterPoints(sc);
+        baseObj.updateMatrixWorld(true);
+        const baseBox = new THREE.Box3().setFromObject(baseObj);
+        const heightOf = Math.max(0.001, baseBox.max.y - baseBox.min.y);
+        // How far the item's bottom lies below its pivot, and how deep it is sunk into what it stands on (a slope would show a gap).
+        const bottomOffset = baseBox.min.y - baseObj.position.y;
+        const sink = Math.max(0, Number(sc.sink ?? 0.06)) * heightOf;
+        let places = craft.scatterPoints(sc);
+        let pointers = null;
+        if (stickTo) {
+          const box = new THREE.Box3().setFromObject(stickTo);
+          const centre = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+          const reach = Math.max(size.x, size.z) * 0.5 + 1;
+          const up = new THREE.Vector3(0, 1, 0);
+          pointers = [];
+          for (const place of places) {
+            // Rays from outside toward the part's axis at a random height and angle; where one hits, an item grows.
+            const around = place.angle, y = box.min.y + ((Math.abs(Math.sin(place.x * 12.9898 + place.z * 78.233)) * 43758.5453) % 1) * size.y;
+            ray.set(new THREE.Vector3(centre.x + Math.cos(around) * reach, y, centre.z + Math.sin(around) * reach), new THREE.Vector3(-Math.cos(around), 0, -Math.sin(around)));
+            const hit = ray.intersectObject(stickTo, true)[0];
+            if (!hit?.face) { pointers.push(null); continue; }
+            const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+            pointers.push({ point: hit.point.clone(), normal, quaternion: new THREE.Quaternion().setFromUnitVectors(up, normal) });
+          }
+        }
         const copies = places.map((_, k) => (k === 0 ? baseObj : baseObj.clone(true)));
         places.forEach((place, k) => {
           const item = copies[k];
           registerOriginals(item);
+          if (pointers) {
+            const stick = pointers[k];
+            if (!stick) return;
+            const size = place.scale;
+            // Roll around the normal for variety, bottom on the skin and a little inside it.
+            item.quaternion.copy(stick.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), place.angle));
+            item.scale.multiplyScalar(size);
+            item.position.copy(stick.point).addScaledVector(stick.normal, -bottomOffset * size - sink * size);
+            wrap.add(item);
+            return;
+          }
           item.position.x += place.x;
           item.position.z += place.z;
           if (land) {
             ray.set(new THREE.Vector3(item.position.x, 10000, item.position.z), new THREE.Vector3(0, -1, 0));
             const hit = ray.intersectObject(land, true)[0];
             // Past the edge of the land there is nothing to stand on.
-            if (!hit) return;
-            item.position.y += hit.point.y;
+            if (!hit) { if (sc.on) return; } else item.position.y += hit.point.y - sink * place.scale;
           }
           if (sc.rotate !== false) item.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), place.angle);
           item.scale.multiplyScalar(place.scale);

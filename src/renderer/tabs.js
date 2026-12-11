@@ -38,6 +38,7 @@
     design3d: { icon: 'cube', label: '3D Design', handle: 'toggle-design3d' },
     pcb: { icon: 'cpu', label: 'PCB Design', handle: 'toggle-pcb' },
     photo: { icon: 'paint-brush', label: 'Photo Editor', handle: 'toggle-photo' },
+    team: { icon: 'users-three', label: 'Team', handle: 'toggle-team' },
   };
   const docLabels = { sheet: 'Spreadsheet', doc: 'Document', slide: 'Presentation' };
   const docIcons = { sheet: 'table', doc: 'file-text', slide: 'presentation-chart' };
@@ -50,6 +51,7 @@
     design3d: () => $('toggle-design3d')?.getAttribute('aria-expanded') === 'true',
     pcb: () => $('toggle-pcb')?.getAttribute('aria-expanded') === 'true',
     photo: () => $('toggle-photo')?.getAttribute('aria-expanded') === 'true',
+    team: () => $('toggle-team')?.getAttribute('aria-expanded') === 'true',
   };
   const say = (text) => window.showToast?.(text, { key: 'tabs', kind: 'info', duration: 4000 });
   const icon = (name, extra = '') => { const node = document.createElement('i'); node.className = `ph ph-${name} ${extra}`.trim(); node.setAttribute('aria-hidden', 'true'); return node; };
@@ -436,9 +438,13 @@
       render();
       return;
     }
-    if (kind === 'vm' || kind === 'editor') {
+    if (kind === 'vm' || kind === 'editor' || kind === 'team') {
       const existing = model.tabs.find((tab) => tab.kind === kind);
-      if (existing) { activate(existing.id); return; }
+      if (existing) {
+        if (kind === 'editor') model.detach(existing);
+        activate(existing.id);
+        return;
+      }
       activate(addTab(kind).id);
       return;
     }
@@ -831,6 +837,7 @@
   if ($('toggle-design3d')) watcher.observe($('toggle-design3d'), { attributes: true, attributeFilter: ['aria-expanded'] });
   if ($('toggle-pcb')) watcher.observe($('toggle-pcb'), { attributes: true, attributeFilter: ['aria-expanded'] });
   if ($('toggle-photo')) watcher.observe($('toggle-photo'), { attributes: true, attributeFilter: ['aria-expanded'] });
+  if ($('toggle-team')) watcher.observe($('toggle-team'), { attributes: true, attributeFilter: ['aria-expanded'] });
   watcher.observe(document.body, { attributes: true, attributeFilter: ['data-board'] });
 
   // A conversation chosen elsewhere (the chat list, New chat, branching) is shown by the tab on screen.
@@ -998,6 +1005,7 @@
     { label: 'Photo Editor', icon: 'paint-brush', run: () => openKind('photo') },
     { label: 'Whiteboard', icon: 'chalkboard-simple', run: () => openKind('whiteboard') },
     { heading: 'Tools', icon: 'wrench' },
+    { label: 'Team', icon: 'users-three', run: () => openKind('team') },
     { label: 'Browser', icon: 'globe', run: () => openKind('browser') },
     { label: 'Code Editor', icon: 'code-block', run: () => openKind('editor') },
     ...($('vm-panel') ? [{ label: 'Virtual machine', icon: 'desktop-tower', run: () => openKind('vm') }] : []),

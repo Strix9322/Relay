@@ -61,8 +61,8 @@ function attachUi(contents, pagePath) {
     let image = await Promise.race([contents.capturePage(box, { stayHidden: true }), new Promise((resolve) => setTimeout(() => resolve(null), 6000))]);
     if (!image) return { error: 'The window is hidden, so there is no picture. Check the content by reading it instead.' };
     if (image.isEmpty()) return { error: 'The window is hidden or minimised, so there is no picture.' };
-    if (image.getSize().width > 1400) image = image.resize({ width: 1400 });
-    return { image: image.toJPEG(82).toString('base64'), image_mime: 'image/jpeg' };
+    if (image.getSize().width > 1100) image = image.resize({ width: 1100 });
+    return { image: image.toJPEG(72).toString('base64'), image_mime: 'image/jpeg' };
   }
   return { panel, tabs, office, design3d, photo, picture };
 }

@@ -334,10 +334,10 @@ async function runTool(call, context) {
       if (!reading && ['plan', 'ask'].includes(mode)) return { error: 'Building or editing a 3D model needs Chat, Review or Auto mode.' };
       const action = name.replace(/^design3d_/, '');
       // A photo render takes much longer than the other actions.
-      const result = await context.tabsUi.design3d({ ...args, action, ...(context.turnId ? { turnId: context.turnId } : {}) }, { signal, ...(action === 'render' && { timeout: 180000 }) });
+      const result = await context.tabsUi.design3d({ ...args, action, ...(context.turnId ? { turnId: context.turnId } : {}) }, { signal, ...(action === 'render' && { timeout: 180000 }), ...(['build', 'patch'].includes(action) && { timeout: 150000 }) });
       const title = result?.title ? ' "' + result.title + '"' : '';
       const labels = { build: 'Built' + title, patch: 'Updated' + title, read: 'Read Scene' + title, look: 'Inspected 4 Views' + title, render: 'Rendered' + title };
-      report?.({ label: 'Using 3D Design · ' + (result?.error ? 'Failed' : labels[action] ?? action),
+      report?.({ label: 'Using 3D Design · ' + (result?.error ? 'Failed: ' + String(result.error).replace(/\s+/g, ' ').slice(0, 160) : labels[action] ?? action),
         ...(result?.id && !result.error && ['build', 'patch'].includes(action) && { design3d: { id: result.id, title: result.title } }),
         // The user sees the render in the reply too.
         ...(action === 'render' && result?.image && { displayed: { name: (result.title || '3D render') + '.jpg', mime: result.image_mime, data: result.image } }) });

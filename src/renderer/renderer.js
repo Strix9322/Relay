@@ -102,10 +102,66 @@ const fileKinds = [
   [/\.(?:js|ts|jsx|tsx|py|c|cpp|h|cs|go|rs|sh|ps1|sql|html|css|json|xml|ya?ml|toml|ini)$/i, 'code', 'file-code', 'Code'],
   [/\.(?:txt|md|log)$/i, 'text', 'file-text', 'Text'],
 ];
+// Source files show their language: its logo on the tile and its name (Python, C++ ...) instead of a plain "Code".
+// [name, logo in logos/lang]; no logo: the short text badge below.
+const languages = {
+  py: ['Python', 'python'], pyw: ['Python', 'python'],
+  js: ['JavaScript', 'javascript'], mjs: ['JavaScript', 'javascript'], cjs: ['JavaScript', 'javascript'],
+  jsx: ['React JSX', 'react'], tsx: ['React TSX', 'react'], ts: ['TypeScript', 'typescript'],
+  html: ['HTML', 'html5'], htm: ['HTML', 'html5'], css: ['CSS', 'css3'], scss: ['Sass', 'sass'], sass: ['Sass', 'sass'],
+  json: ['JSON', 'json'], xml: ['XML', 'xml'], yml: ['YAML', 'yaml'], yaml: ['YAML', 'yaml'], toml: ['TOML'], ini: ['INI'],
+  md: ['Markdown', 'markdown'], markdown: ['Markdown', 'markdown'],
+  sh: ['Shell', 'bash'], bash: ['Shell', 'bash'], ps1: ['PowerShell', 'powershell'], bat: ['Batch'], cmd: ['Batch'], sql: ['SQL'],
+  go: ['Go', 'go'], rs: ['Rust', 'rust'], c: ['C', 'c'], h: ['C', 'c'],
+  cpp: ['C++', 'cplusplus'], cc: ['C++', 'cplusplus'], cxx: ['C++', 'cplusplus'], hpp: ['C++', 'cplusplus'], hh: ['C++', 'cplusplus'],
+  cs: ['C#', 'csharp'], java: ['Java', 'java'], kt: ['Kotlin', 'kotlin'], php: ['PHP', 'php'], rb: ['Ruby', 'ruby'],
+  swift: ['Swift', 'swift'], lua: ['Lua', 'lua'], r: ['R', 'r'], vue: ['Vue', 'vuejs'],
+};
+const fileExtension = (name) => /\.([^.\\/]+)$/.exec(String(name))?.[1].toLowerCase() ?? '';
+function languageOf(name) {
+  const entry = languages[fileExtension(name)];
+  return entry ? { name: entry[0], logo: entry[1] ?? null } : null;
+}
+// "Pasted code 1.py" is shown as "Pasted code 1": the language is the subtitle and the logo.
+const displayFileName = (name) => /^Pasted (?:code|text) \d+\.[a-z0-9+#]+$/i.test(String(name)) ? String(name).replace(/\.[^.]+$/, '') : String(name);
 function describeFile(file) {
-  const [, kind, icon, label] = fileKinds.find(([pattern]) => pattern.test(file.name)) ?? [null, 'file', 'file', (file.name.split('.').length > 1 ? file.name.split('.').pop().toUpperCase().slice(0, 5) : 'File')];
+  let [, kind, icon, label] = fileKinds.find(([pattern]) => pattern.test(file.name)) ?? [null, 'file', 'file', (file.name.split('.').length > 1 ? file.name.split('.').pop().toUpperCase().slice(0, 5) : 'File')];
+  const language = languageOf(file.name);
+  if (language && ['code', 'text', 'file'].includes(kind)) {
+    kind = ['md', 'markdown'].includes(fileExtension(file.name)) ? 'text' : 'code';
+    icon = kind === 'text' ? 'file-text' : 'file-code';
+    label = language.name;
+  }
   // Every file can be attached: what has text is read, the rest is handed over (and saved in the workspace) for the AI's tools.
-  return { kind, icon, label, readable: true };
+  return { kind, icon, label, readable: true, language };
+}
+// Source files get their language's badge (brand colour and short name) instead of a plain file icon.
+const languageBadges = {
+  py: ['PY', '#3776ab'], js: ['JS', '#f7df1e', '#1a1a1a'], mjs: ['JS', '#f7df1e', '#1a1a1a'], cjs: ['JS', '#f7df1e', '#1a1a1a'], jsx: ['JSX', '#149eca'],
+  ts: ['TS', '#3178c6'], tsx: ['TSX', '#3178c6'], html: ['HTML', '#e34f26'], htm: ['HTML', '#e34f26'], css: ['CSS', '#1572b6'], scss: ['SCSS', '#c6538c'],
+  json: ['{ }', '#5b6472'], xml: ['XML', '#e37933'], yml: ['YML', '#cb171e'], yaml: ['YML', '#cb171e'], toml: ['TOML', '#9c4221'], md: ['MD', '#4b5563'],
+  sh: ['SH', '#3f9b32'], bash: ['SH', '#3f9b32'], ps1: ['PS', '#2671be'], sql: ['SQL', '#d98a00'], go: ['GO', '#00a7d0'], rs: ['RS', '#dea584', '#1a1a1a'],
+  c: ['C', '#5a6bb3'], h: ['H', '#5a6bb3'], cpp: ['C++', '#00599c'], cs: ['C#', '#68217a'], java: ['JAVA', '#d1623a'], kt: ['KT', '#7f52ff'],
+  php: ['PHP', '#777bb4'], rb: ['RB', '#cc342d'], swift: ['SWIFT', '#f05138'], lua: ['LUA', '#000080'], r: ['R', '#276dc3'], vue: ['VUE', '#41b883', '#1a1a1a'],
+};
+function paintFileTile(tile, name) {
+  if (!/\.[^.]+$/.test(String(name))) return;
+  const logoFile = languageOf(name)?.logo;
+  if (logoFile) {
+    const logo = document.createElement('img');
+    logo.src = '../../logos/lang/' + logoFile + '.svg';
+    logo.alt = '';
+    logo.draggable = false;
+    tile.replaceChildren(logo);
+    tile.classList.add('logo');
+    return;
+  }
+  const badge = languageBadges[String(name).split('.').pop().toLowerCase()];
+  if (!badge) return;
+  tile.replaceChildren(badge[0]);
+  tile.classList.add('lang');
+  tile.style.setProperty('--kind', badge[1]);
+  tile.style.color = badge[2] ?? '#fff';
 }
 const fileSize = (bytes) => bytes < 1024 ? bytes + ' B' : bytes < 1024 * 1024 ? Math.round(bytes / 1024) + ' KB' : (bytes / 1024 / 1024).toFixed(1) + ' MB';
 
@@ -133,12 +189,13 @@ function addAttachment(file) {
     symbol.className = 'ph-fill ph-' + info.icon;
     symbol.setAttribute('aria-hidden', 'true');
     tile.append(symbol);
+    paintFileTile(tile, file.name);
     const text = document.createElement('span');
     text.className = 'file-text';
     const name = document.createElement('strong');
-    name.textContent = file.name;
+    name.textContent = displayFileName(file.name);
     const meta = document.createElement('small');
-    meta.textContent = info.label + ' \u00b7 ' + fileSize(file.size) + (info.readable ? '' : ' \u00b7 not readable');
+    meta.textContent = file.pasted ? `${info.label} \u00b7 ${file.pasted.lines} lines \u00b7 ${fileSize(file.size)}` : info.label + ' \u00b7 ' + fileSize(file.size) + (info.readable ? '' : ' \u00b7 not readable');
     text.append(name, meta);
     item.append(tile, text);
   }

@@ -26,6 +26,7 @@
     <link rel="stylesheet" href="motion.css">
     <link rel="stylesheet" href="glide.css">
     <link rel="stylesheet" href="browser-settings.css">
+    <link rel="stylesheet" href="team.css">
     <script src="../../node_modules/@xterm/xterm/lib/xterm.js" defer></script>
     <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js" defer></script>
     <script src="toast.js" defer></script>
@@ -99,6 +100,7 @@
     <script src="tabs.js" defer></script>
     <script src="setup.js" defer></script>
     <script src="updater.js" defer></script>
+    <script src="team.js" defer></script>
     <script src="motion.js" defer></script>
   </head>
   <body>
@@ -121,6 +123,7 @@
           <button type="button" id="toggle-design3d" aria-controls="design3d-panel" aria-expanded="false" hidden>3D Design</button>
           <button type="button" id="toggle-pcb" aria-controls="pcb-panel" aria-expanded="false" hidden>PCB Design</button>
           <button type="button" id="toggle-photo" aria-controls="photo-panel" aria-expanded="false" hidden>Photo Editor</button>
+          <button type="button" id="toggle-team" aria-controls="team-panel" aria-expanded="false" hidden>Team</button>
           <button type="button" id="toggle-vm" class="icon-button" aria-label="Virtual machine" aria-controls="vm-panel" aria-expanded="false" aria-pressed="false" title="Virtual machine (Linux)"><i class="ph ph-desktop-tower" aria-hidden="true"></i></button>
           <button type="button" id="whiteboard-mode" class="icon-button" aria-label="Whiteboard" title="Whiteboard" aria-pressed="false"><i class="ph ph-chalkboard-simple" aria-hidden="true"></i></button>
         </div>
@@ -394,6 +397,7 @@
       <section id="design3d-panel" class="design3d-panel" aria-label="3D Design Studio" hidden></section>
       <section id="pcb-panel" class="design3d-panel pcb-panel" aria-label="PCB Design" hidden></section>
       <section id="photo-panel" class="design3d-panel photo-panel" aria-label="Photo Editor" hidden></section>
+      <section id="team-panel" class="team-panel" aria-label="Team" hidden></section>
       <section id="browser-panel" class="browser-panel" aria-label="Chromium browser" hidden>
         <div id="browser-splitter" class="splitter browser-splitter" role="separator" aria-label="Resize browser" aria-controls="browser-panel" aria-orientation="vertical" tabindex="0"></div>
         <header class="browser-tabs-bar">
@@ -500,7 +504,7 @@
         <div id="terminal-splitter" class="splitter terminal-splitter" role="separator" aria-label="Resize terminal" aria-controls="terminal-panel" aria-orientation="vertical" tabindex="0"></div>
         <header class="terminal-header">
           <h2 id="terminal-title">Terminal</h2>
-          <select id="terminal-sessions" aria-label="Terminal sessions" hidden></select>
+          <button type="button" id="terminal-sessions" class="terminal-sessions-btn" aria-label="Terminal sessions" hidden><span></span><i class="ph ph-caret-down" aria-hidden="true"></i></button>
           <button type="button" id="new-terminal-session" class="icon-button" title="New terminal (Ctrl+T)" aria-label="New terminal"><i class="ph ph-plus" aria-hidden="true"></i></button>
           <button type="button" id="close-terminal-session" class="icon-button" title="Close terminal" aria-label="Close terminal"><i class="ph ph-x" aria-hidden="true"></i></button>
           <button type="button" id="restart-terminal" class="icon-button" title="Restart terminal" aria-label="Restart terminal" hidden><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
@@ -795,6 +799,7 @@
             <label class="setting-row"><span>Theme<small>Colors for the whole app.</small></span>
               <select id="app-theme"><option value="relay">Relay · black and lime</option><option value="graphite">Graphite · gray and blue</option><option value="violet">Violet · black and neon purple</option><option value="carbon">Carbon · black and gray, soft blue</option><option value="slate">Slate · dark gray, rounded frame</option><option value="whiteout">Whiteout · white and blue</option><option value="dune">Dune · sand and terracotta</option><option value="mocha">Catppuccin Mocha · soft navy and mauve</option><option value="latte">Catppuccin Latte · cool white and purple</option><option value="tokyo">Tokyo Night · deep blue</option><option value="rosepine">Rosé Pine · plum and rose</option><option value="nord">Nord · arctic gray-blue</option><option value="gruvbox">Gruvbox · warm brown and yellow</option><option value="everforest">Everforest · muted green</option><option value="dracula">Dracula · dark violet and pink</option></select>
             </label>
+            <label class="setting-row"><span>Transparent<small>Glass surfaces and subtle gradients. Turn off for flat solid colors.</small></span><input id="app-transparent" type="checkbox" class="switch" checked></label>
             <label class="setting-row"><span>Statistics under the input box<small>Turns, steps, speed, tokens and cache. The context left and the mode always stay.</small></span><input id="show-chat-stats" type="checkbox" class="switch" checked></label>
             <div class="setting-row"><span>Panel layout<small>Restore the default sidebar, terminal and browser widths.</small></span><button type="button" id="reset-layout" class="action-button">Reset</button></div>
           </div>

@@ -295,7 +295,7 @@ function removeRawToolMarkup(text) {
 
 // Context editing: keep the newest tool results verbatim and shrink older ones to a stub. The call
 // itself stays in the transcript, so the model can repeat it when it needs the data again.
-function clearStaleToolResults(conversation, keep = 6) {
+function clearStaleToolResults(conversation, keep = 4) {
   // Only the two newest screenshots stay as images; older ones are dropped to save tokens.
   const shots = conversation.filter((message) => message.screenshot && message.images?.length);
   for (const message of shots.slice(0, -2)) {
@@ -303,12 +303,16 @@ function clearStaleToolResults(conversation, keep = 6) {
     message.content = '[Relay] An older screenshot was removed to save context.';
   }
   const results = conversation.filter((message) => message.role === 'tool');
-  const heavyKeep = Math.min(keep, 3);
+  const heavyKeep = Math.min(keep, 2);
+  // A read of a document, sheet or deck that was changed afterwards describes something that no longer exists: it goes first.
+  const reading = /^(?:doc|sheet|slide)_read$/, changing = /^(?:doc|sheet|slide)_(?:write|edit|page|add|format|chart)$/;
+  const lastChange = results.findLastIndex((message) => changing.test(message.tool_name ?? ''));
   for (let i = 0; i < results.length; i++) {
     const message = results[i];
     if (message.cleared) continue;
     const fromEnd = results.length - i;
-    const stale = (fromEnd > keep && message.content.length >= 600)
+    const outdated = i < lastChange && reading.test(message.tool_name ?? '') && message.content.length >= 1500 && fromEnd > 2;
+    const stale = outdated || (fromEnd > keep && message.content.length >= 600)
       || (fromEnd > heavyKeep && message.content.length >= 4000);
     if (!stale) continue;
     message.content = JSON.stringify({ cleared: true, note: 'Older tool result compacted to save context. Call again if needed.', preview: message.content.slice(0, 200) });

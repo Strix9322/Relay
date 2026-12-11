@@ -301,15 +301,23 @@ main:has(.chat-log:not([hidden])) {
 .terminal-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 4px;
   flex: none;
   height: 36px;
   padding: 0 9px 0 12px;
   border-bottom: 1px solid #242424;
 }
 
+#terminal-title { margin-right: auto; }
 .terminal-header .icon-button { width: 26px; height: 26px; font-size: 14px; }
-.terminal-screen { flex: 1; min-height: 0; margin: 8px 8px 4px; overflow: hidden; font-weight: 400; }
+.terminal-sessions-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 55%; height: 26px; margin-right: 2px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); color: inherit; font: inherit; font-size: 12px; cursor: pointer; transition: background-color 120ms, border-color 120ms; }
+.terminal-sessions-btn:hover { background: var(--surface-hover); border-color: var(--line-strong, var(--line)); }
+.terminal-sessions-btn:focus-visible { outline: 1px solid var(--line-strong, var(--line)); outline-offset: 1px; }
+.terminal-sessions-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-sessions-btn i { flex: none; font-size: 11px; color: var(--text-muted); }
+.terminal-sessions-btn[hidden] { display: none; }
+.terminal-screen { flex: 1; min-height: 0; margin: 0; padding: 6px 8px 4px; overflow: hidden; font-weight: 400; background: #0d0d0d; }
+:root:is([data-light], [data-palette]) .terminal-screen { background: transparent; }
 .terminal-screen .xterm { height: 100%; }
 
 .splitter {
@@ -1622,7 +1630,7 @@ main:has(.turn-stats:not([hidden])) .composer { margin-bottom: 0; }
 .composer .limit-ring { position: absolute; top: calc(100% + 2px); right: 10px; width: 26px; height: 26px; }
 .composer .limit-ring[hidden] { display: none; }
 /* Centred under the box: equal room on both sides for the folder picker (left) and the selector and ring (right). */
-main:has(.composer) .turn-stats { box-sizing: border-box; justify-content: safe center; padding: 3px 150px 0; clip-path: inset(0 150px); }
+main:has(.composer) .turn-stats { box-sizing: border-box; justify-content: safe center; padding: 3px var(--stats-pad, 150px) 0; clip-path: inset(0 var(--stats-pad, 150px)); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ---------- Whiteboard mode ---------- */
@@ -1702,10 +1710,12 @@ body[data-board='on'] #greeting { font-size: 24px; }
 /* In whiteboard mode notifications stay over the chat column so they never cover the board's tools. */
 body[data-board='on']:not([data-chat='hidden']) #toasts { inset: 46px auto auto 12px; transform: none; width: min(560px, calc(100vw - var(--board-width, 56%) - 24px)); }
 
-/* In a narrow composer the model picker shrinks to its provider icon. */
-@container composer (max-width: 440px) {
-  .composer #active-model:has(> img, > i, > svg, > .model-logo-icon) > span:last-child { display: none; }
-  .composer #model-picker { padding-inline: 8px; gap: 4px; }
+/* When the prompt is squeezed, the model name slides into its provider icon (see fitModelPicker in models.js). */
+.composer[data-model-short] #active-model:has(> img, > i, > svg, > .model-logo-icon, > .model-logo-letter) > span:last-child { width: 0; margin-left: -6px; opacity: 0; }
+.composer[data-model-short] #model-picker { padding-inline: 8px; gap: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .composer #active-model > span:last-child { text-overflow: clip; interpolate-size: allow-keywords; width: auto; transition: width 360ms cubic-bezier(.22, 1, .36, 1), margin-left 360ms cubic-bezier(.22, 1, .36, 1), opacity 200ms ease; }
+  .composer #model-picker { transition: padding-inline 360ms cubic-bezier(.22, 1, .36, 1), gap 360ms cubic-bezier(.22, 1, .36, 1), background-color 120ms ease; }
 }
 
 /* Turn statistics stay on one line; the least important items drop out as the row gets narrow. */
@@ -2012,11 +2022,14 @@ main:has(.chat-log:not([hidden])) { padding-bottom: 0; }
 #context-menu { position: fixed; inset: auto; margin: 0; min-width: 200px; padding: 5px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); color: #e4e4e7; box-shadow: 0 12px 34px #000b; }
 #context-menu:popover-open { display: grid; gap: 1px; max-height: calc(100dvh - 12px); overflow: auto; }
 #context-menu kbd { margin-left: auto; padding-left: 8px; color: var(--text-muted); font: inherit; font-size: 11px; white-space: nowrap; }
-#context-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+#context-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; font-size: 13px; text-align: left; white-space: nowrap; cursor: pointer; }
 #context-menu button i { width: 16px; font-size: 15px; color: #a1a1aa; }
 #context-menu button:hover:not(:disabled), #context-menu button:focus-visible { background: var(--surface-hover); outline: none; }
 #context-menu button:disabled { color: #5f5f68; cursor: default; }
 #context-menu button:disabled i { color: #4a4a52; }
+#context-menu .menu-close { margin-left: auto; flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: var(--text-muted); }
+#context-menu .menu-close i { width: auto; font-size: 12px; color: inherit; }
+#context-menu .menu-close:hover { background: var(--surface-3, #ffffff18); color: #fff; }
 #context-menu hr { height: 1px; margin: 4px 6px; border: 0; background: var(--line); }
 
 /* A message with pictures or file attachments: only the text gets a bubble, in every theme. */
@@ -2401,7 +2414,9 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .viewer-prose :is(ul, ol) { padding-left: 1.6em; }
 .viewer-prose table { border-collapse: collapse; }
 .viewer-prose :is(th, td) { padding: 4px 9px; border: 1px solid var(--line); }
-.viewer-source { margin: 0; padding: 12px 14px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #121212; font: 400 12.5px/1.55 'Cascadia Code', Consolas, monospace; white-space: pre; tab-size: 2; }
+.viewer-source { margin: 0; padding: 12px 14px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1); font: 400 12.5px/1.55 'Cascadia Code', Consolas, monospace; white-space: pre; tab-size: 2; }
+.viewer-stack:has(> .viewer-source:only-child) { flex: 1; padding: 0; }
+.viewer-stack:has(> .viewer-source:only-child) > .viewer-source { flex: 1; border: 0; border-radius: 0; padding: 8px 12px; background: transparent; }
 .viewer-source[hidden], .viewer-prose[hidden], .viewer-frame[hidden] { display: none; }
 .viewer-paper { max-width: 780px; width: 100%; margin: 0 auto; padding: 36px 44px; border-radius: 6px; background: #fff; color: #1d1d1f; line-height: 1.55; overflow-wrap: anywhere; }
 .viewer-paper :is(h1, h2, h3, h4) { margin: 1em 0 .4em; line-height: 1.25; }
@@ -2684,6 +2699,11 @@ main[data-tab='trajectory'] .chat-log { display: none; }
 #attach { order: -2; }
 .workspace-menu { position: absolute; z-index: 8; left: 8px; bottom: -8px; min-width: 230px; max-width: min(360px, calc(100% - 16px)); display: grid; gap: 1px; padding: 6px; border: 1px solid var(--line-strong, var(--line)); border-radius: 14px; background: var(--surface-2, #1c1c1f); box-shadow: 0 14px 40px #0009; }
 .workspace-menu[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-menu { opacity: 0; transform: translateY(6px) scale(.985); transform-origin: bottom left; transition: opacity 140ms cubic-bezier(.2,.8,.25,1), transform 140ms cubic-bezier(.2,.8,.25,1), display 140ms allow-discrete; }
+  .workspace-menu:not([hidden]) { opacity: 1; transform: translateY(0) scale(1); }
+  @starting-style { .workspace-menu:not([hidden]) { opacity: 0; transform: translateY(6px) scale(.985); } }
+}
 .workspace-menu button { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
 .workspace-menu button:hover { background: var(--surface-hover, #ffffff14); }
 .workspace-menu button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3009,6 +3029,11 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 
 /* Mode menu (Plan / Ask / Review / Auto) */
 .mode-menu { position: fixed; inset: auto; margin: 0; width: 300px; padding: 6px; border: 1px solid #3b3b3b; border-radius: 12px; color: #f2f2f2; background: #1f1f1f; box-shadow: 0 10px 25px #0008; }
+@media (prefers-reduced-motion: no-preference) {
+  .mode-menu { opacity: 0; transform: translateY(6px) scale(.985); transform-origin: bottom right; transition: opacity 140ms cubic-bezier(.2,.8,.25,1), transform 140ms cubic-bezier(.2,.8,.25,1), display 140ms allow-discrete, overlay 140ms allow-discrete; }
+  .mode-menu:popover-open { opacity: 1; transform: translateY(0) scale(1); }
+  @starting-style { .mode-menu:popover-open { opacity: 0; transform: translateY(6px) scale(.985); } }
+}
 .mode-menu-heading { padding: 6px 10px 8px; font-size: 12px; color: #9a9a9a; }
 .mode-menu-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .mode-menu-row:hover, .mode-menu-row:focus-visible { background: #303030; outline: 0; }
@@ -3150,3 +3175,9 @@ main.compact-sources .chat-side-cards > .agents-dock:not([data-expanded]) { widt
 .question-submit { margin-left: auto; border-radius: 999px; }
 
 
+
+.turn-stats [data-fit-hidden] { display: none; }
+.file-tile.lang { font: 700 11px/1 'DM Sans Variable', 'Segoe UI', system-ui, sans-serif; letter-spacing: -.02em; }
+.file-tile.logo { padding: 6px; background: color-mix(in srgb, var(--text, #fff) 8%, transparent); border: 1px solid var(--line); }
+.file-tile.logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.message-files .file-card:has(.file-open) { max-width: min(360px, 100%); padding-right: 9px; }

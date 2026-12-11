@@ -323,7 +323,6 @@ function renderComposerSuggestions(items) {
 
 async function showComposerTools(forcedPrefix) {
   closeComposerTools();
-  if (activeTurn) return;
   const before = promptField.value.slice(0, promptField.selectionStart);
   const match = forcedPrefix ? [forcedPrefix, forcedPrefix, '']
     : /^([/$])([\w.:-]*)$/i.exec(before) ?? /(?:^|\s)(@)([^\s@]*)$/.exec(before);
@@ -349,14 +348,23 @@ async function showComposerTools(forcedPrefix) {
         const catalog = await window.relayAgents.catalog();
         if (version !== suggestionVersion) return;
         options.push(...catalog.map(item => [item.key, item.provider + ' · ' + item.kind, item.name, item.kind]));
-      } catch (error) { if (version === suggestionVersion) setChatStatus(aiError(error)); return; }
+      } catch { /* show local skills even if the agent catalog fails */ }
     }
     const wanted = term.toLowerCase();
     const aliasTarget = commandAliases[wanted];
-    const rank = ([name, description = '']) => name === wanted || name === aliasTarget ? 0 : name.startsWith(wanted) ? 1 : name.includes(wanted) ? 2
-      : Object.entries(commandAliases).some(([alias, target]) => target === name && alias.startsWith(wanted)) ? 3 : wanted.length > 2 && String(description).toLowerCase().includes(wanted) ? 4 : 9;
+    const rank = ([name, description = '', title = '']) => {
+      const lowName = String(name).toLowerCase();
+      const lowTitle = String(title).toLowerCase();
+      if (lowName === wanted || lowName === aliasTarget || (lowTitle && lowTitle === wanted)) return 0;
+      if (lowName.startsWith(wanted) || (lowTitle && lowTitle.startsWith(wanted))) return 1;
+      if (lowName.includes(wanted) || (lowTitle && lowTitle.includes(wanted))) return 2;
+      if (Object.entries(commandAliases).some(([alias, target]) => target === lowName && alias.startsWith(wanted))) return 3;
+      if (wanted.length > 2 && String(description).toLowerCase().includes(wanted)) return 4;
+      return 9;
+    };
     renderComposerSuggestions(options.map((option) => [rank(option), option]).filter(([score]) => score < 9)
-      .toSorted((a, b) => a[0] - b[0]).map(([, option]) => option).map(([name, description, title, kind]) => ({
+      .toSorted((a, b) => a[0] - b[0] || String(a[1][2] || a[1][0]).localeCompare(String(b[1][2] || b[1][0])))
+      .map(([, option]) => option).map(([name, description, title, kind]) => ({
       kind, label: prefix + (title || name),
       description,
       apply: () => {
@@ -394,7 +402,7 @@ async function showComposerTools(forcedPrefix) {
           const selectionVersion = suggestionVersion;
           try {
             const result = await window.relayWorkspace.inspect(entry.path);
-            if (selectionVersion !== suggestionVersion || activeTurn) return;
+            if (selectionVersion !== suggestionVersion) return;
             if (!result.version) throw new Error('Choose a UTF-8 text file.');
             const file = new File([result.content], result.path, { type: 'text/plain' });
             if (file.size > maxTextAttachment) throw new Error('Open the file and select a fragment up to ' + Math.round(maxTextAttachment / 1048576) + ' MB.');
@@ -420,7 +428,7 @@ async function showComposerTools(forcedPrefix) {
 composer.addEventListener('workspace-mode', closeComposerTools);
 promptField.addEventListener('input', () => void showComposerTools());
 promptField.addEventListener('keydown', (event) => {
-  if (composerTools.hidden || activeTurn || event.isComposing) return;
+  if (composerTools.hidden || event.isComposing) return;
   if (event.key === 'Escape') closeComposerTools();
   else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     const step = event.key === 'ArrowDown' ? 1 : -1;

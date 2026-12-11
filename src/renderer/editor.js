@@ -1409,25 +1409,29 @@
   });
 
   window.relayChanges?.onUpdated(() => { if (!filesDialog.hidden && root) void operate(refreshTabs); });
+  function relativeToRoot(file) {
+    if (!root) return String(file).replaceAll('\\', '/').replace(/^\.\//, '');
+    const project = root.replaceAll('\\', '/').replace(/\/$/, '');
+    const requested = String(file).replaceAll('\\', '/');
+    const compare = (value) => (/^[a-z]:/i.test(project) || project.startsWith('//') ? value.toLowerCase() : value);
+    return compare(requested).startsWith(compare(project) + '/')
+      ? requested.slice(project.length + 1)
+      : requested.replace(/^\.\//, '');
+  }
   async function openFromChat(file) {
     if (!window.relayTabs.hasEditorChatSplit()) return false;
     await workspaceReady;
     return (await operate(async () => {
       if (!window.relayTabs.hasEditorChatSplit()) return false;
-      const project = root.replaceAll('\\', '/').replace(/\/$/, '');
-      const requested = file.replaceAll('\\', '/');
-      const compare = (value) => /^[a-z]:/i.test(project) || project.startsWith('//') ? value.toLowerCase() : value;
-      const relative = compare(requested).startsWith(compare(project) + '/')
-        ? requested.slice(project.length + 1) : requested.replace(/^\.\//, '');
       window.hideViewerNow?.();
-      await openPath(relative);
+      await openPath(relativeToRoot(file));
       return true;
     }, true)) ?? true;
   }
 
   window.relayEditor = { contextMenu: editorContextMenu, confirmWorkspaceChange: canDiscardAll,
     fileEdited, openFromChat,
-    openFromWindow: async (file) => { await workspaceReady; await openPath(file); return true; },
+    openFromWindow: async (file) => { await workspaceReady; await openPath(relativeToRoot(file)); return true; },
     context: () => root && (active || runState?.root === root) ? {
     root, path: active?.path, line: active?.model ? surface.getPosition()?.lineNumber : undefined,
     ...(runState?.root === root && { run: { id: runState.id, status: runState.status, path: runState.tab.path, output: runState.text?.slice(-1800) } }),

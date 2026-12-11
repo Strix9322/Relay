@@ -71,18 +71,29 @@ function createCliAgents({ describeWidget } = {}) {
   try { sessionsFile = path.join(require('electron').app.getPath('userData'), 'cli-sessions.json'); } catch { /* outside Electron */ }
   const partial = new Map(); // by the user's messages only: finds the session when a reply was stopped, failed or cut
   const sentNotes = new Map(); // the instruction blocks each CLI session already holds
+  // How much context each session carries after its last turn. Every later step of a long session pays for all of it again,
+  // so a session that has grown past its agent's limit is not resumed: the next turn starts a fresh one that is given the
+  // conversation in short form (the way Codex and Claude Code compact their own).
+  const sessionSize = new Map();
+  const resumeLimit = { antigravity: 120000, xai: 120000 };
   try {
     const saved = JSON.parse(fs.readFileSync(sessionsFile, 'utf8'));
+    for (const [key, value] of saved.sizes ?? []) sessionSize.set(key, value);
     for (const [key, value] of saved.sessions ?? []) sessions.set(key, value);
     for (const [key, value] of saved.partial ?? []) partial.set(key, value);
     for (const [key, value] of saved.notes ?? []) sentNotes.set(key, value);
   } catch { /* nothing saved yet */ }
   function saveSessions() {
-    for (const map of [sessions, partial, sentNotes]) while (map.size > 200) map.delete(map.keys().next().value);
-    if (sessionsFile) fs.writeFile(sessionsFile, JSON.stringify({ sessions: [...sessions], partial: [...partial], notes: [...sentNotes] }), () => {});
+    for (const map of [sessions, partial, sentNotes, sessionSize]) while (map.size > 200) map.delete(map.keys().next().value);
+    if (sessionsFile) fs.writeFile(sessionsFile, JSON.stringify({ sessions: [...sessions], partial: [...partial], notes: [...sentNotes], sizes: [...sessionSize] }), () => {});
   }
   const reasoningCache = new Map();
   const claudeThinkingOff = new Set();
+  // `--effort ultracode` needs Claude Code 2.1.203 or later.
+  const claudeKnowsUltracode = (version) => {
+    const [major = 0, minor = 0, patch = 0] = String(version ?? '').split('.').map((part) => parseInt(part, 10) || 0);
+    return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 203)));
+  };
 
   async function which(name) {
     const result = await run(windows ? 'where.exe' : 'which', [name], { timeout: 4000 });
@@ -218,6 +229,9 @@ function createCliAgents({ describeWidget } = {}) {
             models = catalog.models.filter(model => model.value !== 'default').map((model) => {
               const levels = model.supportsEffort ? [...(model.supportedEffortLevels ?? [])] : model.supportsThinkingOff ? ['on'] : [];
               if (model.supportsThinkingOff) levels.unshift('off');
+              // Ultracode (`claude --effort ultracode`: xhigh effort with a planned workflow for every substantive task) is offered
+              // to the models that have xhigh, on a CLI new enough to know it.
+              if (levels.includes('xhigh') && !levels.includes('ultracode') && claudeKnowsUltracode(version)) levels.push('ultracode');
               reasoningCache.set('claude:' + model.value, levels);
               if (model.supportsThinkingOff) claudeThinkingOff.add(model.value);
               const resolved = model.value === 'default' ? (model.description ?? '').split(' · ')[0] : '';
@@ -340,7 +354,8 @@ function createCliAgents({ describeWidget } = {}) {
     const history = messages.slice(0, -1);
     const latest = messages.at(-1);
     const sessionModel = model;
-    const resumeId = incognito ? undefined : findSession(id, sessionModel, cwd, history);
+    let resumeId = incognito ? undefined : findSession(id, sessionModel, cwd, history);
+    if (resumeId && resumeLimit[id] && (sessionSize.get(resumeId) ?? 0) > resumeLimit[id]) resumeId = undefined;
     const images = resumeId ? latest.images || [] : messages.flatMap(message => message.images || []);
     const current = latest.promptText && latest.promptText !== latest.content ? latest.promptText + '\n\n' + latest.content : latest.content;
     const fresh = !resumeId && history.length > 0;
@@ -420,6 +435,7 @@ function createCliAgents({ describeWidget } = {}) {
     }
     // Messages the user sent while the agent worked are part of this session's history.
     remember(result.sessionId, result.content, true);
+    if (result.sessionId && Number(result.contextTokens) > 0) { sessionSize.set(result.sessionId, Number(result.contextTokens)); saveSessions(); }
     return { ...result, toolLog: toolLog.list() };
   }
 

@@ -197,10 +197,15 @@ document.getElementById('close-results').addEventListener('click', () => {
 });
 window.relaySideCards = {
   sync: syncSideCardsVisibility,
+  // Brings the side cards back for one card the user asked for (Context, say). The others that were hidden with them stay
+  // closed: opening Context must not also open Sources or the files.
   reveal() {
-    if (currentConversation) currentConversation.sideCardsHidden = false;
+    if (currentConversation) {
+      if (currentConversation.sideCardsHidden) currentConversation.resultsPanelOpen = hasResults() ? false : undefined;
+      currentConversation.sideCardsHidden = false;
+    }
     if (sideCardsCramped) sideCardsForced = true;
-    syncSideCardsVisibility();
+    renderResultsPanel();
   },
 };
 renderResultsPanel();

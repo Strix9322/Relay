@@ -292,3 +292,21 @@ label.word-button { position: relative; overflow: hidden; }
 }
 .word-page > .word-ai-box.show { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .word-page > .word-ai-box { transition: opacity 120ms; } }
+
+/* The built-in dark themes (Relay, Graphite, Violet, Carbon, Slate) colour the document window from the theme itself, so the
+   ribbon, the frame, the page and the accent match the rest of the app. Light and palette themes have their own rules. */
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) .word-app { background: var(--surface-1); color: var(--text); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) .word-body { background: var(--surface-1); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) :is(.word-status) { background: var(--surface-1); color: var(--text-muted); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) :is(.word-bar, .word-nav-toggle, .word-comment-card, .word-tabs .word-select) { background: var(--surface-2); border-color: var(--line-strong); color: var(--text); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) :is(.word-nav, .word-comments, .word-search-box) { background: var(--surface-2); color: var(--text); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) :is(.word-tab, .word-state, .word-nav-item) { color: var(--text); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) :is(.word-tab:hover, .word-nav-item:hover, .word-nav-toggle:hover, .word-comment-actions button:hover) { background: var(--surface-hover); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) :is(.word-nav p, .word-comments > p, .word-find-count, .word-comment-card time, .word-comment-card blockquote) { color: var(--text-muted); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) .word-tab[aria-selected='true']::after { background: var(--accent); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) .word-share { background: var(--accent); color: var(--accent-ink); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) .word-app[data-page-dark] .word-sheet { background: var(--surface-3); box-shadow: 0 0 0 1px var(--line-strong), 0 4px 14px #0009; }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) .word-app[data-page-dark] .word-editor { color: var(--text); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) .word-app[data-page-dark] .word-editor td, :root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) .word-app[data-page-dark] .word-editor th { border-color: var(--line-strong); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) .word-app[data-page-dark] .word-editor :is(th, code, pre) { background: var(--surface-2); }
+:root:not([data-light]):not([data-palette]) .office-panel:not([data-office-theme='light']) .word-app[data-page-dark] .word-editor :is(h1, h2, h3, h6, a, .word-contents-title) { color: color-mix(in srgb, var(--accent) 55%, var(--text)); }

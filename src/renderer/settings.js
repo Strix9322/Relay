@@ -4,12 +4,12 @@ const composerThinking = document.getElementById('composer-thinking');
 const thinkingTrigger = document.getElementById('thinking-trigger');
 const reasoningList = document.getElementById('reasoning-list');
 const reasoningNote = document.getElementById('reasoning-note');
-const thinkingLabels = { on: 'On', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra' };
+const thinkingLabels = { on: 'On', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', ultracode: 'Ultracode' };
 composerThinking.hidden = true;
 
 const settingsControls = Object.fromEntries([
   'context-window', 'generation-limit', 'local-light-mode', 'local-compact-live', 'default-code-mode', 'code-web',
-  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'show-chat-stats', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
+  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'app-transparent', 'show-chat-stats', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
 ].map((id) => [id, document.getElementById(id)]));
 
 function readLocal(key, fallback) {
@@ -57,6 +57,12 @@ function applyTheme(theme) {
 }
 applyTheme(settingsControls['app-theme'].value);
 settingsControls['app-theme'].addEventListener('change', () => applyTheme(settingsControls['app-theme'].value));
+
+function applyTransparent(enabled) {
+  document.documentElement.toggleAttribute('data-flat', !enabled);
+}
+applyTransparent(settingsControls['app-transparent'].checked);
+settingsControls['app-transparent'].addEventListener('change', () => applyTransparent(settingsControls['app-transparent'].checked));
 
 // Default image generator: list only what is connected.
 const imageGeneratorSelect = document.getElementById('image-generator');

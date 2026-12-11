@@ -16,11 +16,11 @@ let selectedTerminal;
 function terminalControls() {
   terminalTitle.textContent = selectedTerminal?.label ?? 'Terminal';
   terminalRestart.hidden = selectedTerminal?.state !== 'stopped';
-  terminalSessions.hidden = sessions.size < 2;
+  terminalSessions.hidden = sessions.size < 1;
   terminalClose.hidden = false;
-  terminalClose.disabled = selectedTerminal?.state === 'starting';
-  terminalSessions.replaceChildren(...[...sessions.values()].map((session) => new Option(session.name, session.id)));
-  if (selectedTerminal) terminalSessions.value = selectedTerminal.id;
+  terminalClose.disabled = false;
+  const label = terminalSessions.querySelector('span');
+  if (label) label.textContent = selectedTerminal?.name ?? 'Terminal';
 }
 
 function fitTerminal() {
@@ -128,23 +128,65 @@ window.relayTerminalView = {
   newSession(folder, name) {
     selectTerminal(buildTerminal(crypto.randomUUID(), folder, name), true);
   },
+  async run({ name = 'Run', folder = '', command } = {}) {
+    if (!command) return false;
+    const session = buildTerminal(crypto.randomUUID(), folder, name);
+    selectedTerminal = session;
+    for (const candidate of sessions.values()) candidate.element.hidden = candidate !== session;
+    terminalControls();
+    if (terminalPanel.parentElement !== terminalHome.parentElement) {
+      terminalHome.after(terminalPanel);
+      terminalPanel.hidden = true;
+      wasOpen = false;
+    }
+    if (terminalPanel.hidden || terminalToggle.getAttribute('aria-expanded') !== 'true') {
+      terminalToggle.setAttribute('aria-expanded', 'true');
+      const axis = matchMedia('(max-width: 680px)').matches ? 'y' : 'x';
+      void window.slidePanel(terminalPanel, true, { axis, after() {
+        fitTerminal();
+        session.terminal.focus();
+      } });
+    }
+    await startTerminal(session, true);
+    if (session.state !== 'running') return false;
+    terminalBridge.write(command + '\r', session.id);
+    return true;
+  },
 };
 
-terminalSessions.addEventListener('change', () => selectTerminal(sessions.get(terminalSessions.value), true));
-terminalClose.addEventListener('click', () => {
-  const session = selectedTerminal;
+function closeSession(session) {
   if (!session || session.state === 'starting') return;
   terminalBridge.close(session.id);
   sessions.delete(session.id);
   session.terminal.dispose();
   session.element.remove();
-  if (sessions.size) { selectTerminal(sessions.values().next().value, true); return; }
-  // The last terminal: the panel closes with it, and the next opening starts a fresh shell.
-  selectedTerminal = undefined;
+  if (selectedTerminal === session) {
+    selectedTerminal = sessions.values().next().value;
+    if (selectedTerminal) { selectTerminal(selectedTerminal, true); return; }
+  }
   terminalControls();
+  if (!sessions.size) hideTerminalPanel();
+}
+function hideTerminalPanel() {
   if (terminalToggle.getAttribute('aria-expanded') === 'true') terminalToggle.click();
   else terminalPanel.hidden = true;
-});
+}
+function openSessionsMenu() {
+  if (!sessions.size) return;
+  const box = terminalSessions.getBoundingClientRect();
+  const items = [...sessions.values()].map((session) => ({
+    label: session.name + (session === selectedTerminal ? '  ✓' : ''),
+    icon: 'terminal-window',
+    run: () => selectTerminal(session, true),
+    onClose: () => {
+      closeSession(session);
+      if (sessions.size) openSessionsMenu();
+    },
+  }));
+  window.openRelayContextMenu?.(items, box.left, box.bottom + 4);
+}
+terminalSessions.addEventListener('click', openSessionsMenu);
+terminalClose.addEventListener('click', hideTerminalPanel);
 
 const newTerminalButton = document.getElementById('new-terminal-session');
 const openNewTerminal = () => window.relayTerminalView.newSession('', 'Terminal');

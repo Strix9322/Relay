@@ -520,11 +520,15 @@
   const meta = (file, label) => [label, window.fileSize ? window.fileSize(file.size) : Math.round(file.size / 1024) + ' KB'].filter(Boolean).join(' · ');
   function setHeader(name, label, size) {
     const info = typeof describeFile === 'function' ? describeFile({ name, type: '' }) : { kind: 'file', icon: 'file', label: '' };
-    nameLabel.textContent = name;
+    nameLabel.textContent = typeof displayFileName === 'function' ? displayFileName(name) : name;
     nameLabel.title = name;
     metaLabel.textContent = [label || info.label, size].filter(Boolean).join(' · ');
     tile.dataset.kind = info.kind;
-    tile.firstElementChild.className = 'ph-fill ph-' + info.icon;
+    // The tile shows the logo of the language of a source file (and goes back to the plain icon for other files).
+    tile.classList.remove('logo', 'lang');
+    tile.removeAttribute('style');
+    tile.replaceChildren(Object.assign(document.createElement('i'), { className: 'ph-fill ph-' + info.icon }));
+    if (typeof paintFileTile === 'function') paintFileTile(tile, name);
   }
   async function show(path) {
     const token = ++loadToken;
@@ -645,25 +649,50 @@
     body.replaceChildren(el('div', { class: 'viewer-center' }, el('img', { class: 'viewer-image', alt: name, src })));
   };
   // Where a file from the chat can be opened. HTML opens in the browser by default; the choice is remembered per kind of file.
-  const openMethods = { browser: { label: 'Browser', icon: 'globe' }, editor: { label: 'Code editor', icon: 'code' }, viewer: { label: 'Preview', icon: 'eye' }, photo: { label: 'Photo Editor', icon: 'paint-brush' } };
+  // "Run" opens a terminal beside the chat and starts the program in it.
+  const openMethods = { browser: { label: 'Browser', icon: 'globe' }, editor: { label: 'Code editor', icon: 'code' }, viewer: { label: 'Preview', icon: 'eye' }, photo: { label: 'Photo Editor', icon: 'paint-brush' },
+    run: { label: 'Run in terminal', icon: 'play', title: 'Run in a terminal beside the chat' } };
   const openWithKey = 'relay.openWith.v1';
-  const extOf = (path) => baseName(path).split('.').at(-1);
+  const extOf = (path) => baseName(path).split('.').at(-1).toLowerCase();
+  // How a program is started in the terminal (PowerShell): by the kind of file. `file` is already quoted.
+  const compiled = (compiler, file) => `${compiler} ${file} -o "$env:TEMP\\relay-run.exe"; if ($?) { & "$env:TEMP\\relay-run.exe" }`;
+  const runners = {
+    py: (file) => `$p = if (Get-Command py -ErrorAction SilentlyContinue) { 'py' } else { 'python' }; & $p ${file}`,
+    pyw: (file) => `$p = if (Get-Command py -ErrorAction SilentlyContinue) { 'py' } else { 'python' }; & $p ${file}`,
+    js: (file) => `node ${file}`, mjs: (file) => `node ${file}`, cjs: (file) => `node ${file}`,
+    ts: (file) => `npx tsx ${file}`,
+    ps1: (file) => `& ${file}`, bat: (file) => `& ${file}`, cmd: (file) => `& ${file}`,
+    sh: (file) => `bash ${file}`, bash: (file) => `bash ${file}`,
+    go: (file) => `go run ${file}`, rb: (file) => `ruby ${file}`, php: (file) => `php ${file}`, lua: (file) => `lua ${file}`,
+    r: (file) => `Rscript ${file}`, java: (file) => `java ${file}`,
+    c: (file) => compiled('gcc', file), cpp: (file) => compiled('g++', file), cc: (file) => compiled('g++', file), cxx: (file) => compiled('g++', file),
+    rs: (file) => compiled('rustc', file),
+  };
+  const quoted = (text) => "'" + String(text).replace(/'/g, "''") + "'";
+  const runCommandFor = (path) => runners[extOf(path)]?.(quoted(path)) ?? null;
+  const openWithKeyFor = (path) => (extOf(path) === 'htm' ? 'html' : extOf(path));
   const openChoices = (path) => {
     const ext = extOf(path);
     if (officeKinds[ext]) return [];
     if (ext === 'html' || ext === 'htm') return ['browser', 'viewer', 'editor'];
     // Pictures the Photo Editor can edit; the preview stays the default.
     if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].includes(ext) && window.relayPhoto) return ['viewer', 'photo', 'editor'];
-    return window.isViewableFile(path) ? ['viewer', 'editor'] : [];
+    const base = window.isViewableFile(path) ? ['viewer', 'editor'] : [];
+    if (!runners[ext]) return base;
+    return base.length ? [...base, 'run'] : ['editor', 'run'];
   };
   const rememberedOpen = () => { try { return JSON.parse(localStorage.getItem(openWithKey) ?? '{}') ?? {}; } catch { return {}; } };
   const preferredOpen = (path) => {
     const choices = openChoices(path);
-    const saved = rememberedOpen()[extOf(path) === 'htm' ? 'html' : extOf(path)];
+    const saved = rememberedOpen()[openWithKeyFor(path)];
     if (choices.includes(saved)) return saved;
     if (!choices.length) return null;
-    return choices[0] === 'browser' ? 'browser' : (window.relayTabs?.hasEditorChatSplit?.() ? 'editor' : 'viewer');
+    if (choices[0] === 'browser') return 'browser';
+    const isCode = Boolean(codeLanguages[extOf(path)] && !isDocument(path));
+    const wanted = (isCode || window.relayTabs?.hasEditorChatSplit?.()) ? 'editor' : 'viewer';
+    return choices.includes(wanted) ? wanted : choices[0];
   };
+  window.openFileChoices = openChoices;
   const fullPathOf = (path) => {
     const root = document.getElementById('workspace-root')?.dataset.root ?? '';
     return /^(?:[a-z]:[\\/]|[\\/])/i.test(path) || !root ? path : root.replace(/[\\/]+$/, '') + (root.includes('\\') ? '\\' : '/') + path;
@@ -673,13 +702,21 @@
       if (!(await window.relayTabs?.showBrowserBesideChat?.())) throw new Error('The browser panel could not be opened here.');
       await window.relayBrowser.openFile(fullPathOf(path));
     } else if (method === 'editor') {
-      if (!window.relayTabs?.hasEditorChatSplit?.()) await window.relayTabs?.show?.('editor');
+      window.relayTabs?.open?.('editor');
       window.hideViewerNow?.();
       await window.relayEditor?.openFromWindow(fullPathOf(path));
     } else if (method === 'photo') {
       window.hideViewerNow?.();
       await window.relayPhoto.ensureOpen();
       await window.relayPhoto.openImage(fullPathOf(path));
+    } else if (method === 'run') {
+      const file = fullPathOf(path);
+      const command = runCommandFor(file);
+      if (!command || !window.relayTerminalView?.run) throw new Error('This kind of file cannot be run.');
+      const folder = file.replace(/[\\/][^\\/]*$/, '');
+      const label = typeof displayFileName === 'function' ? displayFileName(baseName(file)) : baseName(file);
+      const started = await window.relayTerminalView.run({ name: 'Run ' + label, command: `Clear-Host; Set-Location -LiteralPath ${quoted(folder)}; ${command}` });
+      if (!started) throw new Error('The terminal could not be started.');
     } else { await window.openFileViewer(path); }
   }
   window.openWorkspaceFile = async (path, method) => {
@@ -779,6 +816,35 @@
 
   // ---------- cards at the end of a message
   const statusLabel = { added: 'Created', modified: 'Updated' };
+  // The Open button of a card, with "Open with…" on its arrow (preview, code editor, run in a terminal ...). `pathOf` gives the file
+  // (it may not be known: a pasted text that was not saved), and a click on the button itself is a click on the card.
+  window.addOpenButton = (card, pathOf) => {
+    const more = el('span', { class: 'file-open-more', title: 'Open with…', role: 'button', 'aria-label': 'Open with…' }, el('i', { class: 'ph ph-caret-down', 'aria-hidden': 'true' }));
+    card.append(el('span', { class: 'file-open' }, el('span', { class: 'file-open-main' }, el('i', { class: 'ph ph-arrow-square-out', 'aria-hidden': 'true' }), 'Open'), more));
+    // The button shows the way this file will open; files with only one way keep a plain Open.
+    const showMethod = () => {
+      const path = pathOf();
+      const method = path ? preferredOpen(path) : null;
+      const choices = path ? openChoices(path) : [];
+      card.querySelector('.file-open-main i').className = 'ph ph-' + (openMethods[method]?.icon ?? 'arrow-square-out');
+      card.querySelector('.file-open-main').title = openMethods[method] ? (openMethods[method].title ?? 'Open in ' + openMethods[method].label) : 'Open';
+      more.hidden = choices.length < 2;
+    };
+    showMethod();
+    more.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const path = pathOf();
+      if (!path) return;
+      const box = more.getBoundingClientRect();
+      const current = preferredOpen(path);
+      const items = openChoices(path).map((method) => ({ label: openMethods[method].label + (method === current ? '  ✓' : ''), icon: openMethods[method].icon,
+        run: () => {
+          try { localStorage.setItem(openWithKey, JSON.stringify({ ...rememberedOpen(), [openWithKeyFor(path)]: method })); } catch { /* not remembered */ }
+          showMethod();
+        } }));
+      window.openRelayContextMenu?.(items, box.left, box.bottom + 4);
+    });
+  };
   window.renderFileCards = (row, files) => {
     row.querySelector(':scope > .file-cards')?.remove();
     const list = (files ?? []).filter((file) => file?.path);
@@ -789,32 +855,12 @@
       // The Results panel (and its icon in the top bar) lists them too, also when the chat is opened again.
       if (typeof recordArtifact === 'function') recordArtifact({ kind: 'file', path: file.path, name, row });
       const info = typeof describeFile === 'function' ? describeFile({ name, type: '' }) : { kind: 'file', icon: 'file', label: '' };
+      const tile = el('span', { class: 'file-tile' }, el('i', { class: 'ph-fill ph-' + info.icon, 'aria-hidden': 'true' }));
+      if (typeof paintFileTile === 'function') paintFileTile(tile, name);
       const card = el('button', { type: 'button', class: 'file-card', 'data-kind': info.kind, title: file.path },
-        el('span', { class: 'file-tile' }, el('i', { class: 'ph-fill ph-' + info.icon, 'aria-hidden': 'true' })),
-        el('span', { class: 'file-text' }, el('strong', { text: name }), el('small', { text: [info.label, Number.isFinite(file.size) && typeof fileSize === 'function' ? fileSize(file.size) : ''].filter(Boolean).join(' · ') })),
-        el('span', { class: 'file-open' }, el('span', { class: 'file-open-main' }, el('i', { class: 'ph ph-arrow-square-out', 'aria-hidden': 'true' }), 'Open'), el('span', { class: 'file-open-more', title: 'Open with…', role: 'button', 'aria-label': 'Open with…' }, el('i', { class: 'ph ph-caret-down', 'aria-hidden': 'true' }))));
-      const more = card.querySelector('.file-open-more');
-      // The button shows the way this file will open; files with only one way keep a plain Open.
-      const showMethod = () => {
-        const method = preferredOpen(file.path);
-        const choices = openChoices(file.path);
-        card.querySelector('.file-open-main i').className = 'ph ph-' + (openMethods[method]?.icon ?? 'arrow-square-out');
-        card.querySelector('.file-open-main').title = openMethods[method] ? 'Open in ' + openMethods[method].label : 'Open';
-        more.hidden = choices.length < 2;
-      };
-      showMethod();
-      more.addEventListener('click', (event) => {
-        event.stopPropagation();
-        const box = more.getBoundingClientRect();
-        const current = preferredOpen(file.path);
-        const items = openChoices(file.path).map((method) => ({ label: openMethods[method].label + (method === current ? '  ✓' : ''), icon: openMethods[method].icon,
-          run: async () => {
-            const ext = extOf(file.path) === 'htm' ? 'html' : extOf(file.path);
-            try { localStorage.setItem(openWithKey, JSON.stringify({ ...rememberedOpen(), [ext]: method })); } catch { /* not remembered */ }
-            showMethod();
-          } }));
-        window.openRelayContextMenu?.(items, box.left, box.bottom + 4);
-      });
+        tile,
+        el('span', { class: 'file-text' }, el('strong', { text: typeof displayFileName === 'function' ? displayFileName(name) : name }), el('small', { text: [info.label, Number.isFinite(file.size) && typeof fileSize === 'function' ? fileSize(file.size) : ''].filter(Boolean).join(' · ') })));
+      window.addOpenButton(card, () => file.path);
       card.addEventListener('click', () => { void window.openWorkspaceFile(file.path); });
       wrap.append(card);
     }

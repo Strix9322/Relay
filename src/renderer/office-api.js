@@ -4,8 +4,10 @@
   // What one read returns is kept small: every answer stays in the conversation and is paid for again on each later step.
   const maxReadRows = 80;
   const maxReadColumns = 26;
-  const maxReadBlocks = 100;
-  const maxReadChars = 10000;
+  // Every answer stays in the conversation and is paid for again at each later step, so a read is kept to what is needed.
+  const maxReadBlocks = 60;
+  const maxReadChars = 6000;
+  let officeCalls = 0; // counts the calls of this window: a repeated identical read right after the first one is not sent again
   const round2 = (n) => (Number.isFinite(Number(n)) ? Math.round(Number(n) * 100) / 100 : n);
   const trimRow = (row) => { let end = row.length; while (end > 0 && (row[end - 1] === '' || row[end - 1] === null || row[end - 1] === undefined)) end--; return row.slice(0, end); };
   const trimGrid = (rows) => { const trimmed = rows.map(trimRow); let end = trimmed.length; while (end > 1 && trimmed[end - 1].length === 0) end--; return trimmed.slice(0, end); };
@@ -92,12 +94,23 @@
   }
   const markChanged = (doc, label = 'Updated by AI') => {
     lastTouchedDoc = doc;
+    holdView(doc);
     doc.dirty = true;
     window.relayOffice.touched?.(doc);
     window.relayOffice.flashLive?.(doc, label);
   };
+  // While the AI edits, the editor must not scroll to its selection (that is what yanks the page away from a reader).
+  function holdView(doc) {
+    const tip = doc?.editor?.editor;
+    if (!doc || !tip?.setOptions) return;
+    doc.aiTouchUntil = Date.now() + 5000;
+    if (doc.viewGuard) return;
+    doc.viewGuard = true;
+    try { tip.setOptions({ editorProps: { ...(tip.options?.editorProps ?? {}), handleScrollToSelection: () => Date.now() < (doc.aiTouchUntil || 0) } }); } catch { doc.viewGuard = false; }
+  }
   async function revealDoc(doc) {
     if (!doc) return;
+    holdView(doc);
     if (activeOfficeTurnId && !window.relayTabs?.isTurnOnScreen?.(activeOfficeTurnId)) return;
     if (!window.relayOffice.active() || window.relayOffice.current()?.id !== doc.id) {
       await window.relayTabs?.revealOffice?.(doc.id, activeOfficeTurnId);
@@ -149,9 +162,8 @@
     state.timer = setInterval(() => { place(); if (turnId && over()) { clearInterval(state.timer); state.hide = setTimeout(finish, 900); } }, 150);
     clearTimeout(state.hide);
     if (!turnId) state.hide = setTimeout(finish, 4500);
-    try { live0(nodes).scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch { /* detached */ }
+    // The view stays where the user put it: the frame shows where the AI works, and the user scrolls there when they want to.
   }
-  const live0 = (nodes) => nodes[0];
   function highlightWordBlocks(doc, firstBlock, lastBlock = firstBlock) {
     const root = doc?.editor?.editor?.view?.dom;
     if (!root) return;
@@ -825,7 +837,19 @@
     },
 
     // ----- documents -----
-    async doc_read({ doc: reference, from = 1, to, find, outline }) {
+    async doc_read(args) {
+      const { doc } = await documentFor(args.doc, 'doc');
+      const key = JSON.stringify([args.from, args.to, args.find, args.outline]);
+      const state = doc.editor.editor.state.doc;
+      // The same read of an unchanged document a moment ago is still in front of the model: say so instead of sending it again.
+      if (doc.lastRead && doc.lastRead.key === key && doc.lastRead.state === state && officeCalls - doc.lastRead.at <= 4) {
+        return { title: doc.title, unchanged: true, note: 'Same blocks as your read a moment ago, and the document has not changed since. Use that result.' };
+      }
+      const out = await operations._readBlocks(args);
+      doc.lastRead = { key, state, at: officeCalls };
+      return out;
+    },
+    async _readBlocks({ doc: reference, from = 1, to, find, outline }) {
       const { doc } = await documentFor(reference, 'doc');
       const blocks = doc.editor.blocks();
       if (outline) {
@@ -1442,8 +1466,25 @@
 
   window.relayOfficeApi = {
     async run(request) {
+      officeCalls++;
+      // Many small changes in one call (formatting block after block, say): one answer instead of one per change, so the
+      // conversation the model re-reads at every step stays short.
+      if (request?.action === 'doc_edit' && Array.isArray(request.ops) && request.ops.length) {
+        const { ops, ...shared } = request;
+        const results = [];
+        let officeDoc;
+        for (const item of ops.slice(0, 80)) {
+          if (!item || typeof item !== 'object') continue;
+          const one = await window.relayOfficeApi.run({ ...shared, ...item, _batched: results.length > 0 });
+          if (one?.officeDoc) officeDoc = one.officeDoc;
+          const { officeDoc: ignored, ok, ...rest } = one ?? {};
+          results.push(one?.error ? { op: item.op, error: one.error } : { op: item.op, ...rest });
+          if (one?.error) break;
+        }
+        return { ok: !results.some((entry) => entry.error), done: results.length, of: Math.min(ops.length, 80), results, ...(officeDoc && { officeDoc }) };
+      }
       const run = operations[request?.action];
-      if (!run) return { error: 'Unknown office action.' };
+      if (!run || String(request?.action).startsWith('_')) return { error: 'Unknown office action.' };
       const prevTurnId = activeOfficeTurnId;
       const prevTouched = lastTouchedDoc;
       activeOfficeTurnId = typeof request?.turnId === 'string' && request.turnId ? request.turnId : null;
@@ -1451,7 +1492,7 @@
       try {
         // A version from before the AI's change, so that it can be taken back as a whole.
         const changing = /^(?:sheet_(?:write|format|edit|chart)|doc_(?:write|edit|page)|slide_(?:add|edit))$/.test(request.action) && request.op !== 'show';
-        if (changing) { try { const { doc } = await documentFor(request.doc, { s: 'sheet', d: 'doc' }[request.action[0]] && !request.action.startsWith('slide') ? (request.action.startsWith('sheet') ? 'sheet' : 'doc') : 'slide'); await window.relayOffice.keepVersion?.(doc, 'AI', request.what ?? 'AI change'); } catch { /* the operation itself says what is wrong */ } }
+        if (changing && !request._batched) { try { const { doc } = await documentFor(request.doc, { s: 'sheet', d: 'doc' }[request.action[0]] && !request.action.startsWith('slide') ? (request.action.startsWith('sheet') ? 'sheet' : 'doc') : 'slide'); await window.relayOffice.keepVersion?.(doc, 'AI', request.what ?? 'AI change'); } catch { /* the operation itself says what is wrong */ } }
         const out = await run(request);
         if (out && !out.error && lastTouchedDoc) {
           out.officeDoc = {

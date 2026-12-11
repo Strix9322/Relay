@@ -164,3 +164,52 @@
   ) { backdrop-filter: none; background: var(--surface-2); }
   :root:root :is(.modal, .home-attach-preview)::backdrop { backdrop-filter: none; }
 }
+
+/* Flat mode (Transparent off): remove glass transparency, blur, highlights and decorative gradients. */
+:root[data-flat] {
+  --glass-blur: none;
+  --glass-edge: var(--line);
+  --glass-sheen: none;
+  --glass-sheen-soft: none;
+  --glass-light: none;
+}
+:root[data-flat]:root :is(
+  .model-menu, .mode-menu, .tab-menu, .composer-tools, .toast, .modal, .home-attach-preview,
+  .browser-pop, .downloads-pop, .extensions-pop, .cookie-popover, .browser-find, .update-pop,
+  .limit-popover, .thinking-menu, .workspace-menu, .chat-view-menu, .board-shape-menu,
+  #context-menu, .photo-ask, .d3-export-menu, .agents-dock, .results-panel,
+  .browser-address input, .home-search, .home-search:focus-within,
+  .home-attach-card, .conn-app, .skill-card, .skills-cli-row, .skills-empty, .memory-empty, .memory-add-card,
+  .skills-filter-chip, .skills-btn:not(.primary), .skills-provider-pill,
+  .browser-tab:has([aria-current='true']), .conn-project-tab[aria-selected='true'],
+  .home-project[data-on], .home-links button[data-on], .home-filter[aria-pressed='true'],
+  .visual-card, .image-progress
+) {
+  backdrop-filter: none;
+  background: var(--surface-2);
+  background-image: none;
+  border-color: var(--line);
+  box-shadow: var(--glass-drop);
+}
+:root[data-flat]:root :is(
+  #composer-changes, #scroll-latest,
+  .settings-nav, .model-rail, .model-footer, .settings-top, .settings-card, .settings-text,
+  .browser-tabs-bar, .browser-address, .browser-devtools-bar, .memory-ask
+) {
+  backdrop-filter: none;
+  background: var(--surface-1);
+  background-image: none;
+}
+:root[data-flat]:root .settings-content { background: var(--surface-1); }
+:root[data-flat]:root .browser-tab { background: var(--surface-1); }
+:root[data-flat]:root .browser-tab:hover,
+:root[data-flat]:root .conn-project-tab:hover { background: var(--surface-hover); }
+:root[data-flat]:root :is(.skills-filter-chip[aria-pressed='true'], .skills-provider-pill[aria-pressed='true']) {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-2));
+  background-image: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+:root[data-flat]:root :is(.composer, .question-dock, .limit-banner, .tray-arrow, .home-orb) {
+  background-image: none;
+}
+:root[data-flat]:root :is(.modal, .home-attach-preview)::backdrop { backdrop-filter: none; }

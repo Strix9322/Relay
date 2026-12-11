@@ -97,3 +97,6 @@
 
 /* While a tool panel slides, the chat beside it is narrowed on every frame, which re-wraps every message. The ones far above the end are left out of that (their size is remembered from before), and everything is laid out once when the slide is over. */
 html[data-panel-sliding] .chat-log > .chat-message:not(:nth-last-child(-n+3)) { content-visibility: auto; contain-intrinsic-size: auto 140px; }
+
+/* The same while a panel is dragged wider or narrower by hand: a long chat (formulas, tables) is not re-wrapped above the visible end on every pointer move. */
+:is(.workspace[data-resizing], .workspace:has(.splitter[data-dragging])) .chat-log > .chat-message:not(:nth-last-child(-n+3)) { content-visibility: auto; contain-intrinsic-size: auto 140px; }

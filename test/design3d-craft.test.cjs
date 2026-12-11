@@ -83,3 +83,63 @@ test('scattered copies stay in their area, differ, and repeat for the same seed'
   assert.notDeepEqual(points, craft.scatterPoints({ count: 200, radius: 5, inner: 2, seed: 8, scale: [0.5, 1.5] }));
   assert.ok(craft.scatterPoints({ count: 50, size: [10, 2] }).every((p) => Math.abs(p.x) <= 5 && Math.abs(p.z) <= 1));
 });
+
+// ----- Sculpt: shapes melted into one solid -----
+const meshVolume = (mesh) => {
+  let sum = 0;
+  const P = mesh.positions, I = mesh.indices;
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+    sum += P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) - P[a + 1] * (P[b] * P[c + 2] - P[b + 2] * P[c]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c]);
+  }
+  return sum / 6;
+};
+
+test('a sculpted sphere is a smooth closed solid facing outward with the right volume', () => {
+  const mesh = craft.sculptMesh({ shapes: [{ type: 'sphere', radius: 1 }], resolution: 64 });
+  assert.ok(mesh);
+  const expected = (4 / 3) * Math.PI;
+  assert.ok(Math.abs(meshVolume(mesh) - expected) / expected < 0.03, String(meshVolume(mesh)));
+  // normals point outward from the centre
+  for (let i = 0; i < mesh.positions.length; i += 3 * 37) {
+    const dot = mesh.positions[i] * mesh.normals[i] + mesh.positions[i + 1] * mesh.normals[i + 1] + mesh.positions[i + 2] * mesh.normals[i + 2];
+    assert.ok(dot > 0.9, 'normal ' + dot);
+  }
+});
+
+test('shapes blend into one solid: bigger than the largest, smaller than the sum, and a cut removes volume', () => {
+  const one = craft.sculptMesh({ shapes: [{ type: 'sphere', radius: 0.5, position: [-0.3, 0, 0] }], blend: 0.2, resolution: 64 });
+  const two = craft.sculptMesh({ shapes: [{ type: 'sphere', radius: 0.5, position: [-0.3, 0, 0] }, { type: 'sphere', radius: 0.5, position: [0.3, 0, 0] }], blend: 0.2, resolution: 64 });
+  const cut = craft.sculptMesh({ shapes: [{ type: 'sphere', radius: 0.5, position: [-0.3, 0, 0] }, { type: 'sphere', radius: 0.5, position: [0.3, 0, 0] }, { type: 'box', size: [2, 0.2, 2], op: 'subtract' }], blend: 0.05, resolution: 64 });
+  assert.ok(meshVolume(two) > meshVolume(one) * 1.4 && meshVolume(two) < meshVolume(one) * 2.2);
+  assert.ok(meshVolume(cut) < meshVolume(two) * 0.9);
+});
+
+test('limbs, ellipsoids, rotated boxes, mirrors and colours all build', () => {
+  const mesh = craft.sculptMesh({
+    mirror: 'z',
+    shapes: [
+      { type: 'ellipsoid', radii: [0.5, 0.3, 0.3], position: [0, 0.6, 0], _rgb: [1, 0, 0] },
+      { type: 'limb', from: [0.3, 0.5, 0.15], to: [0.35, 0, 0.18], radiusFrom: 0.1, radiusTo: 0.05, _rgb: [0, 0, 1] },
+      { type: 'roundedBox', size: [0.3, 0.2, 0.2], radius: 0.05, rotation: [0, 30, 0], position: [-0.4, 0.6, 0] },
+    ],
+    resolution: 56,
+  });
+  assert.ok(mesh.indices.length > 1000);
+  assert.equal(mesh.colors.length, mesh.positions.length);
+  // mirrored: there is solid on both sides of z = 0, and the whole thing is symmetric in z
+  const zs = Array.from({ length: mesh.positions.length / 3 }, (_, i) => mesh.positions[i * 3 + 2]);
+  assert.ok(Math.min(...zs) < -0.1 && Math.max(...zs) > 0.1);
+  assert.ok(Math.abs(Math.min(...zs) + Math.max(...zs)) < 0.04);
+  assert.ok(meshVolume(mesh) > 0);
+});
+
+test('every sculptable part type is accepted and bad input does not throw', () => {
+  for (const type of ['sphere', 'box', 'roundedBox', 'capsule', 'cylinder', 'cone', 'torus']) {
+    assert.ok(craft.isSculptable(type), type);
+    assert.ok(craft.sculptMesh({ shapes: [{ type }], resolution: 32 }), type);
+  }
+  assert.equal(craft.sculptMesh({ shapes: [] }), null);
+  assert.equal(craft.sculptMesh({}), null);
+  assert.ok(craft.sculptMesh({ shapes: [null, { type: 'sphere', radius: 'nonsense' }, 5], resolution: 32 }));
+});

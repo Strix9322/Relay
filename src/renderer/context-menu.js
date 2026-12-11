@@ -144,6 +144,20 @@
         hint.textContent = item.hint;
         button.append(hint);
       }
+      if (item.onClose) {
+        const closeBtn = document.createElement('span');
+        closeBtn.className = 'menu-close';
+        closeBtn.setAttribute('role', 'button');
+        closeBtn.setAttribute('aria-label', 'Close');
+        closeBtn.title = 'Close';
+        closeBtn.append(icon('x'));
+        closeBtn.addEventListener('click', async (event) => {
+          event.stopPropagation();
+          close();
+          try { await item.onClose(); } catch (error) { say(aiError(error)); }
+        });
+        button.append(closeBtn);
+      }
       button.addEventListener('click', async () => {
         close();
         try { await item.run(); } catch (error) { say(aiError(error)); }

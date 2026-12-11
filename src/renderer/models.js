@@ -317,30 +317,64 @@ function modelMark(name, provider, size = 16, { byManufacturer = false } = {}) {
   return image;
 }
 
+// The mark in front of a name already says whose model it is, so names are shown short: "4 Neon", "V4.1 Flash 1017", "6 Luna".
+function shortModelName(label) {
+  const text = String(label ?? '');
+  const stripped = text.replace(/^(?:GPT|Gemini|DeepSeek|Claude|Muse)[\s-]+(?=\S)/i, '');
+  return stripped === text ? text : stripped.replace(/(?<=[\d.])-(?=[A-Za-z])/g, ' ');
+}
+
 function renderModelLabel(element, name, qualifier = '', provider = 'local') {
-  const { label, logo, mono, icon } = modelDisplay(name, provider);
+  const { label, logo, mono, monogram } = modelDisplay(name, provider);
   element.classList.add('model-label');
   element.replaceChildren();
-  if (name && (logo || icon)) {
+  // Every model has a mark: its maker's logo, the first letter of its maker, or its provider's mark.
+  if (name) {
     if (logo) {
       const mark = document.createElement('img');
       mark.src = logo;
       mark.alt = '';
       mark.className = 'model-logo' + (mono ? ' mono' : '');
       element.append(mark);
-    } else element.append(providerMark(provider));
+    } else if (monogram) element.append(monogramMark(monogram, 15));
+    else element.append(providerMark(provider));
   }
   const text = document.createElement('span');
   text.textContent = label + qualifier;
   element.append(text);
 }
 
+// The full model name is shown while the prompt keeps room to type; when it gets squeezed the name folds into the icon.
+const promptRoom = 300;
+function fitModelPicker() {
+  const composer = modelPicker.closest('.composer');
+  const prompt = document.getElementById('prompt');
+  if (!composer || !prompt || !composer.getClientRects().length) return;
+  const text = modelPicker.querySelector('#active-model > span:last-child');
+  // Only a model with a mark can fold into it.
+  if (!text || !modelPicker.querySelector('.model-logo, .model-logo-icon, .model-logo-letter')) { composer.removeAttribute('data-model-short'); return; }
+  const room = prompt.getBoundingClientRect().width;
+  const folded = composer.hasAttribute('data-model-short');
+  // The name unfolds only when the prompt would still keep its room with it back; folding and unfolding never chase each other.
+  composer.toggleAttribute('data-model-short', folded ? room < promptRoom + text.scrollWidth + 16 : room < promptRoom - 10);
+}
+let fitQueued = false;
+const queueFitModelPicker = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitModelPicker(); }); } };
+{
+  const toolbar = modelPicker.closest('.toolbar');
+  if (toolbar) new ResizeObserver(queueFitModelPicker).observe(toolbar);
+  modelPicker.addEventListener('transitionend', (event) => { if (event.propertyName === 'width') queueFitModelPicker(); });
+}
+
 function updatePickerLabel() {
   const level = typeof currentReasoningLabel === 'function' ? currentReasoningLabel() : '';
   renderModelLabel(activeModel, selectedModel, level ? ' ' + level : '', selectedProvider);
+  const text = activeModel.lastElementChild;
+  if (text && activeModel.querySelector('.model-logo, .model-logo-icon, .model-logo-letter')) text.textContent = shortModelName(text.textContent);
   const display = modelDisplay(selectedModel, selectedProvider).label;
   modelPicker.title = selectedModel ? `${providerInfo[selectedProvider]?.name ?? selectedProvider}: ${display} (Ctrl+M)` : 'Choose model (Ctrl+M)';
   document.dispatchEvent(new CustomEvent('relay:model-label-updated'));
+  queueFitModelPicker();
 }
 
 function modelLock(provider, id) {
@@ -479,8 +513,8 @@ function modelRow(entry, index, shortcut, showSource, reorderable = false) {
   const { label, vendor } = modelDisplay(entry.model, entry.provider);
   const name = document.createElement('span');
   name.className = 'model-name';
-  name.textContent = label;
-  name.title = entry.model;
+  name.textContent = shortModelName(label);
+  name.title = label === shortModelName(label) ? entry.model : label;
   const meta = document.createElement('span');
   meta.className = 'model-meta';
   const detail = entry.provider === 'openrouter' ? openrouterInfo[entry.model] : null;

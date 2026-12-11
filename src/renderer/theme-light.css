@@ -75,6 +75,12 @@
 :root[data-light] .browser-empty i { color: color-mix(in srgb, var(--tone-ink) 56.7%, var(--tone-paper)); }
 :root[data-light] .browser-empty strong { color: color-mix(in srgb, var(--tone-ink) 94%, var(--tone-paper)); }
 :root[data-light] .terminal-header { border-bottom: 1px solid color-mix(in srgb, var(--tone-ink) 7%, var(--tone-paper)); }
+:root[data-light] .terminal-sessions-btn { border: 1px solid var(--line); background: var(--surface-2); color: inherit; }
+:root[data-light] .terminal-sessions-btn:hover { background: var(--surface-hover); border-color: var(--line-strong, var(--line)); }
+:root[data-light] .terminal-sessions-btn:focus-visible { outline: 1px solid var(--line-strong, var(--line)); }
+:root[data-light] .terminal-sessions-btn i { color: var(--text-muted); }
+:root[data-light] .terminal-screen { background: color-mix(in srgb, var(--tone-ink) 2%, var(--tone-paper)); }
+:root[data-light]:is([data-light], [data-palette]) .terminal-screen { background: transparent; }
 :root[data-light] .splitter::after { background: transparent; }
 :root[data-light] .splitter:is(:hover, :focus-visible, [data-dragging])::after { background: color-mix(in srgb, var(--tone-ink) 62%, var(--tone-paper)); }
 :root[data-light] .splitter:focus-visible { outline: none; }
@@ -658,6 +664,9 @@
 :root[data-light] #context-menu button:hover:not(:disabled), :root[data-light] #context-menu button:focus-visible { background: var(--surface-hover); outline: none; }
 :root[data-light] #context-menu button:disabled { color: color-mix(in srgb, var(--tone-ink) 35%, var(--tone-paper)); }
 :root[data-light] #context-menu button:disabled i { color: color-mix(in srgb, var(--tone-ink) 21%, var(--tone-paper)); }
+:root[data-light] #context-menu .menu-close { color: var(--text-muted); }
+:root[data-light] #context-menu .menu-close i { color: inherit; }
+:root[data-light] #context-menu .menu-close:hover { background: var(--surface-3, color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 9.4%, transparent)); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] #context-menu hr { border: 0; background: var(--line); }
 :root[data-light] .message-files .file-card { background: var(--surface-2, var(--surface-1)); }
 :root[data-light] #image-download { border: 0; background: transparent; }
@@ -789,7 +798,8 @@
 :root[data-light] .viewer-frame { border: 0; background: color-mix(in srgb, var(--tone-ink) 8.8%, var(--tone-paper)); }
 :root[data-light] .viewer-frame.light { background: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] .viewer-prose :is(th, td) { border: 1px solid var(--line); }
-:root[data-light] .viewer-source { border: 1px solid var(--line); background: color-mix(in srgb, var(--tone-ink) 3%, var(--tone-paper)); }
+:root[data-light] .viewer-source { border: 1px solid var(--line); background: var(--surface-1); }
+:root[data-light] .viewer-stack:has(> .viewer-source:only-child) > .viewer-source { border: 0; background: transparent; }
 :root[data-light] .viewer-paper { background: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 5.4%, var(--tone-paper)); }
 :root[data-light] .viewer-paper :is(th, td) { border: 1px solid color-mix(in srgb, var(--tone-ink) 80.4%, var(--tone-paper)); }
 :root[data-light] .viewer-table-wrap { border: 1px solid var(--line); }
@@ -1062,6 +1072,7 @@
 :root[data-light] .question-other-input::placeholder { color: var(--text-muted); }
 :root[data-light] .question-skip { border: 0; background: transparent; color: var(--text-muted); }
 :root[data-light] .question-skip:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: var(--surface-hover); }
+:root[data-light] .file-tile.logo { background: color-mix(in srgb, var(--text, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper))) 8%, transparent); border: 1px solid var(--line); }
 /* tabs.css */
 :root[data-light] .titlebar .icon-button#app-menu, :root[data-light] .titlebar .icon-button#tab-overview, :root[data-light] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-light] .titlebar .icon-button#app-menu:hover, :root[data-light] .titlebar .icon-button#tab-overview:hover, :root[data-light] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -1730,6 +1741,12 @@
 :root[data-palette] .browser-empty i { color: color-mix(in srgb, var(--tone-ink) 56.7%, var(--tone-paper)); }
 :root[data-palette] .browser-empty strong { color: color-mix(in srgb, var(--tone-ink) 94%, var(--tone-paper)); }
 :root[data-palette] .terminal-header { border-bottom: 1px solid color-mix(in srgb, var(--tone-ink) 7%, var(--tone-paper)); }
+:root[data-palette] .terminal-sessions-btn { border: 1px solid var(--line); background: var(--surface-2); color: inherit; }
+:root[data-palette] .terminal-sessions-btn:hover { background: var(--surface-hover); border-color: var(--line-strong, var(--line)); }
+:root[data-palette] .terminal-sessions-btn:focus-visible { outline: 1px solid var(--line-strong, var(--line)); }
+:root[data-palette] .terminal-sessions-btn i { color: var(--text-muted); }
+:root[data-palette] .terminal-screen { background: color-mix(in srgb, var(--tone-ink) 2%, var(--tone-paper)); }
+:root[data-palette]:is([data-light], [data-palette]) .terminal-screen { background: transparent; }
 :root[data-palette] .splitter::after { background: transparent; }
 :root[data-palette] .splitter:is(:hover, :focus-visible, [data-dragging])::after { background: color-mix(in srgb, var(--tone-ink) 62%, var(--tone-paper)); }
 :root[data-palette] .splitter:focus-visible { outline: none; }
@@ -2313,6 +2330,9 @@
 :root[data-palette] #context-menu button:hover:not(:disabled), :root[data-palette] #context-menu button:focus-visible { background: var(--surface-hover); outline: none; }
 :root[data-palette] #context-menu button:disabled { color: color-mix(in srgb, var(--tone-ink) 35%, var(--tone-paper)); }
 :root[data-palette] #context-menu button:disabled i { color: color-mix(in srgb, var(--tone-ink) 21%, var(--tone-paper)); }
+:root[data-palette] #context-menu .menu-close { color: var(--text-muted); }
+:root[data-palette] #context-menu .menu-close i { color: inherit; }
+:root[data-palette] #context-menu .menu-close:hover { background: var(--surface-3, color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 9.4%, transparent)); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] #context-menu hr { border: 0; background: var(--line); }
 :root[data-palette] .message-files .file-card { background: var(--surface-2, var(--surface-1)); }
 :root[data-palette] #image-download { border: 0; background: transparent; }
@@ -2444,7 +2464,8 @@
 :root[data-palette] .viewer-frame { border: 0; background: color-mix(in srgb, var(--tone-ink) 8.8%, var(--tone-paper)); }
 :root[data-palette] .viewer-frame.light { background: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] .viewer-prose :is(th, td) { border: 1px solid var(--line); }
-:root[data-palette] .viewer-source { border: 1px solid var(--line); background: color-mix(in srgb, var(--tone-ink) 3%, var(--tone-paper)); }
+:root[data-palette] .viewer-source { border: 1px solid var(--line); background: var(--surface-1); }
+:root[data-palette] .viewer-stack:has(> .viewer-source:only-child) > .viewer-source { border: 0; background: transparent; }
 :root[data-palette] .viewer-paper { background: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 5.4%, var(--tone-paper)); }
 :root[data-palette] .viewer-paper :is(th, td) { border: 1px solid color-mix(in srgb, var(--tone-ink) 80.4%, var(--tone-paper)); }
 :root[data-palette] .viewer-table-wrap { border: 1px solid var(--line); }
@@ -2717,6 +2738,7 @@
 :root[data-palette] .question-other-input::placeholder { color: var(--text-muted); }
 :root[data-palette] .question-skip { border: 0; background: transparent; color: var(--text-muted); }
 :root[data-palette] .question-skip:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: var(--surface-hover); }
+:root[data-palette] .file-tile.logo { background: color-mix(in srgb, var(--text, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper))) 8%, transparent); border: 1px solid var(--line); }
 /* tabs.css, dark palettes */
 :root[data-palette] .titlebar .icon-button#app-menu, :root[data-palette] .titlebar .icon-button#tab-overview, :root[data-palette] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-palette] .titlebar .icon-button#app-menu:hover, :root[data-palette] .titlebar .icon-button#tab-overview:hover, :root[data-palette] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }

@@ -242,6 +242,31 @@ function acceptFiles(files) {
   for (const file of files) addAttachment(file);
   return true;
 }
+// Text pasted over these limits is attached as a file. What looks like code is named for its language.
+const pasteLimit = { chars: 1000, lines: 15 };
+const pastedCount = { text: 0, code: 0 };
+function guessPastedKind(text) {
+  const head = text.slice(0, 4000);
+  const lines = head.split('\n');
+  const by = [
+    [/^\s*<!doctype html|^\s*<html[\s>]/i, 'html'],
+    [/^#!.*\b(?:ba|z)?sh\b/, 'sh'],
+    [/^\s*#include\s*[<"]/m, 'cpp'],
+    [/^\s*(?:import\s+\w[\w.]*\s*$|from\s+[\w.]+\s+import\s|def\s+\w+\(.*\)\s*(?:->.*)?:|class\s+\w+(?:\(.*\))?:)/m, 'py'],
+    [/^\s*package\s+\w+\s*$[\s\S]*\bfunc\s/m, 'go'],
+    [/^\s*(?:fn\s+\w+\(|use\s+\w+::|let\s+mut\s)/m, 'rs'],
+    [/^\s*(?:public|private|protected)?\s*(?:static\s+)?(?:class|interface)\s+\w+[\s\S]*\{|^\s*using\s+System/m, 'cs'],
+    [/^\s*(?:SELECT|INSERT\s+INTO|UPDATE|CREATE\s+TABLE|ALTER\s+TABLE)\b[\s\S]*;\s*$/im, 'sql'],
+    [/^\s*(?:import\s.+\sfrom\s|export\s+(?:default|const|function|class)|(?:const|let|var)\s+\w+\s*=|function\s+\w*\(|interface\s+\w+\s*\{)/m, 'js'],
+    [/^\s*[.#]?[\w-][\w\s.#>:,-]*\{\s*$[\s\S]*:\s*[^;]+;/m, 'css'],
+  ];
+  if (/^\s*[{[]/.test(head) && (() => { try { JSON.parse(text); return true; } catch { return false; } })()) return { kind: 'code', ext: 'json' };
+  for (const [pattern, ext] of by) if (pattern.test(head)) return { kind: 'code', ext };
+  // Not a known language: still code when most lines end like code does or are indented.
+  const used = lines.filter((line) => line.trim());
+  const codeLike = used.filter((line) => /[;{}()]\s*$|^\s{2,}\S|^\s*(?:\/\/|#|\/\*)/.test(line)).length;
+  return used.length >= 5 && codeLike / used.length > 0.6 ? { kind: 'code', ext: 'txt' } : { kind: 'text', ext: 'txt' };
+}
 promptField.addEventListener('paste', (event) => {
   const fromFiles = [...(event.clipboardData?.files ?? [])];
   const fromItems = fromFiles.length ? [] : [...(event.clipboardData?.items ?? [])]
@@ -249,7 +274,16 @@ promptField.addEventListener('paste', (event) => {
     .map((item) => item.getAsFile())
     .filter(Boolean);
   const files = fromFiles.length ? fromFiles : fromItems;
-  if (files.length && acceptFiles(files)) event.preventDefault();
+  if (files.length && acceptFiles(files)) { event.preventDefault(); return; }
+  // A long text (an article, a log, a block of code) becomes an attachment instead of filling the box, like in Claude Code.
+  const pasted = files.length ? '' : event.clipboardData?.getData('text/plain') ?? '';
+  if (pasted && !attachButton.hidden && (pasted.length >= pasteLimit.chars || pasted.split('\n').length >= pasteLimit.lines)) {
+    const { kind, ext } = guessPastedKind(pasted);
+    const file = new File([pasted], `Pasted ${kind} ${++pastedCount[kind]}.${ext}`, { type: 'text/plain' });
+    file.pasted = { lines: pasted.replace(/\n$/, '').split('\n').length };
+    event.preventDefault();
+    addAttachment(file);
+  }
 });
 composer.addEventListener('dragover', (event) => {
   if (attachButton.hidden || !event.dataTransfer?.types.includes('Files')) return;
@@ -294,6 +328,28 @@ function statItem(icon, text, title) {
   item.append(text);
   return item;
 }
+// The row under the composer keeps what matters most as it narrows: the context window and the tokens used go last,
+// the turn count, speed and cache go first. With almost no room only the context window stays.
+function fitTurnStats() {
+  if (turnStats.hidden) return;
+  const drops = [...turnStats.querySelectorAll('[data-drop]')].sort((a, b) => Number(a.dataset.drop) - Number(b.dataset.drop));
+  for (const item of drops) item.removeAttribute('data-fit-hidden');
+  turnStats.style.removeProperty('--stats-pad');
+  const room = () => {
+    const style = getComputedStyle(turnStats);
+    return turnStats.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  };
+  const need = () => {
+    const shown = [...turnStats.children].filter((child) => child.getClientRects().length);
+    return shown.length ? shown.at(-1).getBoundingClientRect().right - shown[0].getBoundingClientRect().left : 0;
+  };
+  for (const item of drops) {
+    if (need() <= room() + 1) break;
+    item.setAttribute('data-fit-hidden', '');
+  }
+  if (need() > room() + 1) turnStats.style.setProperty('--stats-pad', '100px');
+}
+new ResizeObserver(() => fitTurnStats()).observe(turnStats);
 function renderTurnStats() {
   if (typeof refreshLimitRing === 'function') void refreshLimitRing();
   const history = currentHistory();
@@ -310,17 +366,21 @@ function renderTurnStats() {
   const speed = last.generationMs >= 500 && last.output > 0 ? Math.round(last.output / (last.generationMs / 1000)) : 0;
   const groupA = document.createElement('span');
   groupA.className = 'stat-group';
+  groupA.dataset.drop = '3';
   // Kept short so the line stays on one row: steps are mentioned only when there were some.
   groupA.append(statItem('ph-gauge', `${turns} ${turns === 1 ? 'turn' : 'turns'}${steps ? ` ${steps} ${steps === 1 ? 'step' : 'steps'}` : ''}`, `User turns and tool steps in this conversation: ${turns} ${turns === 1 ? 'turn' : 'turns'}, ${steps} ${steps === 1 ? 'step' : 'steps'}`));
-  if (speed) { const item = statItem('', `${compact.format(speed)} tok/s`, 'Output speed of the last reply'); item.dataset.optional = '2'; groupA.append(item); }
+  if (speed) { const item = statItem('', `${compact.format(speed)} tok/s`, 'Output speed of the last reply'); item.dataset.optional = '2'; item.dataset.drop = '2'; groupA.append(item); }
   const groupB = document.createElement('span');
   groupB.className = 'stat-group';
-  groupB.append(statItem('ph-database', `${compact.format(total)} tok`, `Tokens used in this conversation (last reply: ${new Intl.NumberFormat('en').format(last.input)} in, ${new Intl.NumberFormat('en').format(last.output)} out)`));
+  const tokens = statItem('ph-database', `${compact.format(total)} tok`, `Tokens used in this conversation (last reply: ${new Intl.NumberFormat('en').format(last.input)} in, ${new Intl.NumberFormat('en').format(last.output)} out)`);
+  tokens.dataset.drop = '4';
+  groupB.append(tokens);
   if (Number.isFinite(last.cached) && last.cached !== null && last.cached >= 0 && last.input + last.cached > 0) {
     // Some providers count cached tokens inside the input total, others report them separately.
     const share = Math.min(100, Math.round(100 * last.cached / (last.cached > last.input ? last.input + last.cached : last.input)));
     const item = statItem('', `Cache ${share}%`, 'Cache hit: share of the last prompt served from the provider cache');
     item.dataset.optional = '1';
+    item.dataset.drop = '1';
     groupB.append(item);
   }
   // With the statistics switched off (Settings > Appearance) only the context left remains here; the mode sits beside it.
@@ -344,6 +404,7 @@ function renderTurnStats() {
     turnStats.append(item);
   }
   turnStats.hidden = false;
+  fitTurnStats();
   syncContextPanel();
 }
 settingsControls['show-chat-stats']?.addEventListener('change', () => renderTurnStats());

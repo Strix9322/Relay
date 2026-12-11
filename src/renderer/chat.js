@@ -1462,19 +1462,20 @@ function appendMessage(role, content, files = [], savedImages = [], savedMessage
       const tile = document.createElement('span');
       tile.className = 'file-tile';
       tile.innerHTML = `<i class="ph-fill ph-${info.icon}" aria-hidden="true"></i>`;
+      if (typeof paintFileTile === 'function') paintFileTile(tile, item.name);
       const textWrap = document.createElement('span');
       textWrap.className = 'file-text';
       const strong = document.createElement('strong');
-      strong.textContent = item.name;
+      strong.textContent = typeof displayFileName === 'function' ? displayFileName(item.name) : item.name;
       const small = document.createElement('small');
       small.textContent = [info.label, Number.isFinite(item.size) && typeof fileSize === 'function' ? fileSize(item.size) : ''].filter(Boolean).join(' · ');
       textWrap.append(strong, small);
       card.append(tile, textWrap);
+      window.addOpenButton?.(card, () => item.savedPath?.() || null);
       card.addEventListener('click', async () => {
-        // A saved file opens in the side viewer (documents, sheets, slides, PDFs, pictures, text); anything else shows its text.
         const saved = item.savedPath?.();
-        if (saved && typeof window.openFileViewer === 'function' && /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|txt|md|markdown|csv|tsv|json|png|jpe?g|gif|webp|bmp|svg|html?|mp4|webm|mp3|wav|ogg)$/i.test(saved)) {
-          try { await window.openFileViewer(saved); return; } catch { /* the text preview below */ }
+        if (saved && typeof window.openWorkspaceFile === 'function') {
+          try { await window.openWorkspaceFile(saved); return; } catch { /* the text preview below */ }
         }
         previewAttachedFile(item.name, info, item.getText);
       });

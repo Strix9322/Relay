@@ -152,6 +152,301 @@
     return { geometry: result.geometry, material: first.material };
   }
 
+  // ----- Sculpt: shapes melted into one solid -----
+  // Signed distance shapes (sphere, ellipsoid, box, capsule, cylinder, cone, torus, and "limb": a tapered round bar between
+  // two points) joined with smooth unions and cuts, then skinned into ONE seamless mesh with surface nets. Creatures,
+  // characters, soft products, vehicle bodies and organic forms come out as a single sculpted solid instead of a stack of
+  // pills. Colours blend across the joins (vertex colours), normals come from the field so the skin is smooth.
+  const len2 = (a, b) => Math.hypot(a, b);
+  const len3 = (a, b, c) => Math.hypot(a, b, c);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  function sdSphere(p, a) { return len3(p[0], p[1], p[2]) - a.r; }
+  function sdEllipsoid(p, a) {
+    const k0 = len3(p[0] / a.rx, p[1] / a.ry, p[2] / a.rz);
+    const k1 = len3(p[0] / (a.rx * a.rx), p[1] / (a.ry * a.ry), p[2] / (a.rz * a.rz));
+    return k1 < 1e-12 ? -Math.min(a.rx, a.ry, a.rz) : (k0 * (k0 - 1)) / k1;
+  }
+  function sdBox(p, a) {
+    const q = [Math.abs(p[0]) - a.hx, Math.abs(p[1]) - a.hy, Math.abs(p[2]) - a.hz];
+    return len3(Math.max(q[0], 0), Math.max(q[1], 0), Math.max(q[2], 0)) + Math.min(Math.max(q[0], q[1], q[2]), 0) - a.round;
+  }
+  function sdCapsule(p, a) {
+    const y = clamp(p[1], -a.h, a.h);
+    return len3(p[0], p[1] - y, p[2]) - a.r;
+  }
+  // Capped cone along y: r1 at the bottom, r2 at the top, h half the height (Inigo Quilez).
+  function sdCappedCone(p, a) {
+    const qx = len2(p[0], p[2]), qy = p[1];
+    const k1x = a.r2, k1y = a.h, k2x = a.r2 - a.r1, k2y = 2 * a.h;
+    const cax = qx - Math.min(qx, qy < 0 ? a.r1 : a.r2), cay = Math.abs(qy) - a.h;
+    const t = clamp(((k1x - qx) * k2x + (k1y - qy) * k2y) / (k2x * k2x + k2y * k2y), 0, 1);
+    const cbx = qx - k1x + k2x * t, cby = qy - k1y + k2y * t;
+    const s = cbx < 0 && cay < 0 ? -1 : 1;
+    return s * Math.sqrt(Math.min(cax * cax + cay * cay, cbx * cbx + cby * cby)) - a.round;
+  }
+  function sdTorus(p, a) { return len2(len2(p[0], p[1]) - a.R, p[2]) - a.r; }
+  // A round bar from a to b whose radius goes from r1 to r2 (Inigo Quilez's round cone).
+  function sdLimb(p, a) {
+    const [ax, ay, az] = a.a, [bx, by, bz] = a.b;
+    const bax = bx - ax, bay = by - ay, baz = bz - az;
+    const l2 = bax * bax + bay * bay + baz * baz;
+    const rr = a.r1 - a.r2;
+    const a2 = l2 - rr * rr;
+    if (l2 < 1e-12 || a2 <= 1e-12) return Math.min(len3(p[0] - ax, p[1] - ay, p[2] - az) - a.r1, len3(p[0] - bx, p[1] - by, p[2] - bz) - a.r2);
+    const il2 = 1 / l2;
+    const pax = p[0] - ax, pay = p[1] - ay, paz = p[2] - az;
+    const y = pax * bax + pay * bay + paz * baz;
+    const z = y - l2;
+    const wx = pax * l2 - bax * y, wy = pay * l2 - bay * y, wz = paz * l2 - baz * y;
+    const x2 = wx * wx + wy * wy + wz * wz;
+    const y2 = y * y * l2, z2 = z * z * l2;
+    const k = Math.sign(rr) * rr * rr * x2;
+    if (Math.sign(z) * a2 * z2 > k) return Math.sqrt(x2 + z2) * il2 - a.r2;
+    if (Math.sign(y) * a2 * y2 < k) return Math.sqrt(x2 + y2) * il2 - a.r1;
+    return (Math.sqrt(x2 * a2 * il2) + y * rr) * il2 - a.r1;
+  }
+
+  function eulerMatrix(rx, ry, rz) {
+    const [sx, cx, sy, cy, sz, cz] = [Math.sin(rx), Math.cos(rx), Math.sin(ry), Math.cos(ry), Math.sin(rz), Math.cos(rz)];
+    // three.js 'XYZ' order: Rx * Ry * Rz.
+    return [
+      cy * cz, -cy * sz, sy,
+      cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy,
+      sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy,
+    ];
+  }
+
+  const sculptKinds = new Set(['sphere', 'ellipsoid', 'box', 'roundedbox', 'capsule', 'cylinder', 'cone', 'torus', 'limb', 'strut', 'rod', 'beam']);
+  const isSculptable = (type) => sculptKinds.has(String(type || '').toLowerCase());
+
+  // A shape written like a part ({ type, radius, size, position, rotation, scale, color?, op?, blend? }) becomes a distance
+  // function. `num` evaluates an expression or number (the viewer passes its parameter evaluator).
+  function sculptShape(spec, num = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback)) {
+    const n = (v, fallback) => (v === undefined || v === null ? fallback : num(v, fallback));
+    const type = String(spec?.type || 'sphere').toLowerCase();
+    const vec = (list, fallback) => (Array.isArray(list) ? [0, 1, 2].map((k) => n(list[k], fallback[k])) : fallback);
+    const op = ['subtract', 'intersect'].includes(spec?.op) ? spec.op : 'union';
+    const common = { op, blend: spec?.blend === undefined ? undefined : Math.max(0, n(spec.blend, 0)), rgb: spec?._rgb ?? null, type };
+    if (type === 'limb' || type === 'strut' || type === 'rod' || type === 'beam') {
+      const a = vec(spec.from, [0, 0, 0]), b = vec(spec.to, [0, 1, 0]);
+      const r = Math.max(0.002, n(spec.radius, 0.05));
+      const args = { a, b, r1: Math.max(0.002, n(spec.radiusFrom, r)), r2: Math.max(0.002, n(spec.radiusTo, r)) };
+      const reach = Math.max(args.r1, args.r2);
+      return { ...common, dist: (x, y, z) => sdLimb([x, y, z], args), centre: a.map((v, k) => (v + b[k]) / 2), box: a.map((v, k) => [Math.min(v, b[k]) - reach, Math.max(v, b[k]) + reach]), size: reach };
+    }
+    const scale = Array.isArray(spec.scale) ? vec(spec.scale, [1, 1, 1]).map((v) => Math.abs(v) || 1) : spec.scale !== undefined ? Array(3).fill(Math.abs(n(spec.scale, 1)) || 1) : [1, 1, 1];
+    const position = vec(spec.position, [0, 0, 0]);
+    const rotation = vec(spec.rotation, [0, 0, 0]).map((v) => (v * Math.PI) / 180);
+    const m = eulerMatrix(rotation[0], rotation[1], rotation[2]);
+    const round = Math.max(0, n(spec.round, 0));
+    let args, local, extent;
+    if (type === 'ellipsoid') {
+      const radii = vec(spec.radii ?? spec.size, [0.5, 0.5, 0.5]).map((v) => Math.max(0.002, Math.abs(v)));
+      args = { rx: radii[0], ry: radii[1], rz: radii[2] }; local = sdEllipsoid; extent = [args.rx, args.ry, args.rz];
+    } else if (type === 'box' || type === 'roundedbox') {
+      const size = vec(spec.size, [1, 1, 1]).map((v) => Math.max(0.004, Math.abs(v)));
+      const r = Math.min(Math.min(...size) * 0.49, type === 'roundedbox' ? Math.max(0, n(spec.radius, 0.06)) : round);
+      args = { hx: size[0] / 2 - r, hy: size[1] / 2 - r, hz: size[2] / 2 - r, round: r }; local = sdBox; extent = size.map((v) => v / 2);
+    } else if (type === 'capsule') {
+      const r = Math.max(0.002, n(spec.radius, 0.2)), length = Math.max(0, n(spec.length, 0.6));
+      args = { r, h: length / 2 }; local = sdCapsule; extent = [r, r + length / 2, r];
+    } else if (type === 'cylinder' || type === 'cone') {
+      const height = Math.max(0.004, n(spec.height, 1));
+      const r1 = type === 'cone' ? n(spec.radius, 0.5) : n(spec.radiusBottom ?? spec.radius, 0.5);
+      const r2 = type === 'cone' ? 0 : n(spec.radiusTop ?? spec.radius, 0.5);
+      const rounding = Math.min(round, height * 0.49, Math.max(r1, r2) * 0.99);
+      args = { h: height / 2 - rounding, r1: Math.max(0, Math.abs(r1) - rounding), r2: Math.max(0, Math.abs(r2) - rounding), round: rounding };
+      if (args.h < 0.001) args.h = 0.001;
+      local = sdCappedCone; extent = [Math.max(r1, r2), height / 2, Math.max(r1, r2)];
+    } else if (type === 'torus') {
+      const R = Math.max(0.01, n(spec.radius, 0.5)), r = Math.max(0.002, n(spec.tube, 0.1));
+      args = { R, r }; local = sdTorus; extent = [R + r, R + r, r];
+    } else {
+      const r = Math.max(0.002, n(spec.radius, 0.5));
+      args = { r }; local = sdSphere; extent = [r, r, r];
+    }
+    const shrink = Math.min(...scale);
+    const dist = (x, y, z) => {
+      const dx = x - position[0], dy = y - position[1], dz = z - position[2];
+      const p = [
+        (m[0] * dx + m[3] * dy + m[6] * dz) / scale[0],
+        (m[1] * dx + m[4] * dy + m[7] * dz) / scale[1],
+        (m[2] * dx + m[5] * dy + m[8] * dz) / scale[2],
+      ];
+      return local(p, args) * shrink;
+    };
+    // The box around the rotated, scaled shape: every corner of its own box, moved into place.
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let corner = 0; corner < 8; corner++) {
+      const c = [0, 1, 2].map((k) => (corner & (1 << k) ? 1 : -1) * extent[k] * scale[k]);
+      for (let k = 0; k < 3; k++) {
+        const w = position[k] + m[k * 3] * c[0] + m[k * 3 + 1] * c[1] + m[k * 3 + 2] * c[2];
+        lo[k] = Math.min(lo[k], w); hi[k] = Math.max(hi[k], w);
+      }
+    }
+    return { ...common, dist, centre: position, box: lo.map((v, k) => [v, hi[k]]), size: Math.min(...extent) * shrink };
+  }
+
+  // The same shape reflected across an axis (position, rotation and end points).
+  function mirrored(spec, axis) {
+    const k = { x: 0, y: 1, z: 2 }[axis];
+    const flip = (list) => (Array.isArray(list) ? list.map((v, i) => (i === k ? (typeof v === 'number' ? -v : `-(${v})`) : v)) : list);
+    const out = { ...spec, position: flip(spec.position), from: flip(spec.from), to: flip(spec.to) };
+    if (Array.isArray(spec.rotation)) {
+      // A reflection turns the other two axes' rotations around.
+      out.rotation = spec.rotation.map((v, i) => (i === k ? v : (typeof v === 'number' ? -v : `-(${v})`)));
+    }
+    delete out.mirror;
+    return out;
+  }
+
+  const smoothMin = (a, b, k) => {
+    if (k <= 1e-9) return a < b ? [a, 0] : [b, 1];
+    const h = Math.max(k - Math.abs(a - b), 0) / k;
+    return [Math.min(a, b) - h * h * k * 0.25, a < b ? h * 0.5 : 1 - h * 0.5];
+  };
+
+  // The whole field: shapes folded in order. Returns the distance (and, on request, a blended colour).
+  function sculptField(shapes, blend) {
+    return (x, y, z) => {
+      let d = 0, first = true;
+      for (const s of shapes) {
+        const ds = s.dist(x, y, z);
+        if (first) { d = ds; first = false; continue; }
+        const k = s.blend ?? blend;
+        if (s.op === 'subtract') d = -smoothMin(-d, ds, k)[0];
+        else if (s.op === 'intersect') d = -smoothMin(-d, -ds, k)[0];
+        else d = smoothMin(d, ds, k)[0];
+      }
+      return d;
+    };
+  }
+
+  function sculptColour(shapes, blend, x, y, z, out) {
+    let wr = 0, wg = 0, wb = 0, total = 0;
+    const soft = Math.max(0.004, blend * 0.5);
+    for (const s of shapes) {
+      if (s.op !== 'union' || !s.rgb) continue;
+      const w = Math.exp(-Math.max(0, s.dist(x, y, z)) / soft);
+      wr += s.rgb[0] * w; wg += s.rgb[1] * w; wb += s.rgb[2] * w; total += w;
+    }
+    if (total < 1e-12) { const c = shapes.find((s) => s.rgb)?.rgb ?? [1, 1, 1]; out[0] = c[0]; out[1] = c[1]; out[2] = c[2]; return; }
+    out[0] = wr / total; out[1] = wg / total; out[2] = wb / total;
+  }
+
+  // Naive surface nets over a grid: one vertex per cell the surface crosses, quads between them. Smooth, watertight, and
+  // each vertex is then pulled onto the real surface and shaded with the field's gradient.
+  function surfaceNets(field, min, cells, step) {
+    const [nx, ny, nz] = cells, gx = nx + 1, gy = ny + 1;
+    const at = (i, j, k) => i + gx * (j + gy * k);
+    const values = new Float32Array(gx * gy * (nz + 1));
+    for (let k = 0; k <= nz; k++) for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) values[at(i, j, k)] = field(min[0] + i * step, min[1] + j * step, min[2] + k * step);
+    const cellId = new Int32Array(nx * ny * nz).fill(-1);
+    const cell = (i, j, k) => i + nx * (j + ny * k);
+    const positions = [];
+    const corner = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
+    const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+    const v = new Float32Array(8);
+    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      let mask = 0;
+      for (let c = 0; c < 8; c++) { v[c] = values[at(i + corner[c][0], j + corner[c][1], k + corner[c][2])]; if (v[c] < 0) mask |= 1 << c; }
+      if (mask === 0 || mask === 255) continue;
+      let sx = 0, sy = 0, sz = 0, count = 0;
+      for (const [a, b] of edges) {
+        if ((v[a] < 0) === (v[b] < 0)) continue;
+        const t = v[a] / (v[a] - v[b]);
+        sx += corner[a][0] + (corner[b][0] - corner[a][0]) * t;
+        sy += corner[a][1] + (corner[b][1] - corner[a][1]) * t;
+        sz += corner[a][2] + (corner[b][2] - corner[a][2]) * t;
+        count++;
+      }
+      cellId[cell(i, j, k)] = positions.length / 3;
+      positions.push(min[0] + (i + sx / count) * step, min[1] + (j + sy / count) * step, min[2] + (k + sz / count) * step);
+    }
+    const indices = [];
+    for (let k = 1; k < nz; k++) for (let j = 1; j < ny; j++) for (let i = 1; i < nx; i++) {
+      const here = values[at(i, j, k)] < 0;
+      for (let axis = 0; axis < 3; axis++) {
+        const next = values[at(i + (axis === 0), j + (axis === 1), k + (axis === 2))] < 0;
+        if (here === next) continue;
+        const b = (axis + 1) % 3, c = (axis + 2) % 3;
+        const o = [i, j, k];
+        const pick = (db, dc) => { const q = [...o]; q[b] -= db; q[c] -= dc; return cellId[cell(q[0], q[1], q[2])]; };
+        const quad = [pick(0, 0), pick(1, 0), pick(1, 1), pick(0, 1)];
+        if (quad.some((q) => q < 0)) continue;
+        if (!here) quad.reverse();
+        indices.push(quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]);
+      }
+    }
+    return { positions: Float32Array.from(positions), indices };
+  }
+
+  // spec: { shapes: [part-like shapes], blend, resolution, mirror }. Returns { positions, normals, indices, colors|null }.
+  function sculptMesh(spec, options = {}) {
+    const num = options.num;
+    let list = (Array.isArray(spec?.shapes) ? spec.shapes : []).filter((s) => s && typeof s === 'object').slice(0, 160);
+    const axes = (value) => (Array.isArray(value) ? value : [value]).map((a) => String(a).toLowerCase()).filter((a) => ['x', 'y', 'z'].includes(a));
+    // Mirrors first: every shape that asks (or the whole sculpt) gets its reflection, also across more than one axis.
+    list = list.flatMap((s) => {
+      let copies = [s];
+      for (const axis of [...axes(s.mirror ?? []), ...axes(spec.mirror ?? [])]) copies = copies.flatMap((c) => [c, mirrored(c, axis)]);
+      return copies;
+    });
+    const shapes = list.map((s) => sculptShape(s, num)).filter(Boolean);
+    if (!shapes.length) return null;
+    const sizes = shapes.filter((s) => s.op === 'union').map((s) => s.size).filter((v) => v > 0).sort((a, b) => a - b);
+    const blend = Math.max(0, spec.blend === undefined ? (sizes[Math.floor(sizes.length / 2)] ?? 0.1) * 0.6 : (num ? num(spec.blend, 0.1) : Number(spec.blend) || 0));
+    const field = sculptField(shapes, blend);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const s of shapes) if (s.op === 'union') for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], s.box[k][0]); hi[k] = Math.max(hi[k], s.box[k][1]); }
+    if (!Number.isFinite(lo[0])) return null;
+    const longest = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+    const resolution = clamp(Math.round(Number(spec.resolution) || 96), 24, 180);
+    let step = longest / resolution;
+    const margin = Math.max(blend * 0.6, step * 2) + step * 2;
+    const min = lo.map((v) => v - margin), size = hi.map((v, k) => v + margin - min[k]);
+    // A huge grid is coarsened: about 4 million cells at most.
+    let cells = size.map((v) => Math.max(2, Math.ceil(v / step)));
+    while (cells[0] * cells[1] * cells[2] > 4e6) { step *= 1.15; cells = size.map((v) => Math.max(2, Math.ceil(v / step))); }
+    const net = surfaceNets(field, min, cells, step);
+    if (!net.indices.length) return null;
+    const count = net.positions.length / 3;
+    const normals = new Float32Array(count * 3);
+    const eps = step * 0.5;
+    const colored = shapes.some((s) => s.rgb);
+    const colors = colored ? new Float32Array(count * 3) : null;
+    const rgb = [1, 1, 1];
+    for (let i = 0; i < count; i++) {
+      let x = net.positions[i * 3], y = net.positions[i * 3 + 1], z = net.positions[i * 3 + 2];
+      const gradient = (px, py, pz) => [
+        field(px + eps, py, pz) - field(px - eps, py, pz),
+        field(px, py + eps, pz) - field(px, py - eps, pz),
+        field(px, py, pz + eps) - field(px, py, pz - eps),
+      ];
+      // Two steps toward the surface along the gradient: removes the grid's faint terracing.
+      for (let pass = 0; pass < 2; pass++) {
+        const g = gradient(x, y, z), l = Math.hypot(g[0], g[1], g[2]) || 1;
+        const d = field(x, y, z);
+        const move = clamp(d, -step * 0.75, step * 0.75);
+        x -= (g[0] / l) * move; y -= (g[1] / l) * move; z -= (g[2] / l) * move;
+      }
+      const g = gradient(x, y, z), l = Math.hypot(g[0], g[1], g[2]) || 1;
+      net.positions[i * 3] = x; net.positions[i * 3 + 1] = y; net.positions[i * 3 + 2] = z;
+      normals[i * 3] = g[0] / l; normals[i * 3 + 1] = g[1] / l; normals[i * 3 + 2] = g[2] / l;
+      if (colors) { sculptColour(shapes, blend, x, y, z, rgb); colors.set(rgb, i * 3); }
+    }
+    // The quads were wound by the field's sign; if a mistake turned the skin inside out, turn it back.
+    let volume = 0;
+    const P = net.positions, I = net.indices;
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+      volume += P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) - P[a + 1] * (P[b] * P[c + 2] - P[b + 2] * P[c]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c]);
+    }
+    if (volume < 0) for (let t = 0; t < I.length; t += 3) { const s = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = s; }
+    return { positions: net.positions, normals, indices: Uint32Array.from(I), colors, blend, cells };
+  }
+
   // ----- Surface finishes: the fine relief that makes a material read as real -----
   const finishes = {
     grain: { cells: 96, octaves: 2, depth: 0.55, rough: 0.12, scale: 2.2 },
@@ -449,7 +744,7 @@
     return points.slice(0, total).map((point) => ({ ...point, angle: random() * Math.PI * 2, scale: low + (high - low) * random() }));
   }
 
-  const api = { scatterPoints, photoTriangleLimit, isFlat, isGround, sunFor, fitDistance, beforeToneMapping, resample, loftTriangles, loftGeometry, boxUv, combine, finishes, finishMaps, heightField, studioEquirect, photo };
+  const api = { sculptMesh, sculptShape, isSculptable, scatterPoints, photoTriangleLimit, isFlat, isGround, sunFor, fitDistance, beforeToneMapping, resample, loftTriangles, loftGeometry, boxUv, combine, finishes, finishMaps, heightField, studioEquirect, photo };
   if (typeof module !== 'undefined') module.exports = api;
   if (typeof window !== 'undefined') window.relayD3Craft = api;
 })();
