@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const { app, BrowserWindow, desktopCapturer } = require('electron');
 const { DatabaseSync } = require('node:sqlite');
 
@@ -113,9 +114,14 @@ const conversations = [
     ],
   },
   { id: crypto.randomUUID(), title: 'Add a dark mode toggle', updatedAt: minutes(4), mode: 'code', codeMode: 'review', messages: darkMode, chatMessages: [] },
-  { id: crypto.randomUUID(), title: 'Plan a trip to Kraków', updatedAt: minutes(55), mode: 'chat', codeMode: 'auto', messages: [], chatMessages: trip },
-  { id: crypto.randomUUID(), title: 'Rust ownership explained', updatedAt: minutes(190), mode: 'chat', codeMode: 'auto', messages: [], chatMessages: ownership },
+  { id: crypto.randomUUID(), title: 'Plan a trip to Kraków', updatedAt: minutes(55), mode: 'code', codeMode: 'review', messages: trip, chatMessages: [] },
+  { id: crypto.randomUUID(), title: 'Rust ownership explained', updatedAt: minutes(190), mode: 'code', codeMode: 'review', messages: ownership, chatMessages: [] },
 ];
+
+for (const chat of conversations) {
+  const answer = chat.messages.find((message) => message.role === 'assistant');
+  chat.assignedModel = answer.provider === 'claude' ? { provider: 'claude', model: 'sonnet' } : { provider: answer.provider, model: 'gpt-6-astra' };
+}
 
 function seed() {
   const folder = app.getPath('userData');
@@ -144,9 +150,15 @@ async function windowPicture(win) {
 }
 async function shot(win, name) {
   await delay(900);
-  const image = (await windowPicture(win).catch(() => null)) ?? await win.webContents.capturePage();
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(out, name + '.png'), image.toPNG());
+  const file = path.join(out, name + '.png');
+  // Linux, in a virtual display of its own (Xephyr, Xvfb): the whole display is the picture, browser page included.
+  if (process.env.RELAY_SHOTS_DISPLAY) {
+    execFileSync('python3', ['-c', 'import sys; from PIL import ImageGrab; ImageGrab.grab(xdisplay=sys.argv[1]).save(sys.argv[2])', process.env.RELAY_SHOTS_DISPLAY, file]);
+  } else {
+    const image = (await windowPicture(win).catch(() => null)) ?? await win.webContents.capturePage();
+    fs.writeFileSync(file, image.toPNG());
+  }
   console.log('saved', name);
 }
 const openSession = (title) => `(() => { const row = [...document.querySelectorAll('.home-session')].find((item) => item.textContent.includes(${JSON.stringify(title)})); row?.click(); return Boolean(row); })()`;
@@ -198,13 +210,13 @@ app.whenReady().then(async () => {
     if (!win) throw new Error('no window');
     win.webContents.on('console-message', (event, ...rest) => { const level = event?.level ?? rest[0]; const message = String(event?.message ?? rest[1] ?? ''); if (level === 'error' || level === 3) console.log('console error:', message.slice(0, 200)); });
     win.webContents.on('did-fail-load', (_event, code, description, url) => console.log('load failed:', code, description, String(url).slice(0, 160)));
-    win.setBounds({ x: 40, y: 40, width: 1360, height: 860 });
+    win.setBounds({ x: 0, y: 0, width: 1920, height: 1032 });
     win.show();
     win.setAlwaysOnTop(true);
     win.focus();
     await delay(7000);
-    // the slate theme (formerly "opencode") for every picture
-    await js(win, `(() => { const select = document.getElementById('app-theme'); select.value = 'slate'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    // the Graphite theme for every picture
+    await js(win, `(() => { const select = document.getElementById('app-theme'); select.value = 'graphite'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await delay(800);
 
     // Home and the conversations
@@ -267,12 +279,14 @@ app.whenReady().then(async () => {
     // The whiteboard with its shapes (drawn with real mouse input)
     const box = await js(win, `(() => { const c = document.querySelector('#whiteboard-panel canvas'); const r = c.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
     if (box) {
+      // DevTools input takes page coordinates at any display scale (sendInputEvent missed the board on a scaled Linux screen).
+      const wc = win.webContents;
+      if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+      const mouse = (type, x, y) => wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, x: Math.round(x), y: Math.round(y), button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
       const sendDrag = async (x1, y1, x2, y2) => {
-        const wc = win.webContents;
-        wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x1), y: Math.round(y1) });
-        wc.sendInputEvent({ type: 'mouseDown', x: Math.round(x1), y: Math.round(y1), button: 'left', clickCount: 1 });
-        for (let step = 1; step <= 6; step++) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x1 + (x2 - x1) * step / 6), y: Math.round(y1 + (y2 - y1) * step / 6), button: 'left' }); await delay(20); }
-        wc.sendInputEvent({ type: 'mouseUp', x: Math.round(x2), y: Math.round(y2), button: 'left', clickCount: 1 });
+        await mouse('mousePressed', x1, y1);
+        for (let step = 1; step <= 6; step++) { await mouse('mouseMoved', x1 + (x2 - x1) * step / 6, y1 + (y2 - y1) * step / 6); await delay(20); }
+        await mouse('mouseReleased', x2, y2);
         await delay(120);
       };
       await js(win, `document.getElementById('board-fill')?.click()`);
@@ -291,7 +305,7 @@ app.whenReady().then(async () => {
       await shot(win, 'whiteboard-shapes');
     }
 
-    await openNew(win, '3D Design', 6000);
+    await openNew(win, '3D Design', 20000); // the 3D engine is slow to start without a graphics card
     await shot(win, '3d-design');
     await openNew(win, 'PCB Design', 6000);
     await shot(win, 'pcb-design');
@@ -300,6 +314,8 @@ app.whenReady().then(async () => {
     await openNew(win, 'Code Editor', 4500);
     await shot(win, 'code-editor');
     await openNew(win, 'Virtual machine', 3500);
+    // Whether this computer has VirtualBox is not part of the picture.
+    await js(win, `document.getElementById('vm-notice').hidden = true`);
     await shot(win, 'virtual-machine');
 
     // Settings, providers and connectors from home
