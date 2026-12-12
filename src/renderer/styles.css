@@ -764,6 +764,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
   overflow: hidden;
 }
 .model-menu:popover-open { display: grid; }
+.model-menu, .model-menu * { scrollbar-width: none; }   /* still scrolls, without a bar */
 @media (prefers-reduced-motion: no-preference) {
   .model-menu:popover-open { animation: menu-in 140ms cubic-bezier(.2,.8,.25,1); }
   @keyframes menu-in { from { opacity: 0; transform: translateY(6px) scale(.985); } }
