@@ -38,7 +38,7 @@ const claudeFallbackModels = [
 // Agents report only the models the account may use. Models seen before (or known to exist) that are missing from the list
 // stay visible with a lock, so it is clear they are gone with the plan. What was not seen for 90 days is forgotten.
 const knownModels = {
-  codex: [['gpt-6.2-sol', 'GPT-6.2-Sol'], ['gpt-6.2-astra', 'GPT-6.2-Astra'], ['gpt-6.1-terra', 'GPT-6.1 Terra'], ['gpt-6.1-sol', 'GPT-6.1-Sol'], ['gpt-6-astra', 'GPT-6-Astra'], ['gpt-6-sol', 'GPT-6-Sol']],
+  codex: [['gpt-6.3-astra', 'GPT-6.3-Astra'], ['gpt-6.2-sol', 'GPT-6.2-Sol'], ['gpt-6.2-astra', 'GPT-6.2-Astra'], ['gpt-6.1-terra', 'GPT-6.1 Terra'], ['gpt-6.1-sol', 'GPT-6.1-Sol'], ['gpt-6-astra', 'GPT-6-Astra'], ['gpt-6-sol', 'GPT-6-Sol'], ['gpt-6-luna', 'GPT-6-Luna'], ['gpt-5.6-luna', 'GPT-5.6-Luna']],
 };
 const lockedReason = 'Not available for your account or current plan.';
 function withLocked(id, models, remembered = {}, now = Date.now()) {

@@ -76,7 +76,7 @@ function loadReferencePrices(force = false) {
 
 function messageCost(usage) {
   const { provider, model } = usage;
-  if (!provider || !model || provider === 'local') return null;
+  if (!provider || !model || provider === 'local' || (usage.partial && !usage.input && !usage.output)) return null;
   const [input, cached, cacheWrite, output] = usageTokenCounts(usage);
   return usageCosts({ provider, model, input, cached, cacheWrite, output }, usageRates, referencePrices)?.reduce((total, cost) => total + cost, 0) ?? null;
 }
@@ -122,7 +122,8 @@ function showMessageUsage(row, usage) {
   const helperCosts = helpers.map((entry) => messageCost(entry));
   const cost = mainCost === null && helperCosts.every((value) => value === null) ? null : (mainCost ?? 0) + helperCosts.reduce((sum, value) => sum + (value ?? 0), 0);
   const costText = cost === null ? '' : cost === 0 ? 'Free' : money(cost);
-  meta.textContent = `${usageFormat.format(total)} tokens${costText ? ' · ' + costText : ''}`;
+  const tokenText = usage.partial && !total ? 'Usage unavailable' : `${usageFormat.format(total)} tokens`;
+  meta.textContent = tokenText + (costText ? ' · ' + costText : '');
   if (usage.at) {
     let when = bar.querySelector('.message-date');
     if (!when) { when = document.createElement('span'); when.className = 'message-date'; bar.append(when); }
@@ -132,7 +133,7 @@ function showMessageUsage(row, usage) {
   const breakdown = helpers.length ? '\n' + [['Main agent', usage, mainCost], ...helpers.map((entry, index) => ['Subagent', entry, helperCosts[index]])]
     .map(([label, entry, price]) => `${label} (${(typeof modelDisplay === 'function' ? modelDisplay(entry.model, entry.provider).label : entry.model)}): ${usageFormat.format((entry.input ?? 0) + (entry.output ?? 0))} tokens${price === null ? '' : ' \u00b7 ' + money(price)}`).join('\n') : '';
   meta.title = `${new Intl.NumberFormat('en').format(usage.input ?? 0)} input · ${new Intl.NumberFormat('en').format(usage.output ?? 0)} output${usage.seconds ? ` · ${usage.seconds}s` : ''}${costText ? `
-Estimated cost ${costText}${cost && cost < 0.0001 ? ' (under $0.0001)' : ''}, from your Usage rates or OpenRouter's published list prices for this model` : ''}` + breakdown;
+Estimated cost ${costText}${cost && cost < 0.0001 ? ' (under $0.0001)' : ''}, from your Usage rates or OpenRouter's published list prices for this model` : ''}` + breakdown + (usage.partial ? '\nUsage reported before interruption. The provider may report additional usage separately.' : '');
 }
 
 function actionButton(icon, label, handler) {
@@ -602,7 +603,7 @@ function renderGreeting() {
   const empty = chatLog.hidden;
   greeting.hidden = !empty;
   if (!empty) return;
-  if (composer.dataset.mode === 'chat' && currentConversation.incognito) {
+  if (currentConversation.incognito) {
     swapGreeting('incognito', wasHidden);
     const icon = document.createElement('i');
     icon.className = 'ph-fill ph-ghost';
@@ -610,7 +611,7 @@ function renderGreeting() {
     const label = document.createElement('span');
     label.textContent = 'Incognito chat';
     const note = document.createElement('small');
-    note.textContent = 'Not saved to history and no memory is used. It disappears when you leave it.';
+    note.textContent = 'Not saved to history, no memory and no access to your files. It disappears when you leave it.';
     greeting.replaceChildren(icon, label, note);
     return;
   }

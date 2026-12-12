@@ -49,6 +49,7 @@
     <script src="context-compaction.js" defer></script>
     <script src="activity-view.js" defer></script>
     <script src="file-reader.js" defer></script>
+    <script src="media-input.js" defer></script>
     <script src="chat.js" defer></script>
     <script src="composer-tools.js" defer></script>
     <script src="terminal-view.js" defer></script>
@@ -984,6 +985,7 @@
           <div class="settings-card">
             <label class="setting-row"><span>Default session mode<small>The mode a new session starts in.</small></span><select id="default-code-mode"><option value="plan">Plan</option><option value="ask">Ask</option><option value="review">Review</option><option value="auto" selected>Auto</option></select></label>
             <label class="setting-row"><span>Web and browser access<small>Whether the agent may search the web and use the browser.</small></span><select id="code-web"><option value="mode">Automatic</option><option value="ask">Always ask</option><option value="off">Off</option></select></label>
+            <label class="setting-row"><span>Codex Fast mode<small>Codex models that offer it answer about twice as fast, for more usage. Applies to the next message.</small></span><input id="codex-fast" type="checkbox" class="switch"></label>
             <label class="setting-row"><span>Load tools on demand<small>Start each request with the basic tools and load the web, browser, charts, whiteboard or machine tools only when the task needs them. Saves tokens; turn off if a model does not call them.</small></span><input id="lazy-tools" type="checkbox" class="switch" checked></label>
           </div>
         </section>

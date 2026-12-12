@@ -1,6 +1,7 @@
 // Runs the Codex and Claude Code CLIs as agents. Both reuse the user's own CLI sign-in
 // (ChatGPT or Claude subscription), so no API key is needed, the same way T3 Code connects them.
 const { app } = require('electron');
+const { imageActivityLabel } = require('./image-gen.cjs');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -88,6 +89,7 @@ function createCliAgents({ describeWidget } = {}) {
     if (sessionsFile) fs.writeFile(sessionsFile, JSON.stringify({ sessions: [...sessions], partial: [...partial], notes: [...sentNotes], sizes: [...sessionSize] }), () => {});
   }
   const reasoningCache = new Map();
+  const codexModelInfo = new Map(); // Codex model id -> { audio: takes audio input, fast: has the Fast speed tier, isDefault }
   const claudeThinkingOff = new Set();
   // `--effort ultracode` needs Claude Code 2.1.203 or later.
   const claudeKnowsUltracode = (version) => {
@@ -100,12 +102,41 @@ function createCliAgents({ describeWidget } = {}) {
     return result.ok ? result.stdout.split(/\r?\n/).map((line) => line.trim()).find((line) => line && (!windows || /\.(exe|cmd)$/i.test(line))) : '';
   }
 
+  const codexVersions = new Map(); // binary path -> [major, minor, patch] (0 when it cannot be read)
+  async function codexVersion(binary) {
+    if (codexVersions.has(binary)) return codexVersions.get(binary);
+    const text = (await run(binary, ['--version'], { timeout: 8000 })).stdout;
+    const found = text.match(/(\d+)\.(\d+)\.(\d+)/);
+    const version = found ? found.slice(1).map(Number) : [0, 0, 0];
+    codexVersions.set(binary, version);
+    return version;
+  }
+  async function newestCodex(onPath) {
+    const places = [onPath];
+    if (!windows) places.push('/usr/lib/chatgpt/resources/codex', '/opt/ChatGPT/resources/codex', path.join(os.homedir(), '.codex', 'plugins', '.plugin-appserver', 'codex'));
+    let best = '';
+    let bestVersion = [-1, 0, 0];
+    for (const place of places) {
+      if (!place || !fs.existsSync(place)) continue;
+      const version = await codexVersion(place);
+      const newer = version[0] - bestVersion[0] || version[1] - bestVersion[1] || version[2] - bestVersion[2];
+      if (newer > 0) { best = place; bestVersion = version; }
+    }
+    return best;
+  }
+
   async function findBinary(id) {
     const custom = expandHome(settingsFor(id).binary);
     // Antigravity's setting used to be the folder of its app; that is not the CLI.
     const folder = id === 'antigravity' && custom && fs.existsSync(custom) && fs.statSync(custom).isDirectory();
     if (custom && !folder) return fs.existsSync(custom) ? custom : '';
     const onPath = await which({ xai: 'grok', antigravity: 'agy' }[id] ?? id);
+    // The models an account is offered depend on the version of the Codex CLI that asks, so an old copy on PATH hides new models.
+    // The newest copy on this computer (the ChatGPT or Codex desktop app ships one) is used.
+    if (id === 'codex') {
+      const newest = await newestCodex(onPath);
+      if (newest) return newest;
+    }
     if (onPath) return onPath;
     const candidates = [];
     if (id === 'xai') candidates.push(path.join(os.homedir(), '.grok', 'bin', windows ? 'grok.exe' : 'grok'));
@@ -251,6 +282,7 @@ function createCliAgents({ describeWidget } = {}) {
         : account?.type === 'apiKey' ? 'API key' : '';
       const models = (results['model/list']?.data ?? []).filter((model) => !model.hidden).map((model) => {
         reasoningCache.set(model.id, (model.supportedReasoningEfforts ?? []).map((entry) => entry.reasoningEffort));
+        codexModelInfo.set(model.id, { audio: (model.inputModalities ?? []).includes('audio'), fast: (model.serviceTiers ?? []).some((tier) => tier.id === 'priority'), isDefault: model.isDefault === true });
         return { id: model.id, displayName: model.displayName || model.id, description: model.description, isDefault: model.isDefault };
       });
       return { ...base, available: true, version, authenticated: Boolean(account), models, plan: account?.planType ?? '',
@@ -323,7 +355,8 @@ function createCliAgents({ describeWidget } = {}) {
     }
     const key = id === 'claude' ? 'claude:' + model : model;
     if (!reasoningCache.has(key)) await status(id).catch(() => {});
-    return reasoningCache.get(key) ?? (id === 'claude' ? ['low', 'medium', 'high'] : ['low', 'medium', 'high']);
+    if (id === 'xai') return ['low', 'medium', 'high', 'xhigh']; // the levels Grok CLI accepts for --effort
+    return reasoningCache.get(key) ?? ['low', 'medium', 'high'];
   }
 
   // A saved chat keeps what the user typed, cut to 16,000 characters: the key uses the same form, so it survives a restart.
@@ -345,7 +378,7 @@ function createCliAgents({ describeWidget } = {}) {
 
   // Runs one turn. `messages` is the Relay transcript; the CLI keeps its own session, so a
   // follow-up only sends the newest prompt when the earlier transcript matches the session.
-  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks }) {
+  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, noFiles = false }) {
     const value = await status(id);
     if (!value.available || (!value.authenticated && !value.launchable)) throw new Error(value.detail);
     if (!value.enabled) throw new Error(`${agents[id].name} is turned off in Settings → Providers.`);
@@ -357,6 +390,7 @@ function createCliAgents({ describeWidget } = {}) {
     let resumeId = incognito ? undefined : findSession(id, sessionModel, cwd, history);
     if (resumeId && resumeLimit[id] && (sessionSize.get(resumeId) ?? 0) > resumeLimit[id]) resumeId = undefined;
     const images = resumeId ? latest.images || [] : messages.flatMap(message => message.images || []);
+    const audio = latest.audio || []; // recordings sent with this message only
     const current = latest.promptText && latest.promptText !== latest.content ? latest.promptText + '\n\n' + latest.content : latest.content;
     const fresh = !resumeId && history.length > 0;
     const note = prepareNote(systemNote, resumeId ? sentNotes.get(resumeId) : undefined);
@@ -391,7 +425,7 @@ function createCliAgents({ describeWidget } = {}) {
     }
     // Claude Code gets the rule in its own system prompt (runClaude).
     if (!worker && taskTools[id]) relayInstructions = [relayInstructions, taskRule(taskTools[id])].filter(Boolean).join('\n\n');
-    const options = { model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, incognito, webPolicy, steering, record, worker, openTasks,
+    const options = { model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, audio, fast, incognito, noFiles, webPolicy, steering, record, worker, openTasks,
       progress: (text) => { written += text; progress(text); },
       onSession: (sessionId) => { if (sessionId && sessionId !== liveSession) { liveSession = sessionId; remember(sessionId, '', false); } } };
     let result;
@@ -435,7 +469,7 @@ function createCliAgents({ describeWidget } = {}) {
     }
     // Messages the user sent while the agent worked are part of this session's history.
     remember(result.sessionId, result.content, true);
-    if (result.sessionId && Number(result.contextTokens) > 0) { sessionSize.set(result.sessionId, Number(result.contextTokens)); saveSessions(); }
+    if (!incognito && result.sessionId && Number(result.contextTokens) > 0) { sessionSize.set(result.sessionId, Number(result.contextTokens)); saveSessions(); }
     return { ...result, toolLog: toolLog.list() };
   }
 
@@ -457,7 +491,7 @@ function createCliAgents({ describeWidget } = {}) {
     return null;
   }
 
-  async function runGrok({ binary, model, mode, cwd, prompt, resumeId, signal, progress, report, webPolicy, images = [] }) {
+  async function runGrok({ binary, model, think, mode, cwd, prompt, resumeId, signal, progress, report, webPolicy, images = [] }) {
     signal.throwIfAborted();
     // Relay's mode decides what Grok may do: Auto lets it edit files and run commands (all built-in tools,
     // approved up front); Plan, Ask and Review are read-only, because a headless Grok cannot ask Relay
@@ -478,6 +512,7 @@ function createCliAgents({ describeWidget } = {}) {
     }
     if (!web) args.push('--disable-web-search');
     if (model !== 'default') args.push('--model', model);
+    if (['low', 'medium', 'high', 'xhigh'].includes(think)) args.push('--effort', think); // what `grok --effort` accepts
     if (resumeId) args.push('--resume', resumeId);
     const modeNote = {
       auto: 'You are working in Relay\'s Auto mode in the user\'s workspace: you may edit files and run commands to complete the task. Summarize what you actually changed.',
@@ -550,11 +585,36 @@ function createCliAgents({ describeWidget } = {}) {
       return file;
     });
   }
+  // Recordings sent with a message ({ data: base64, ext }) are written to the temp folder for Codex to read (wav, mp3, m4a, webm, ogg).
+  function audioFiles(recordings) {
+    if (!recordings?.length) return [];
+    const directory = path.join(app.getPath('temp'), 'relay-attachments');
+    fs.mkdirSync(directory, { recursive: true });
+    return recordings.slice(0, 4).map((recording, index) => {
+      const extension = ['wav', 'mp3', 'm4a', 'webm', 'ogg'].includes(recording.ext) ? recording.ext : 'wav';
+      const file = path.join(directory, `${Date.now()}-${index}.${extension}`);
+      fs.writeFileSync(file, Buffer.from(recording.data, 'base64'));
+      return file;
+    });
+  }
 
   // Codex searches the web with its own native tool; Relay's web policy decides whether that is on.
   const codexSearchArgs = (webPolicy) => ['-c', `web_search="${webPolicy === 'off' || webPolicy === 'ask' ? 'disabled' : 'live'}"`];
 
   const codexChatArgs = (mode) => mode === 'chat' ? ['-c', 'features.shell_tool=false', '-c', 'features.unified_exec=false'] : [];
+
+  // A chat without file access (incognito): everything in Codex that can reach the disk or run something is switched off,
+  // including the MCP servers of the user's own Codex config.
+  function codexNoFileArgs(noFiles) {
+    if (!noFiles) return [];
+    const home = expandHome(settingsFor('codex').home) || process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+    let config = '';
+    try { config = fs.readFileSync(path.join(home, 'config.toml'), 'utf8'); } catch {}
+    const servers = [...new Set([...config.matchAll(/^\s*\[mcp_servers\.("[^"]+"|[\w-]+)/gm)].map((match) => match[1]))].filter((name) => name !== 'relay');
+    const off = ['shell_tool', 'unified_exec', 'code_mode_host', 'view_image', 'apps', 'plugins', 'computer_use', 'browser_use', 'browser_use_external',
+      'in_app_browser', 'multi_agent', 'multi_agent_v2', 'hooks', 'image_generation', 'tool_suggest', 'goals', 'workspace_dependencies'];
+    return [...off.map((name) => `features.${name}=false`), ...servers.map((name) => `mcp_servers.${name}.enabled=false`)].flatMap((value) => ['-c', value]);
+  }
 
   function codexMcpArgs(mcp) {
     if (!mcp) return [];
@@ -575,10 +635,14 @@ function createCliAgents({ describeWidget } = {}) {
     else if (type === 'commandExecution') record({ tool: 'Shell', input: { command: item.command }, result: String(item.aggregatedOutput ?? item.aggregated_output ?? ''), error: Boolean(item.exitCode ?? item.exit_code) });
   }
 
-  async function runCodexAppServer({ model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, incognito, webPolicy, steering, record, onSession }) {
+  async function runCodexAppServer({ model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession }) {
     const attached = imageFiles(inputImages);
+    const info = codexModelInfo.get(model) ?? [...codexModelInfo.values()].find((entry) => entry.isDefault) ?? {};
+    // Recordings go to a model that takes audio; for another one the user is told, not left to think it was heard.
+    const recordings = info.audio === false ? [] : audioFiles(inputAudio);
+    const audioNotice = inputAudio.length && info.audio === false ? 'This Codex model does not take audio, so the recording was not sent. Choose GPT-6.3 Astra to have recordings listened to.' : '';
     const binary = (await status('codex')).binaryPath;
-    const serverArgs = ['app-server', ...codexChatArgs(mode), ...codexMcpArgs(mcp), ...codexSearchArgs(webPolicy)];
+    const serverArgs = ['app-server', ...codexChatArgs(mode), ...codexNoFileArgs(noFiles), ...codexMcpArgs(mcp), ...codexSearchArgs(webPolicy)];
     const runStarted = Date.now();
     let firstOutput = null;
     let toolSteps = 0;
@@ -656,6 +720,10 @@ function createCliAgents({ describeWidget } = {}) {
             reasoningHasContent = true;
             report({ thinkingText: summary });
           }
+        } else if (!summary && thinkingShown && !reasoningHasContent && !(item.id && streamedReasoningItems.has(item.id))) {
+          // OpenAI sends GPT-6 models' thinking as an empty item, so there is nothing to open: say so instead of an empty block.
+          reasoningHasContent = true;
+          report({ thinkingText: 'OpenAI does not share this model’s thinking: Codex receives an empty summary for it, so there is no text to show. The time and tokens it spent thinking are still counted.' });
         } else if (summary && !(item.id && streamedReasoningItems.has(item.id))) {
           if (!thinkingShown) {
             thinkingShown = true;
@@ -667,7 +735,9 @@ function createCliAgents({ describeWidget } = {}) {
           report({ thinkingText: summary });
         }
       } else if (item.type === 'imageGeneration') {
-        if (started) report({ imageProgress: { id: item.id, started: Date.now() } });
+        if (started) report({ imageProgress: {
+          id: item.id, started: Date.now(), generator: 'codex', liveLabel: imageActivityLabel({ id: 'codex' }),
+        } });
         else {
           const result = typeof item.result === 'string' && item.result.length > 100 ? item.result : null;
           const file = item.savedPath && fs.existsSync(item.savedPath) ? item.savedPath : null;
@@ -725,10 +795,10 @@ function createCliAgents({ describeWidget } = {}) {
           onItem(true, params.item);
         } else if (message.method === 'item/completed') onItem(false, params.item);
         else if (message.method === 'thread/tokenUsage/updated') {
+          // Usage replayed while resuming a thread belongs to an earlier turn.
+          if (!turnSent || (turnId && params.turnId && params.turnId !== turnId)) continue;
           usage = params.tokenUsage ?? params.usage ?? usage;
-          // "total" counts the whole thread and "last" only the latest model request. Before the
-          // first request of this turn, the thread had total - last; replays at resume are ignored.
-          if (turnSent && !usageBaseline && usage?.total && usage?.last) usageBaseline = subtractUsage(usage.total, usage.last);
+          if (!usageBaseline && usage?.total && usage?.last) usageBaseline = subtractUsage(usage.total, usage.last);
         }
         else if (message.method === 'thread/compacted') compacted = true;
         else if (message.method === 'turn/plan/updated') report({ todos: (Array.isArray(params.plan) ? params.plan : []).map((step) => ({ content: String(step?.step ?? ''), status: step?.status === 'inProgress' ? 'in_progress' : step?.status })) });
@@ -742,9 +812,11 @@ function createCliAgents({ describeWidget } = {}) {
     const exited = new Promise((resolve) => child.on('close', resolve));
     exited.then(() => finishTurn());
     child.on('error', (error) => { failure = error.message; finishTurn(); });
+    let abortTimer;
     const abort = () => {
       if (threadId && turnId) call('turn/interrupt', { threadId, turnId }).catch(() => {});
-      setTimeout(kill, 400);
+      // Give app-server a chance to send its last token usage and acknowledge the interrupt.
+      abortTimer = setTimeout(kill, 1500);
     };
     signal.addEventListener('abort', abort, { once: true });
     try {
@@ -767,11 +839,13 @@ function createCliAgents({ describeWidget } = {}) {
       for (const [, name, path] of mentions) input.push({ type: 'mention', name, path });
       turnSent = true;
       const turn = await call('turn/start', {
-        threadId, input: [...input, ...attached.map((file) => ({ type: 'localImage', path: file }))], cwd, approvalPolicy: 'never',
+        threadId, input: [...input, ...attached.map((file) => ({ type: 'localImage', path: file })), ...recordings.map((file) => ({ type: 'localAudio', path: file }))], cwd, approvalPolicy: 'never',
         sandboxPolicy: sandbox === 'read-only' ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false },
         ...(model && model !== 'default' && { model }),
         ...(typeof think === 'string' && think !== 'off' && { effort: think }),
         ...(think !== 'off' && { summary: 'auto' }),
+        // Fast mode: the "priority" service tier, about twice the speed for more usage, on the models that offer it.
+        ...(fast && info.fast && { serviceTier: 'priority' }),
       });
       turnId = turn?.turn?.id ?? null;
       // turn/steer adds input to the running turn; Codex takes it in at its next step (after the tool that is running).
@@ -784,14 +858,18 @@ function createCliAgents({ describeWidget } = {}) {
         return true;
       };
       await turnDone;
-      signal.throwIfAborted();
+    } catch (error) {
+      if (!signal.aborted) throw error;
     } finally {
+      clearTimeout(abortTimer);
       if (steering) steering.handler = null;
       signal.removeEventListener('abort', abort);
       try { child.stdin.end(); } catch { /* Already closed. */ }
       kill();
+      if (noFiles) discard(...attached, ...recordings);
     }
-    if (failure && !content && !images.length) throw new Error('Codex: ' + failure);
+    if (noFiles && threadId) discard(codexPictures(threadId)); // already read into `images`
+    if (!signal.aborted && failure && !content && !images.length) throw new Error('Codex: ' + failure);
     const last = usage?.last ?? usage?.total ?? usage ?? {};
     const totals = usageBaseline && usage?.total ? subtractUsage(usage.total, usageBaseline) : last;
     const runMs = Date.now() - (firstOutput ?? runStarted);
@@ -804,7 +882,7 @@ function createCliAgents({ describeWidget } = {}) {
       contextWindow: number(usage?.modelContextWindow, usage?.model_context_window) || null,
       steps: toolSteps, generationMs: runMs,
       outputTokens: number(totals.outputTokens, totals.output_tokens) + number(totals.reasoningOutputTokens, totals.reasoning_output_tokens),
-      notice: failure || undefined,
+      notice: failure || audioNotice || undefined,
     };
   }
 
@@ -841,6 +919,12 @@ function createCliAgents({ describeWidget } = {}) {
     });
   }
 
+  // For an incognito chat the temporary copies of attachments and pictures are deleted as soon as the turn is over.
+  const discard = (...paths) => {
+    for (const file of paths) try { fs.rmSync(file, { recursive: true, force: true }); } catch { /* best effort */ }
+  };
+  const codexPictures = (threadId) => path.join(expandHome(settingsFor('codex').home) || process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images', threadId);
+
   async function collectImages(threadId, since) {
     if (!threadId) return [];
     const home = expandHome(settingsFor('codex').home) || process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
@@ -860,18 +944,19 @@ function createCliAgents({ describeWidget } = {}) {
     return images.sort((a, b) => a.mtime - b.mtime).slice(-8).map(({ mtime, ...image }) => image);
   }
 
-  async function runCodex({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, mcp, images: inputImages, incognito, webPolicy, record, onSession }) {
+  async function runCodex({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, mcp, images: inputImages, incognito, noFiles, webPolicy, record, onSession }) {
     const binary = (await status('codex')).binaryPath;
     const started = Date.now();
     const sandbox = mode === 'auto' ? 'workspace-write' : 'read-only';
     const relayMcp = mcp ? { ...mcp, env: { ...mcp.env, RELAY_MCP_LIMITED: '1' } } : null;
-    const args = ['exec', '--json', '--skip-git-repo-check', '-s', sandbox, '-C', cwd, ...codexChatArgs(mode), ...codexMcpArgs(relayMcp), ...codexSearchArgs(webPolicy)];
+    const args = ['exec', '--json', '--skip-git-repo-check', '-s', sandbox, '-C', cwd, ...codexChatArgs(mode), ...codexNoFileArgs(noFiles), ...codexMcpArgs(relayMcp), ...codexSearchArgs(webPolicy)];
     if (incognito) args.push('--ephemeral');
     if (model && model !== 'default') args.push('-m', model);
     if (typeof think === 'string' && think !== 'off') args.push('-c', `model_reasoning_effort="${think}"`);
     if (think !== 'off') args.push('-c', 'model_reasoning_summary="auto"');
     if (resumeId) args.push('resume', resumeId);
-    for (const file of imageFiles(inputImages)) args.push("-i", file);
+    const attached = imageFiles(inputImages);
+    for (const file of attached) args.push("-i", file);
     args.push('-');
     let content = '';
     let sessionId = resumeId;
@@ -924,10 +1009,11 @@ function createCliAgents({ describeWidget } = {}) {
           }
         } else if (item.type === 'error') failure ||= item.message;
       },
-    });
+    }).finally(() => { if (noFiles) discard(...attached); });
     if (failure && !content && !(await collectImages(sessionId, started)).length) throw new Error('Codex: ' + failure);
     if (code !== 0 && !content) throw new Error('Codex exited with code ' + code + (stderr.trim() ? ': ' + stderr.trim().split('\n').at(-1).slice(0, 300) : '.'));
     const images = await collectImages(sessionId, started);
+    if (noFiles && sessionId) discard(codexPictures(sessionId));
     if (images.length) report({ label: `Using Image · Generated ${images.length} Image${images.length === 1 ? '' : 's'}` });
     return { content, sessionId, images, inputTokens: usage.input_tokens ?? 0, outputTokens: (usage.output_tokens ?? 0) + (usage.reasoning_output_tokens ?? 0), notice: failure || undefined };
   }
@@ -966,7 +1052,7 @@ function createCliAgents({ describeWidget } = {}) {
     }
   }
 
-  async function runClaude({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, steering, record, onSession, worker }) {
+  async function runClaude({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker }) {
     // Windows of connector results being looked up; the turn ends when they are in.
     const windows_ = [];
     const tempFiles = [];
@@ -984,14 +1070,17 @@ function createCliAgents({ describeWidget } = {}) {
     const input = userLine(prompt, images ?? []);
     const waiting = [];
     let claudeChild = null;
-    const appendPrompt = [relayInstructions, planRule].filter(Boolean).join('\n\n');
+    const appendPrompt = [relayInstructions, worker !== 'answer' && planRule].filter(Boolean).join('\n\n');
     if (appendPrompt) {
       const promptFile = writeTempArgFile('prompt', appendPrompt, 'txt', tempFiles);
       if (promptFile) args.push('--append-system-prompt-file', promptFile);
       else args.push('--append-system-prompt', appendPrompt);
     }
 
-    args.push('--tools', claudeTools(mode));
+    args.push('--tools', worker === 'answer' ? '' : noFiles ? 'ToolSearch,TodoWrite,WebSearch,WebFetch' : claudeTools(mode));
+    // No file access: none of the user's connectors, plugins, skills or hooks, which could open files for the model.
+    if (noFiles) args.push('--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands');
+    if (worker === 'answer') args.push('--strict-mcp-config', '--disable-slash-commands');
     if (mcp) {
       const mcpJson = JSON.stringify({ mcpServers: { relay: { type: 'stdio', ...mcp } } });
       const mcpFile = writeTempArgFile('mcp', mcpJson, 'json', tempFiles);
@@ -1021,7 +1110,14 @@ function createCliAgents({ describeWidget } = {}) {
       ...(think === 'off' && claudeThinkingOff.has(model) && { MAX_THINKING_TOKENS: '0' }) });
     let content = '';
     let sessionId = resumeId;
-    let usage = {};
+    let usage;
+    const usageByMessage = new Map();
+    let streamingMessageId;
+    const recordUsage = (id, fields) => {
+      if (!id || !fields) return;
+      lastCall = { ...usageByMessage.get(id), ...fields };
+      usageByMessage.set(id, lastCall);
+    };
     let failure = '';
     let thinkingShown = false;
     let streamedThinkingThisMsg = false;
@@ -1070,10 +1166,13 @@ function createCliAgents({ describeWidget } = {}) {
           const inner = event.event ?? {};
           if (event.parent_tool_use_id) return;
           if (inner.type === 'message_start') {
+            streamingMessageId = inner.message?.id;
+            recordUsage(streamingMessageId, inner.message?.usage);
             newMessage = true;
             streamedThinkingThisMsg = false;
             firstOutput ??= Date.now();
           }
+          if (inner.type === 'message_delta') recordUsage(streamingMessageId, inner.usage);
           if (inner.type === 'content_block_delta' && inner.delta?.type === 'text_delta') {
             const text = (newMessage && content ? '\n\n' : '') + inner.delta.text;
             newMessage = false;
@@ -1097,7 +1196,7 @@ function createCliAgents({ describeWidget } = {}) {
             thoughtBuffer = '';
           }
         } else if (event.type === 'assistant' && !event.parent_tool_use_id) {
-          if (event.message?.usage) lastCall = event.message.usage;
+          recordUsage(event.message?.id ?? streamingMessageId, event.message?.usage);
           for (const block of event.message?.content ?? []) {
             if (block.type === 'thinking' && block.thinking && !streamedThinkingThisMsg) {
               const clean = String(block.thinking).trim();
@@ -1160,7 +1259,7 @@ function createCliAgents({ describeWidget } = {}) {
           // The turn is over: no more messages can be taken in.
           if (steering) steering.handler = null;
           try { claudeChild?.stdin.end(); } catch { /* already closed */ }
-          usage = event.usage ?? {};
+          usage = event.usage;
           modelUsage = event.modelUsage ?? modelUsage;
           if (event.is_error) failure = String(event.result ?? event.subtype ?? 'Claude reported an error.');
           if (!content && typeof event.result === 'string' && !event.is_error) {
@@ -1171,19 +1270,29 @@ function createCliAgents({ describeWidget } = {}) {
         }
       },
     }));
+    } catch (error) {
+      if (!signal.aborted) throw error;
     } finally {
       cleanupTempFiles(tempFiles);
     }
     if (steering) steering.handler = null;
-    if (windows_.length) await Promise.race([Promise.all(windows_), new Promise((resolve) => setTimeout(resolve, 30000).unref?.())]);
-    if (!sawRejectedLimit && (failure || (code !== 0 && !content))) {
+    if (!signal.aborted && windows_.length) await Promise.race([Promise.all(windows_), new Promise((resolve) => setTimeout(resolve, 30000).unref?.())]);
+    if (!signal.aborted && !sawRejectedLimit && (failure || (code !== 0 && !content))) {
       let prev = null;
       try { prev = JSON.parse(fs.readFileSync(claudeLimitsFile, 'utf8'))?.info ?? null; } catch { /* ignore */ }
       const parsedLimit = parseClaudeLimitError(failure || stderr, prev);
       if (parsedLimit) saveClaudeLimits(parsedLimit);
     }
-    if (failure && !content) throw new Error('Claude Code: ' + failure.slice(0, 500));
-    if (code !== 0 && !content) throw new Error('Claude Code exited with code ' + code + (stderr.trim() ? ': ' + stderr.trim().split('\n').at(-1).slice(0, 300) : '.'));
+    if (!signal.aborted && failure && !content) throw new Error('Claude Code: ' + failure.slice(0, 500));
+    if (!signal.aborted && code !== 0 && !content) throw new Error('Claude Code exited with code ' + code + (stderr.trim() ? ': ' + stderr.trim().split('\n').at(-1).slice(0, 300) : '.'));
+    if (!usage) {
+      usage = {};
+      for (const call of usageByMessage.values()) {
+        for (const key of ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens']) {
+          if (Number.isFinite(call[key])) usage[key] = (usage[key] ?? 0) + call[key];
+        }
+      }
+    }
     return {
       content, sessionId, compacted, notice: failure || undefined,
       inputTokens: (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
@@ -1500,7 +1609,7 @@ function createCliAgents({ describeWidget } = {}) {
   }
 
   // Runs one isolated Codex thread whose only job is to call its image tool.
-  async function generateImage({ prompt, transparent, aspect, signal, onStart, references = [] }) {
+  async function generateImage({ prompt, transparent, aspect, signal, onStart, references = [], ephemeral = false }) {
     const value = await status('codex');
     if (!value.available || !value.authenticated) throw new Error('Image generation needs Codex signed in with ChatGPT (Settings → Providers).');
     if (!value.enabled) throw new Error('Codex is turned off in Settings → Providers, so image generation is unavailable.');
@@ -1593,6 +1702,7 @@ function createCliAgents({ describeWidget } = {}) {
       signal?.removeEventListener('abort', abort);
       try { child.stdin.end(); } catch { /* Closed. */ }
       kill();
+      if (ephemeral) discard(...referenceFiles, ...(threadId ? [codexPictures(threadId)] : []));
     }
     if (!image) throw new Error(failure || (lastReply ? 'Codex did not return an image: ' + lastReply.slice(0, 240) : 'Codex did not return an image. Check your ChatGPT image limits.'));
     return image;

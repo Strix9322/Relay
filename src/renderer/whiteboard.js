@@ -593,6 +593,10 @@
   // ----- Pointer handling -----
   const isShape = (tool) => ['line', 'arrow', ...boxShapes].includes(tool);
   const toHex = (r, g, b) => '#' + [r, g, b].map((part) => part.toString(16).padStart(2, '0')).join('');
+  // On Linux a middle click pastes the selected text (the X11 "primary selection"). The middle button pans the board here,
+  // so it must never paste: a stray piece of text from anywhere else would land on the board.
+  let lastMiddle = 0;
+  for (const type of ['mousedown', 'mouseup', 'auxclick']) canvas.addEventListener(type, (event) => { if (event.button === 1) { lastMiddle = Date.now(); event.preventDefault(); } });
   canvas.addEventListener('pointerdown', (event) => {
     if (!event.isPrimary || (event.button !== 0 && event.button !== 1)) return;
     canvas.focus();
@@ -1065,6 +1069,7 @@
   const imageFiles = (list) => [...(list ?? [])].filter((file) => file.type.startsWith('image/'));
   document.addEventListener('paste', (event) => {
     if (!active() || event.target === textBox || !panel.contains(document.activeElement)) return;
+    if (Date.now() - lastMiddle < 600) { event.preventDefault(); event.stopPropagation(); return; }
     const data = event.clipboardData;
     if (!data) return;
     event.preventDefault();

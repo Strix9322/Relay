@@ -894,9 +894,8 @@ canvas,svg{max-width:100%;display:block}
   window.addEventListener?.('message', (event) => {
     const data = event.data;
     if (!data || typeof data.id !== 'string') return;
-    const frame = interactiveFrames.get(data.id);
-    if (!frame || !frame.isConnected) { interactiveFrames.delete(data.id); return; }
-    if (event.source !== frame.contentWindow) return;
+    const frame = interactiveFrames.get(data.id)?.deref();
+    if (!frame?.isConnected || event.source !== frame.contentWindow) return;
     if (data.type === 'relay-visual-height') {
       const h = Math.max(80, Math.min(4000, Math.ceil(Number(data.height) || 320)));
       frame.style.height = h + 'px';
@@ -909,8 +908,9 @@ canvas,svg{max-width:100%;display:block}
   window.addEventListener?.('relay:theme', () => {
     const palette = themePalette();
     const css = themeVarsCss(palette);
-    for (const [id, frame] of interactiveFrames) {
-      if (!frame.isConnected) { interactiveFrames.delete(id); continue; }
+    for (const [id, ref] of interactiveFrames) {
+      const frame = ref.deref();
+      if (!frame) { interactiveFrames.delete(id); continue; }
       frame.contentWindow?.postMessage({ type: 'relay-visual-theme', css, palette }, '*');
     }
   });
@@ -920,11 +920,13 @@ canvas,svg{max-width:100%;display:block}
     if (spec.title) wrap.setAttribute('aria-label', spec.title);
     const frame = el('iframe', { class: 'visual-interactive-frame', sandbox: 'allow-scripts allow-same-origin allow-pointer-lock', scrolling: 'no', title: spec.title || 'Interactive simulation' });
     frame.style.height = '520px';
-    interactiveFrames.set(id, frame);
+    // A weak reference: a chat in a background tab is off the page but comes back, so its frame must stay known.
+    interactiveFrames.set(id, new WeakRef(frame));
     const doc = interactiveDoc(spec.html, id);
     if (window.relayWidgetsApi?.visualPage) {
       void window.relayWidgetsApi.visualPage(doc)
-        .then((page) => { if (page?.url && frame.isConnected) frame.src = page.url; })
+        // Set even while the chat is off screen; the frame loads when it is put back. Skipping it left a blank box.
+        .then((page) => { if (page?.url) frame.src = page.url; })
         .catch(() => { frame.srcdoc = doc; });
     } else {
       frame.srcdoc = doc;

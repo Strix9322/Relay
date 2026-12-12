@@ -1,3 +1,10 @@
+// Leave finite transitions alone so their completion handlers still run.
+function syncBackgroundMotion() {
+  document.documentElement.toggleAttribute('data-background', document.hidden);
+}
+document.addEventListener('visibilitychange', syncBackgroundMotion);
+syncBackgroundMotion();
+
 const attachButton = document.getElementById('attach');
 const filePicker = document.getElementById('file-picker');
 const attachments = document.getElementById('attachments');

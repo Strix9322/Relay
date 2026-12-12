@@ -185,6 +185,12 @@ main:has(.chat-log:not([hidden])) {
   font-size: 15.4px; /* 10% larger than the 14px interface text */
 }
 
+/* Leave offscreen reply text out of layout. The surrounding row keeps attachments and actions accessible. */
+.chat-log > .chat-message.assistant:not(:nth-last-child(-n+8)) > .formatted-message {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 100px;
+}
+
 .chat-message + .chat-message { margin-top: 11px; }
 .chat-message.user { margin-left: auto; border: 1px solid #353535; border-radius: 14px; background: #151515; }
 .turn-activity { margin: 0 0 10px; color: #bcbcbc; font-size: 12px; }
@@ -355,9 +361,9 @@ main:has(.chat-log:not([hidden])) {
 
 .composer:focus-within { border-color: #666; }
 /* Raised look: a light edge along the top, a faint dark one below and a soft shadow underneath. */
-.composer { --raised: inset 0 1px 0 #ffffff17, inset 0 12px 12px -12px #ffffff0d, inset 0 -1px 0 #00000040, 0 1px 2px #0000004d, 0 6px 18px #0000002e; --raised-focus: inset 0 1px 0 #ffffff21, inset 0 12px 12px -12px #ffffff14, inset 0 -1px 0 #00000040, 0 1px 2px #0000004d, 0 8px 22px #0000003d; box-shadow: var(--raised); }
+.composer { --raised: inset 0 1px 0 #ffffff17, inset 0 12px 12px -12px #ffffff0d, inset 0 -1px 0 #00000040, 0 1px 2px #0000004d, 0 6px 18px #0000002e; --raised-focus: inset 0 1px 0 #ffffff21, inset 0 12px 12px -12px #ffffff14, inset 0 -1px 0 #00000040, 0 1px 2px #0000004d, 0 8px 22px #0000003d; box-shadow: var(--raised); --raised-top: inset 0 1px 0 #ffffff17, inset 0 12px 12px -12px #ffffff0d; }
 .composer:focus-within { box-shadow: var(--raised-focus); }
-.composer { position: relative; }
+.composer { position: relative; isolation: isolate; }
 #composer-changes { display: flex; align-items: center; gap: 5px; max-width: 100%; white-space: nowrap; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-1); color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
 #composer-changes:hover { background: var(--surface-hover); }
 #composer-changes .diff-added { background: transparent; color: #72d69a; }
@@ -1264,25 +1270,29 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 4px;
 
 /* Limit reached (5-hour or weekly): a strip the composer grows upwards, tucked behind the input box,
    which keeps its own rounded top corners (::after, in the composer's current background and border colour). */
-.limit-banner { --limit-tone: #e0a84b; position: relative; display: flex; align-items: center; gap: 9px; margin-bottom: -8px; padding: 7px 9px 21px 12px; border-color: inherit; border-radius: 13px 13px 0 0; background-color: inherit; font-size: 12.5px; }
+.limit-banner { --limit-tone: #e0a84b; position: relative; display: flex; align-items: center; gap: 9px; margin-bottom: -8px; padding: 7px 9px 21px 12px; border-color: inherit; border-radius: 13px 13px 0 0; background-color: transparent; font-size: 12.5px; z-index: -1; }
 .limit-banner:not(.compact-banner) {
   background-image:
     radial-gradient(58% 135% at 12% 0%, color-mix(in srgb, var(--limit-tone) 15%, transparent), transparent 70%),
     linear-gradient(180deg, color-mix(in srgb, var(--limit-tone) 8%, transparent) 0%, color-mix(in srgb, var(--limit-tone) 2.5%, transparent) 52%, transparent 86%);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--limit-tone) 24%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--limit-tone) 24%, transparent), inset 0 12px 12px -12px #ffffff0d;
 }
 .limit-banner[data-kind='weekly'] { --limit-tone: #e86f6b; }
-.limit-banner::after { content: ''; position: absolute; right: -1px; bottom: 0; left: -1px; height: 14px; border: 1px solid; border-color: inherit; border-bottom: 0; border-radius: 14px 14px 0 0; background-color: inherit; box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%); pointer-events: none; }
+.limit-banner::after { content: ''; position: absolute; right: -1px; bottom: 0; left: -1px; height: 14px; border: 1px solid; border-color: inherit; border-bottom: 0; border-radius: 14px 14px 0 0; background-color: transparent; box-shadow: none; pointer-events: none; }
 .limit-banner[hidden] { display: none; }
 /* It slides out of the input box when a limit is hit and slides back down into it once there is none. */
 @media (prefers-reduced-motion: no-preference) {
   .limit-banner { interpolate-size: allow-keywords; overflow: clip; overflow-clip-margin: 1px; transition: height 260ms ease, padding 260ms ease, margin 260ms ease, opacity 260ms ease, display 260ms allow-discrete; }
   .limit-banner[hidden] { height: 0; margin-bottom: 0; padding-block: 0; opacity: 0; }
   @starting-style { .limit-banner:not([hidden]) { height: 0; margin-bottom: 0; padding-block: 0; opacity: 0; } }
+  /* While the strip is still growing, its content and the rounded join with the input box stay invisible; they would only show half-drawn edges at the sides. */
+  .limit-banner > *, .limit-banner::after { transition: opacity 140ms ease 120ms; }
+  .limit-banner[hidden] > *, .limit-banner[hidden]::after { opacity: 0; transition-delay: 0s; }
+  @starting-style { .limit-banner:not([hidden]) > *, .limit-banner:not([hidden])::after { opacity: 0; } }
 }
 .limit-banner-icon { display: flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; border-radius: 7px; background: color-mix(in srgb, var(--limit-tone) 15%, transparent); border: 1px solid color-mix(in srgb, var(--limit-tone) 28%, transparent); color: var(--limit-tone); font-size: 13px; }
 .limit-banner-text { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; white-space: nowrap; }
-.limit-banner-text strong { flex: none; font-weight: 600; letter-spacing: -0.01em; }
+.limit-banner-text strong { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; letter-spacing: -0.01em; }
 .limit-banner-text small { overflow: hidden; min-width: 0; text-overflow: ellipsis; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .limit-banner-actions { display: flex; align-items: center; gap: 5px; flex: none; }
 .limit-banner-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--text-muted); font-size: 11.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
@@ -1298,10 +1308,13 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 4px;
 .compact-banner .limit-banner-text strong { font-variant-numeric: tabular-nums; }
 .compact-spinner { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--text-muted) 32%, transparent); border-top-color: var(--accent); animation: activity-spin .85s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .compact-spinner { animation: none; border-color: var(--accent); } }
-@container composer (max-width: 600px) {
-  .limit-banner { flex-wrap: wrap; row-gap: 0; }
-  .limit-banner-actions { margin-left: auto; }
-  .limit-banner-text { flex-basis: calc(100% - 30px); }
+.limit-banner-btn > .limit-action-icon { display: none; }
+@container composer (max-width: 420px) {
+  .limit-banner:not(.compact-banner) { gap: 6px; }
+  .limit-banner-actions { gap: 3px; }
+  .limit-banner-btn { justify-content: center; min-width: 24px; padding: 0 4px; }
+  .limit-banner-btn > span { display: none; }
+  .limit-banner-btn > .limit-action-icon { display: inline-block; font-size: 13.5px; }
 }
 
 .connector-call { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 10px; border:1px solid var(--line-strong); border-radius:10px; }
@@ -1388,6 +1401,8 @@ body[data-incognito='true'] .composer { border-color: #6f63b840; box-shadow: var
 body[data-incognito='true'] .composer:focus-within { border-color: #9c8cf566; }
 body[data-incognito='true'] .chat-title { font-style: italic; color: #c3b6ff; pointer-events: none; }
 body[data-incognito='true'] #send-message:enabled { background: #9c8cf5; color: #120d2b; }
+/* Incognito has no file access, so the folder and approval choices would do nothing. */
+body[data-incognito='true'] #workspace-picker, body[data-incognito='true'] label[for='agent-mode'], body[data-incognito='true'] #agent-mode, body[data-incognito='true'] #agent-mode + i { display: none; }
 .greeting { flex-wrap: wrap; }
 .greeting small { flex-basis: 100%; margin-top: -4px; color: var(--text-muted); font: 400 13px/1.4 'DM Sans Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; letter-spacing: 0; text-align: center; }
 .greeting .ph-fill.ph-ghost { font-size: 30px; color: #c3b6ff; }
@@ -2727,6 +2742,16 @@ main[data-tab='trajectory'] .chat-log { display: none; }
 .task-item i { flex: none; margin-top: 2px; font-size: 15px; color: var(--text-muted); }
 .task-item[data-status='in_progress'] { color: #fff; font-weight: 500; }
 .task-item[data-status='in_progress'] i { color: #8a8a8a; animation: task-spin 1s linear infinite; }
+.task-spinner { display: grid; place-items: center; width: 15px; height: 15px; }
+.task-spinner::before {
+  content: '';
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+}
 .task-list[data-idle] .task-item[data-status='in_progress'] i { animation: none; }
 .task-dash { box-sizing: border-box; width: 13px; height: 13px; margin: 3px 1px 0 1px; border: 1.5px dashed #a8a8a8; border-radius: 50%; }
 .task-item[data-status='completed'] { color: var(--text-muted); }
@@ -3183,3 +3208,21 @@ main.compact-sources .chat-side-cards > .agents-dock:not([data-expanded]) { widt
 .file-tile.logo { padding: 6px; background: color-mix(in srgb, var(--text, #fff) 8%, transparent); border: 1px solid var(--line); }
 .file-tile.logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .message-files .file-card:has(.file-open) { max-width: min(360px, 100%); padding-right: 9px; }
+
+/* A very short window: give the composer the room first. The tab strip, and the scroll ruler would only push it out of view. */
+@media (max-height: 340px) {
+  main:has(.chat-log:not([hidden])) { padding-block: 6px 8px; gap: 6px; }
+  .chat-tabs, #chat-scroll-position { display: none !important; }
+}
+@media (max-height: 250px) { main:has(.chat-log:not([hidden])) { grid-template-rows: minmax(0, 1fr) auto; } }
+
+/* Pause continuous progress animations while the window is hidden. */
+:root[data-background] :is(.tab-busy, .work-dots i, .command-running .command-icon,
+  .activity-state, .compact-spinner, .chat-state[data-state='working'] i, .spin,
+  .task-item[data-status='in_progress'] i, .agents-pulse, .agent-row[data-status='running'] .agent-main > i,
+  .connector-call[data-status='Running'] i, .connector-call[data-status='Running'] .connector-logo,
+  .scroll-latest-dots i, .team-dots i, .tab-sound-icon .wave, .dl-dot, .update-pill.busy > i),
+:root[data-background] .home-badge[data-busy]::after,
+:root[data-background] .chat-tool-btn[data-ai-active='true']::after {
+  animation-play-state: paused !important;
+}

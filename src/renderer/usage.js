@@ -229,6 +229,7 @@ function updateLimitBanner(provider, activeGroup, windows, info) {
   copy.className = 'limit-banner-text';
   const strong = document.createElement('strong');
   strong.textContent = kindText;
+  strong.title = kindText;
   const small = document.createElement('small');
   small.textContent = `${scope} · ${resetText}`;
   small.title = small.textContent;
@@ -241,6 +242,7 @@ function updateLimitBanner(provider, activeGroup, windows, info) {
   resumeBtn.type = 'button';
   resumeBtn.className = 'limit-banner-btn auto-resume';
   resumeBtn.setAttribute('aria-pressed', String(armed));
+  resumeBtn.setAttribute('aria-label', 'Auto-resume');
   resumeBtn.title = armed ? 'Cancel auto-resume on limit reset' : 'Automatically resume when the limit resets';
   resumeBtn.innerHTML = `<i class="ph ph-${armed ? 'check-circle' : 'play-circle'}" aria-hidden="true"></i><span>${armed ? 'Auto-resume on' : 'Auto-resume'}</span>`;
   resumeBtn.addEventListener('click', () => toggleAutoResume(key, provider, activeGroup, hit.resetsAt ?? null));
@@ -248,7 +250,9 @@ function updateLimitBanner(provider, activeGroup, windows, info) {
   const switchBtn = document.createElement('button');
   switchBtn.type = 'button';
   switchBtn.className = 'limit-banner-btn primary';
-  switchBtn.textContent = 'Switch model';
+  switchBtn.title = 'Switch model';
+  switchBtn.setAttribute('aria-label', 'Switch model');
+  switchBtn.innerHTML = '<i class="ph ph-arrows-left-right limit-action-icon" aria-hidden="true"></i><span>Switch model</span>';
   switchBtn.addEventListener('click', () => {
     if (typeof openModelMenu === 'function') void openModelMenu(undefined, document.getElementById('model-picker'));
     else document.getElementById('model-picker')?.click();
@@ -256,7 +260,9 @@ function updateLimitBanner(provider, activeGroup, windows, info) {
   const usageBtn = document.createElement('button');
   usageBtn.type = 'button';
   usageBtn.className = 'limit-banner-btn ghost';
-  usageBtn.textContent = 'Limits';
+  usageBtn.title = 'Limits';
+  usageBtn.setAttribute('aria-label', 'Limits');
+  usageBtn.innerHTML = '<i class="ph ph-gauge limit-action-icon" aria-hidden="true"></i><span>Limits</span>';
   usageBtn.addEventListener('click', () => {
     const dlg = document.getElementById('usage-dialog');
     if (dlg && !dlg.open) dlg.showModal();

@@ -149,7 +149,8 @@
       turn.imageRetry = true;
       setActivityLine(turn, 'Using Image · Generating Image · ' + state.name);
       beginImageProgress(card, references.length ? 'Editing image' : 'Creating image');
-      const generated = await aiService.retryImage({ id: turn.id, generator: state.generator, prompt, aspect: state.aspect, transparent: false, references });
+      scrollChatToLatest();
+      const generated = await aiService.retryImage({ id: turn.id, generator: state.generator, prompt, aspect: state.aspect, transparent: false, references, incognito: currentConversation.incognito === true });
       if (generated.cancelled || turn.stopRequested) throw Object.assign(new Error('Stopped.'), { stopped: true });
       clearInterval(card.timer);
       card.remove();

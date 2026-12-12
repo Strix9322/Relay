@@ -11,7 +11,8 @@ const catalog = {
     name: 'OpenAI', base: 'https://api.openai.com/v1/', console: 'https://platform.openai.com/api-keys',
     include: /^(?:gpt-|o\d|chatgpt-)/i,
     exclude: /audio|realtime|tts|transcribe|image|embedding|search|moderation|instruct|codex|computer|dall-e|whisper|babbage|davinci/i,
-    reasoning: (model) => /^(?:o\d|gpt-5)/i.test(model) ? ['low', 'medium', 'high'] : [],
+    // GPT-6 and GPT-5.6 take low to max (OpenAI's model pages); "ultra" and "persistent" exist only in Codex.
+    reasoning: (model) => /^gpt-(?:6|5\.6)/i.test(model) ? ['low', 'medium', 'high', 'xhigh', 'max'] : /^(?:o\d|gpt-5)/i.test(model) ? ['low', 'medium', 'high'] : [],
   },
   anthropic: {
     name: 'Anthropic', base: 'https://api.anthropic.com/v1/', console: 'https://console.anthropic.com/settings/keys',
@@ -715,13 +716,16 @@ function createProviders() {
     const calls = [];
     let usage;
     let reason;
+    const tokenUsage = () => ({
+      prompt_eval_count: usage?.prompt_tokens, eval_count: usage?.completion_tokens,
+      prompt_cache_count: usage?.prompt_tokens_details?.cached_tokens ?? usage?.prompt_cache_hit_tokens ?? 0,
+    });
     const finish = () => ({
       done: true, done_reason: reason === 'length' ? 'length' : reason,
       message: { tool_calls: calls.filter(Boolean).map(({ id: callId, name, args, extra }) => ({
         id: callId, function: { name, arguments: parseArgs(args) }, ...(extra && { extra_content: extra }),
       })) },
-      prompt_eval_count: usage?.prompt_tokens, eval_count: usage?.completion_tokens,
-      prompt_cache_count: usage?.prompt_tokens_details?.cached_tokens ?? usage?.prompt_cache_hit_tokens ?? 0,
+      ...tokenUsage(),
     });
     const serverTools = {};
     for await (const data of sse(response)) {
@@ -729,7 +733,10 @@ function createProviders() {
       let event;
       try { event = JSON.parse(data); } catch { continue; }
       if (event.error) throw new Error(`${catalog[id].name}: ${event.error.message ?? 'the response was interrupted.'}`);
-      usage = event.usage ?? usage;
+      if (event.usage) {
+        usage = event.usage;
+        yield { partialUsage: tokenUsage() };
+      }
       const choice = event.choices?.[0];
       if (!choice) continue;
       reason = choice.finish_reason ?? reason;
@@ -793,6 +800,7 @@ function createProviders() {
     let cacheWrite = 0;
     let output = 0;
     let reason;
+    const tokenUsage = () => ({ prompt_eval_count: input, eval_count: output, prompt_cache_count: cached, prompt_cache_write_count: cacheWrite });
     for await (const data of sse(response)) {
       let event;
       try { event = JSON.parse(data); } catch { continue; }
@@ -802,6 +810,7 @@ function createProviders() {
         cached = start.cache_read_input_tokens ?? 0;
         cacheWrite = start.cache_creation_input_tokens ?? 0;
         input = (start.input_tokens ?? 0) + cached + cacheWrite;
+        if (event.message?.usage) yield { partialUsage: tokenUsage() };
       }
       if (event.type === 'content_block_start') {
         blocks[event.index] = { ...event.content_block };
@@ -825,6 +834,7 @@ function createProviders() {
       if (event.type === 'message_delta') {
         reason = event.delta?.stop_reason ?? reason;
         output = event.usage?.output_tokens ?? output;
+        if (event.usage) yield { partialUsage: tokenUsage() };
       }
       if (event.type === 'message_stop') break;
     }
@@ -834,7 +844,7 @@ function createProviders() {
         tool_calls: calls.map(({ id, name, args }) => ({ id, function: { name, arguments: parseArgs(args) } })),
         provider_blocks: blocks.filter((block) => ['thinking', 'redacted_thinking'].includes(block?.type)),
       },
-      prompt_eval_count: input, eval_count: output, prompt_cache_count: cached, prompt_cache_write_count: cacheWrite,
+      ...tokenUsage(),
     };
   }
 

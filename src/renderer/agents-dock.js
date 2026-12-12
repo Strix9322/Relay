@@ -4,7 +4,7 @@
 (() => {
   const dock = document.getElementById('agents-dock');
   if (!dock) return;
-  const roleLabel = { explore: 'Explore', research: 'Research', review: 'Review', build: 'Build' };
+  const roleLabel = { answer: 'Answer', explore: 'Explore', research: 'Research', review: 'Review', build: 'Build' };
   // Finished helpers stay in the list until the user clears them, so the limit is only there to keep a runaway list bounded.
   const keepAgents = 600;
   const expanded = new Set();

@@ -4,12 +4,12 @@ const composerThinking = document.getElementById('composer-thinking');
 const thinkingTrigger = document.getElementById('thinking-trigger');
 const reasoningList = document.getElementById('reasoning-list');
 const reasoningNote = document.getElementById('reasoning-note');
-const thinkingLabels = { on: 'On', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', ultracode: 'Ultracode' };
+const thinkingLabels = { on: 'On', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', persistent: 'Persistent', ultracode: 'Ultracode' };
 composerThinking.hidden = true;
 
 const settingsControls = Object.fromEntries([
   'context-window', 'generation-limit', 'local-light-mode', 'local-compact-live', 'default-code-mode', 'code-web',
-  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'app-transparent', 'show-chat-stats', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
+  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'codex-fast', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'app-transparent', 'show-chat-stats', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
 ].map((id) => [id, document.getElementById(id)]));
 
 function readLocal(key, fallback) {
@@ -1288,6 +1288,7 @@ function settingsForTurn(model, mode, prompt, provider = selectedProvider) {
     claudeMemory: settingsControls['use-memory'].checked,
     projectRules: settingsControls['project-rules'].checked,
     lazyTools: settingsControls['lazy-tools'].checked,
+    codexFast: settingsControls['codex-fast'].checked,
     memory: settingsControls['use-memory'].checked
       ? eligible.toSorted((a, b) => score(b) - score(a)).slice(0, 16).map((note) => note.text)
       : [],

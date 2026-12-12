@@ -249,7 +249,9 @@
     if (collapsedPane === id) collapsedPane = null;
     const target = model.get(id);
     const sameView = !wasHome && before && target && model.membersOf(target).includes(before);
-    window.relayInstantPanels = true;
+    const switchingView = !sameView && from >= 0 && target;
+    // The workspace animates between views. Revealing a collapsed panel within the same view uses its own slide.
+    window.relayInstantPanels = Boolean(switchingView);
     let shown;
     try { shown = apply(); } finally { window.relayInstantPanels = false; }
     if (!shown) {
@@ -258,7 +260,7 @@
       return false;
     }
     render();
-    if (!sameView && from >= 0 && target) slideIn(model.tabs.indexOf(target) >= from ? 1 : -1);
+    if (switchingView) slideIn(model.tabs.indexOf(target) >= from ? 1 : -1);
     return true;
   }
 
@@ -481,7 +483,7 @@
   // The tabs closed lately, newest last, so "Reopen closed tab" (Ctrl+Shift+T) can bring them back.
   const closed = [];
   function rememberClosed(tab) {
-    if (model.isMain(tab) && (!tab.conv || tab.conv.incognito)) return;
+    if (tab.conv?.incognito || (model.isMain(tab) && !tab.conv)) return; // an incognito chat cannot be reopened
     const live = loaded.browser === tab.id && window.relayBrowserSession ? window.relayBrowserSession.snapshot() : tab.session;
     closed.push({ kind: tab.kind, docKind: tab.docKind, docId: tab.docId, designId: tab.designId, path: tab.path, n: tab.n, name: tab.name, boardId: tab.boardId, profile: tab.profile, pinned: tab.pinned, conv: tab.conv, session: live });
     if (closed.length > 15) closed.shift();
@@ -494,7 +496,7 @@
     if (!activate(tab.id)) model.remove(tab.id);
     render();
   }
-  const incognitoHasMessages = (tab) => Boolean(tab?.conv?.incognito && (tab.conv === currentConversation ? chatMessages.length : tab.conv.chatMessages?.length));
+  const incognitoHasMessages = (tab) => Boolean(tab?.conv?.incognito && (tab.conv === currentConversation ? chatMessages.length || messages.length : tab.conv.chatMessages?.length || tab.conv.messages?.length));
   function confirmCloseIncognito(list) {
     const count = list.filter(incognitoHasMessages).length;
     if (!count) return true;
@@ -514,6 +516,7 @@
     setHome(false);
     apply();
     render();
+    setTimeout(() => window.forgetClosedIncognito?.(), 0);
   }
 
   // The pages of a browser belong to the chat it stood beside: closing it keeps them, and the next browser opened beside
@@ -771,6 +774,7 @@
     }
     apply();
     render();
+    setTimeout(() => window.forgetClosedIncognito?.(), 0);
   }
 
   function closeOthers(id) {
@@ -780,6 +784,7 @@
     if (model.get(id)) model.setActive(id);
     apply();
     render();
+    setTimeout(() => window.forgetClosedIncognito?.(), 0);
   }
 
   // Any tab can be renamed. A conversation's name is its title (it is saved with the chat); the other tabs keep the name here,

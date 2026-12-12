@@ -36,6 +36,20 @@
 .xl-ribbon { position: relative; display: flex; align-items: center; flex: none; min-height: 40px; margin: 3px 6px 0; padding: 0 34px 0 8px; border-radius: 8px; background: #292929; box-shadow: 0 1px 3px #0009; }
 .xl-ribbon[hidden], .xl-panel[hidden] { display: none; }
 .xl-panel { display: flex; align-items: center; gap: 1px; flex: 1; min-width: 0; height: 40px; overflow-x: auto; scrollbar-width: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .xl-ribbon {
+    height: 40px;
+    min-height: 0;
+    overflow: clip;
+    transition: height 200ms ease, margin-top 200ms ease, opacity 150ms ease, display 200ms allow-discrete;
+  }
+  .xl-ribbon[hidden] { height: 0; margin-top: 0; opacity: 0; pointer-events: none; }
+  .xl-panel, .word-panel, .of-menu, .word-menu { transition: opacity 150ms ease, translate 180ms ease-out; }
+  @starting-style {
+    .xl-ribbon:not([hidden]) { height: 0; margin-top: 0; opacity: 0; }
+    :is(.xl-panel, .word-panel, .of-menu, .word-menu):not([hidden]) { opacity: 0; translate: 0 -3px; }
+  }
+}
 .xl-hide { position: absolute; right: 4px; bottom: 5px; transform: rotate(180deg); }
 .xl-sep { flex: none; width: 1px; height: 26px; margin: 0 6px; background: #484644; }
 .xl-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; min-width: 28px; height: 30px; padding: 0 5px; border: 0; border-radius: 4px; background: transparent; color: #d6d6d6; font-size: 14px; white-space: nowrap; cursor: pointer; }

@@ -86,7 +86,7 @@
 :root[data-light] .splitter:focus-visible { outline: none; }
 :root[data-light] .composer { border: 1px solid color-mix(in srgb, var(--tone-ink) 12.8%, var(--tone-paper)); background: color-mix(in srgb, var(--tone-ink) 2.8%, var(--tone-paper)); }
 :root[data-light] .composer:focus-within { border-color: color-mix(in srgb, var(--tone-ink) 36.7%, var(--tone-paper)); }
-:root[data-light] .composer { --raised: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 9%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent), inset 0 -1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 25.1%, transparent), 0 1px 2px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 30.2%, transparent), 0 6px 18px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 18%, transparent); --raised-focus: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 12.9%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 7.8%, transparent), inset 0 -1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 25.1%, transparent), 0 1px 2px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 30.2%, transparent), 0 8px 22px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 23.9%, transparent); box-shadow: var(--raised); }
+:root[data-light] .composer { --raised: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 9%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent), inset 0 -1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 25.1%, transparent), 0 1px 2px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 30.2%, transparent), 0 6px 18px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 18%, transparent); --raised-focus: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 12.9%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 7.8%, transparent), inset 0 -1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 25.1%, transparent), 0 1px 2px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 30.2%, transparent), 0 8px 22px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 23.9%, transparent); box-shadow: var(--raised); --raised-top: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 9%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent); }
 :root[data-light] .composer:focus-within { box-shadow: var(--raised-focus); }
 :root[data-light] #composer-changes { border: 1px solid var(--line); background: var(--surface-1); color: var(--text-muted); }
 :root[data-light] #composer-changes:hover { background: var(--surface-hover); }
@@ -361,11 +361,11 @@
 :root[data-light] .limit-group { border-top: 1px solid var(--line); }
 :root[data-light] .limit-group:first-of-type { border-top: 0; }
 :root[data-light] .limit-group-head strong { color: color-mix(in srgb, var(--tone-ink) 96.3%, var(--tone-paper)); }
-:root[data-light] .limit-banner { --limit-tone: hsl(37 70.6% 43%); border-color: inherit; background-color: inherit; }
+:root[data-light] .limit-banner { --limit-tone: hsl(37 70.6% 43%); border-color: inherit; background-color: transparent; }
 :root[data-light] .limit-banner:not(.compact-banner) { background-image: radial-gradient(58% 135% at 12% 0%, color-mix(in srgb, var(--limit-tone) 15%, transparent), transparent 70%),
-    linear-gradient(180deg, color-mix(in srgb, var(--limit-tone) 8%, transparent) 0%, color-mix(in srgb, var(--limit-tone) 2.5%, transparent) 52%, transparent 86%); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--limit-tone) 24%, transparent); }
+    linear-gradient(180deg, color-mix(in srgb, var(--limit-tone) 8%, transparent) 0%, color-mix(in srgb, var(--limit-tone) 2.5%, transparent) 52%, transparent 86%); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--limit-tone) 24%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent); }
 :root[data-light] .limit-banner[data-kind='weekly'] { --limit-tone: hsl(2 73.1% 43%); }
-:root[data-light] .limit-banner::after { border: 1px solid; border-color: inherit; border-bottom: 0; background-color: inherit; box-shadow: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 6%, transparent); }
+:root[data-light] .limit-banner::after { border: 1px solid; border-color: inherit; border-bottom: 0; background-color: transparent; box-shadow: none; }
 :root[data-light] .limit-banner-icon { background: color-mix(in srgb, var(--limit-tone) 15%, transparent); border: 1px solid color-mix(in srgb, var(--limit-tone) 28%, transparent); color: var(--limit-tone); }
 :root[data-light] .limit-banner-text small { color: var(--text-muted); }
 :root[data-light] .limit-banner-btn { border: 1px solid transparent; background: transparent; color: var(--text-muted); }
@@ -912,6 +912,7 @@
 :root[data-light] .task-item i { color: var(--text-muted); }
 :root[data-light] .task-item[data-status='in_progress'] { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] .task-item[data-status='in_progress'] i { color: color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper)); }
+:root[data-light] .task-spinner::before { border: 1.5px solid currentColor; border-top-color: transparent; }
 :root[data-light] .task-dash { border: 1.5px dashed color-mix(in srgb, var(--tone-ink) 67.9%, var(--tone-paper)); }
 :root[data-light] .task-item[data-status='completed'] { color: var(--text-muted); }
 :root[data-light] .task-item[data-status='completed'] i { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
@@ -1754,7 +1755,7 @@
 :root[data-palette] .splitter:focus-visible { outline: none; }
 :root[data-palette] .composer { border: 1px solid color-mix(in srgb, var(--tone-ink) 12.8%, var(--tone-paper)); background: color-mix(in srgb, var(--tone-ink) 2.8%, var(--tone-paper)); }
 :root[data-palette] .composer:focus-within { border-color: color-mix(in srgb, var(--tone-ink) 36.7%, var(--tone-paper)); }
-:root[data-palette] .composer { --raised: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 9%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent), inset 0 -1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 25.1%, transparent), 0 1px 2px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 30.2%, transparent), 0 6px 18px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 18%, transparent); --raised-focus: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 12.9%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 7.8%, transparent), inset 0 -1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 25.1%, transparent), 0 1px 2px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 30.2%, transparent), 0 8px 22px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 23.9%, transparent); box-shadow: var(--raised); }
+:root[data-palette] .composer { --raised: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 9%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent), inset 0 -1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 25.1%, transparent), 0 1px 2px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 30.2%, transparent), 0 6px 18px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 18%, transparent); --raised-focus: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 12.9%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 7.8%, transparent), inset 0 -1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 25.1%, transparent), 0 1px 2px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 30.2%, transparent), 0 8px 22px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)) 23.9%, transparent); box-shadow: var(--raised); --raised-top: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 9%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent); }
 :root[data-palette] .composer:focus-within { box-shadow: var(--raised-focus); }
 :root[data-palette] #composer-changes { border: 1px solid var(--line); background: var(--surface-1); color: var(--text-muted); }
 :root[data-palette] #composer-changes:hover { background: var(--surface-hover); }
@@ -2029,11 +2030,11 @@
 :root[data-palette] .limit-group { border-top: 1px solid var(--line); }
 :root[data-palette] .limit-group:first-of-type { border-top: 0; }
 :root[data-palette] .limit-group-head strong { color: color-mix(in srgb, var(--tone-ink) 96.3%, var(--tone-paper)); }
-:root[data-palette] .limit-banner { --limit-tone: rgb(224 168 75); border-color: inherit; background-color: inherit; }
+:root[data-palette] .limit-banner { --limit-tone: rgb(224 168 75); border-color: inherit; background-color: transparent; }
 :root[data-palette] .limit-banner:not(.compact-banner) { background-image: radial-gradient(58% 135% at 12% 0%, color-mix(in srgb, var(--limit-tone) 15%, transparent), transparent 70%),
-    linear-gradient(180deg, color-mix(in srgb, var(--limit-tone) 8%, transparent) 0%, color-mix(in srgb, var(--limit-tone) 2.5%, transparent) 52%, transparent 86%); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--limit-tone) 24%, transparent); }
+    linear-gradient(180deg, color-mix(in srgb, var(--limit-tone) 8%, transparent) 0%, color-mix(in srgb, var(--limit-tone) 2.5%, transparent) 52%, transparent 86%); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--limit-tone) 24%, transparent), inset 0 12px 12px -12px color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent); }
 :root[data-palette] .limit-banner[data-kind='weekly'] { --limit-tone: rgb(232 111 107); }
-:root[data-palette] .limit-banner::after { border: 1px solid; border-color: inherit; border-bottom: 0; background-color: inherit; box-shadow: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 6%, transparent); }
+:root[data-palette] .limit-banner::after { border: 1px solid; border-color: inherit; border-bottom: 0; background-color: transparent; box-shadow: none; }
 :root[data-palette] .limit-banner-icon { background: color-mix(in srgb, var(--limit-tone) 15%, transparent); border: 1px solid color-mix(in srgb, var(--limit-tone) 28%, transparent); color: var(--limit-tone); }
 :root[data-palette] .limit-banner-text small { color: var(--text-muted); }
 :root[data-palette] .limit-banner-btn { border: 1px solid transparent; background: transparent; color: var(--text-muted); }
@@ -2580,6 +2581,7 @@
 :root[data-palette] .task-item i { color: var(--text-muted); }
 :root[data-palette] .task-item[data-status='in_progress'] { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] .task-item[data-status='in_progress'] i { color: color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper)); }
+:root[data-palette] .task-spinner::before { border: 1.5px solid currentColor; border-top-color: transparent; }
 :root[data-palette] .task-dash { border: 1.5px dashed color-mix(in srgb, var(--tone-ink) 67.9%, var(--tone-paper)); }
 :root[data-palette] .task-item[data-status='completed'] { color: var(--text-muted); }
 :root[data-palette] .task-item[data-status='completed'] i { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }

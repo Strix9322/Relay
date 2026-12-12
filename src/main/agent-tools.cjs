@@ -422,7 +422,7 @@ async function runTool(call, context) {
       report({ label: 'Using Viewer · Looked at ' + path.basename(target) });
       return { width, height, caption: `[Relay] ${path.basename(target)} (${width}×${height} px), for you only.`, image: picture.toJPEG(85).toString('base64'), image_mime: 'image/jpeg' };
     }
-    if (name === 'show_image') {
+    const displayImage = async () => {
       ensureWorkspace();
       if (!showImage || typeof args.path !== 'string') return { error: 'Choose a workspace image.' };
       const path = require('node:path');
@@ -434,9 +434,14 @@ async function runTool(call, context) {
       showImage({ name: path.basename(target), mime, data: data.toString('base64') });
       report({ label: 'Using Viewer · Displayed ' + path.basename(target), displayed: { name: path.basename(target), mime, data: data.toString('base64') } });
       return { displayed: true };
-    }
+    };
+    if (name === 'show_image') return displayImage();
     if (name === 'share_file') {
       ensureWorkspace();
+      // Pictures are shown as pictures, never as a file card: a card named Coast.png under the picture itself is only noise.
+      if (/\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(String(args.path ?? ''))) {
+        return { shared: false, note: 'Pictures are not handed over as file cards. Nothing was added to the chat; call show_image to display the picture in the reply (skip it if you already did).' };
+      }
       const found = typeof args.path === 'string' && args.path ? reach(workspace, args.path) : null;
       if (!found || found.outside) return { error: 'Choose a file of the workspace. Copy a file from elsewhere into it first.' };
       const { stat } = await workspace.target(found.relative);

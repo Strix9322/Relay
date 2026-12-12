@@ -187,7 +187,7 @@ const localCommands = {
   retry: ['Regenerate the last reply', () => regenerate()],
   edit: ['Edit and resend your last message', () => editLastMessage()],
   chats: ['Search your chats', () => { window.relayTabs?.home(true); document.getElementById('home-search')?.focus(); }],
-  incognito: ['Start or leave an incognito chat', clickId('incognito-toggle')],
+  incognito: ['Start or leave an incognito chat (no file access)', clickId('incognito-toggle')],
   model: ['Choose a model', (value) => { if (!value || !chooseModelByName(value)) void openModelMenu(); }],
   thinking: ['Change reasoning effort', clickId('thinking-trigger')],
   image: ['Generate or edit an image', clickId('image-mode')],

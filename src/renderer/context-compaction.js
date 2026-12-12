@@ -137,6 +137,7 @@ function mergeResumedUsage(old, fresh) {
     steps: (old.steps ?? 0) + (fresh.steps ?? 0), generationMs: (old.generationMs ?? 0) + (fresh.generationMs ?? 0),
     cached: add('cached'), cacheWrite: add('cacheWrite'), seconds: Math.max(old.seconds ?? 0, fresh.seconds ?? 0), whole: true };
   if (sub.length) merged.sub = sub;
+  if (old.partial || fresh.partial) merged.partial = true;
   if (old.compacted && !merged.compacted) merged.compacted = true;
   return merged;
 }

@@ -120,8 +120,16 @@ function stopScrollToLatest() {
   cancelAnimationFrame(latestScroll);
   latestScroll = 0;
 }
-for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) chatLog.addEventListener(type, stopScrollToLatest, { passive: true });
-scrollLatest.addEventListener('click', () => {
+function interruptScrollToLatest() {
+  if (!latestScroll) return;
+  stopScrollToLatest();
+  followChatBottom = chatLog.scrollHeight - chatLog.clientHeight - chatLog.scrollTop <= 2;
+}
+for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+  chatLog.addEventListener(type, interruptScrollToLatest, { passive: true });
+}
+
+function scrollChatToLatest() {
   followChatBottom = true;
   stopScrollToLatest();
   window.relayCancelGlide?.(chatLog); // a wheel glide still running would pull the view back up
@@ -131,6 +139,7 @@ scrollLatest.addEventListener('click', () => {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || distance < 4) {
     chatLog.scrollTop = chatLog.scrollHeight;
     previousChatScrollTop = chatLog.scrollTop;
+    updateScrollBar();
     syncScrollLatest();
     return;
   }
@@ -149,7 +158,8 @@ scrollLatest.addEventListener('click', () => {
     else { latestScroll = 0; followChatBottom = true; syncScrollLatest(); syncChatScrollPosition(); }
   };
   latestScroll = requestAnimationFrame(step);
-});
+}
+scrollLatest.addEventListener('click', scrollChatToLatest);
 chatLog.addEventListener('scroll', syncScrollLatest, { passive: true });
 setInterval(syncScrollLatest, 500);
 // Using the bar: the chat glides after the thumb (it does not jump to it), and any other glide in progress yields.
@@ -184,8 +194,39 @@ chatScrollPosition.addEventListener('input', () => {
 window.relayChatBarRelease = () => { if (!scrollBar.frame) return; cancelAnimationFrame(scrollBar.frame); scrollBar.frame = 0; scrollBar.last = 0; }; // the wheel takes over
 chatScrollPosition.addEventListener('pointerdown', () => { scrollBar.dragging = true; });
 for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { if (scrollBar.dragging) { scrollBar.dragging = false; if (!scrollBar.frame) updateScrollBar(); } });
-new ResizeObserver(syncChatScrollPosition).observe(chatLog);
-new MutationObserver(syncChatScrollPosition).observe(chatLog, {
+// Resizing the chat (a side panel's splitter, the window): the text reflows and its height changes, which used to push the view
+// to the top. The place is remembered (stuck to the end, or a message and its offset in the view) and put back after each step.
+const keepView = { anchor: null, atEnd: true, guard: 0, timer: 0 };
+function rememberView() {
+  const top = chatLog.getBoundingClientRect().top;
+  keepView.atEnd = followChatBottom || chatLog.scrollHeight - chatLog.clientHeight - chatLog.scrollTop <= 2;
+  keepView.anchor = null;
+  if (keepView.atEnd) return;
+  for (const element of chatLog.children) {
+    const box = element.getBoundingClientRect();
+    if (box.bottom > top + 1) { keepView.anchor = { element, offset: box.top - top }; break; }
+  }
+}
+function guardView() { keepView.guard = 1; clearTimeout(keepView.timer); keepView.timer = setTimeout(() => { keepView.guard = 0; rememberView(); }, 350); }
+chatLog.addEventListener('scroll', () => { if (!keepView.guard) rememberView(); }, { passive: true });
+document.addEventListener('pointerdown', (event) => { if (event.target instanceof Element && event.target.closest('.splitter')) { rememberView(); guardView(); } }, true);
+window.addEventListener('resize', guardView); // the view was remembered before the window changed; it is not looked at again until things settle
+new ResizeObserver(() => {
+  if (!latestScroll && !chatLog.hidden && (keepView.atEnd || keepView.anchor?.element.isConnected)) {
+    if (keepView.atEnd) { followChatBottom = true; chatLog.scrollTop = chatLog.scrollHeight; }
+    else chatLog.scrollTop += keepView.anchor.element.getBoundingClientRect().top - chatLog.getBoundingClientRect().top - keepView.anchor.offset;
+    previousChatScrollTop = chatLog.scrollTop;
+    guardView();
+  }
+  syncChatScrollPosition();
+}).observe(chatLog);
+let rememberTimer = 0;
+new MutationObserver(() => {
+  syncChatScrollPosition();
+  if (keepView.guard) return;
+  clearTimeout(rememberTimer);
+  rememberTimer = setTimeout(() => { if (!keepView.guard) rememberView(); }, 200);
+}).observe(chatLog, {
   childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open'],
 });
 const chatStatus = document.getElementById('chat-status');
@@ -459,10 +500,6 @@ function switchMode(mode) {
     selectConversation({ title: defaultTitle, updatedAt: Date.now(), mode, spawned: true });
   } else {
     currentConversation.mode = mode;
-    if (mode === 'code' && currentConversation.incognito) {
-      currentConversation.incognito = false;
-      setChatTitle(defaultTitle);
-    }
     setWorkspaceMode(mode);
   }
   if (typed.trim()) {
@@ -694,7 +731,7 @@ function withActiveTurnSnapshot(entry, scope, history) {
     model: turn.model,
     interrupted: 'restarted',
     usage: {
-      input: 0, output: 0,
+      input: 0, output: 0, partial: true,
       seconds: Math.max(0, Math.round((Date.now() - (turn.wallStart || Date.now())) / 1000)),
       at: Date.now(), steps: (turn.steps ?? []).length, provider: turn.provider, model: turn.model, whole: true,
     },
@@ -894,7 +931,7 @@ function selectConversation(conversation) {
   stopChatVideo();
   // A reply running in the chat on screen keeps going in the background. Only a message that is still being
   // prepared (not on screen yet) or an image flow has to finish first.
-  if (activeTurn && (!activeTurn.response || activeTurn.imageRetry || activeTurn.imageFlow)) return;
+  if (activeTurn && (!activeTurn.response || activeTurn.waitingForCompaction || activeTurn.imageRetry || activeTurn.imageFlow)) return;
   const leaving = currentConversation;
   // A chat that never had a model chosen keeps the one on screen when it is left.
   if (selectedModel) leaving.assignedModel ??= { provider: selectedProvider, model: selectedModel };
@@ -913,16 +950,25 @@ function selectConversation(conversation) {
   if ((leaving.incognito || !hasMessages(leaving)) && conversations.includes(leaving)) conversations.splice(conversations.indexOf(leaving), 1);
   messages.splice(0, messages.length, ...(conversation.messages ?? []));
   chatMessages.splice(0, chatMessages.length, ...(conversation.chatMessages ?? []));
+  stopScrollToLatest();
   chatLog.replaceChildren(...(conversation.rows ?? []));
   if (!conversation.rows) {
     for (const [scope, history] of [['chat', chatMessages], ['code', messages]]) {
       let lastAssistant = null;
+      let assistantsAhead = history.reduce((count, item) => count + Number(item.role === 'assistant' && !item.compact), 0);
+      let nextAssistantIndex = 0;
       history.forEach((message, index) => {
         if (message.compact) { appendCompactDivider(message.compactNote ?? '', scope); return; }
         if (message.role === 'user') {
-          const next = history.slice(index + 1).find((item) => item.role === 'assistant');
-          if (lastAssistant && next) appendHandoff(lastAssistant, next, scope);
-        } else if (message.provider) lastAssistant = message;
+          if (lastAssistant && assistantsAhead) {
+            nextAssistantIndex = Math.max(nextAssistantIndex, index + 1);
+            while (history[nextAssistantIndex]?.role !== 'assistant' || history[nextAssistantIndex].compact) nextAssistantIndex++;
+            appendHandoff(lastAssistant, history[nextAssistantIndex], scope);
+          }
+        } else {
+          assistantsAhead--;
+          if (message.provider) lastAssistant = message;
+        }
         const view = appendMessage(message.role, message.promptText ?? message.content, [], message.thumbnails, message);
         if (message.note && !message.content) {
           const note = document.createElement('p');
@@ -944,7 +990,10 @@ function selectConversation(conversation) {
         if (files?.length) window.renderFileCards?.(view.row, files);
         if (message.officeDocs?.length) window.renderOfficeCards?.(view.row, message.officeDocs);
         for (const design of message.designs ?? []) if (typeof recordArtifact === 'function') recordArtifact({ kind: 'design3d', path: design.id, designId: design.id, name: design.title || '3D model', row: view.row }, conversation);
-        if (message.usage) queueMicrotask(() => showMessageUsage(view.row, message.usage));
+        if (message.usage) {
+          if (message.interrupted && !message.usage.input && !message.usage.output) message.usage.partial = true;
+          queueMicrotask(() => showMessageUsage(view.row, message.usage));
+        }
         view.row.dataset.mode = scope;
       });
     }
@@ -1030,7 +1079,7 @@ function updateComposer() {
   incognitoToggle.disabled = generating;
   const toolsBar = document.getElementById('chat-tools-bar');
   const chatStarted = !chatLog.hidden || chatMessages.length > 0 || generating || Boolean(toolsBar && !toolsBar.hidden);
-  incognitoToggle.hidden = composer.dataset.mode !== 'chat' || chatStarted;
+  incognitoToggle.hidden = chatStarted;
 }
 
 function setWorkspaceMode(mode, animate = true) {
@@ -1174,12 +1223,45 @@ async function saveAttachedFile(file) {
   } catch { return null; }
 }
 
+// Audio goes along as a recording, a video as frames (pictures) plus its soundtrack. Codex models that take audio hear it; for the others
+// the file is described and saved in the workspace like any other.
+async function addMediaToMessage(message, file) {
+  const media = window.relayMedia;
+  const video = media.isVideo(file);
+  const saved = await saveAttachedFile(file);
+  let note;
+  try {
+    if (video) {
+      const { duration, frames } = await media.videoFrames(file);
+      for (const frame of frames) await addPictureToMessage(message, frame.file);
+      const clip = await media.decodeClip(file);
+      if (clip) (message.audio ??= []).push({ data: clip.data, ext: clip.ext });
+      note = `Video, ${media.clock(duration)} long. ${frames.length} frames spread over it (at ${frames.map((frame) => media.clock(frame.at)).join(', ')}) are attached as pictures` + (clip ? `, and its soundtrack${clip.cut ? ` (the first ${media.clock(media.maxSeconds)})` : ''} as audio for a model that can hear.` : '; it has no soundtrack that could be read.');
+    } else {
+      const clip = await media.audioClip(file);
+      if (!clip) throw new Error('This audio could not be decoded.');
+      (message.audio ??= []).push({ data: clip.data, ext: clip.ext });
+      note = 'Audio recording' + (clip.seconds ? ', ' + media.clock(clip.seconds) + ' long' : '') + (clip.cut ? ` (the first ${media.clock(media.maxSeconds)} are sent)` : '') + ' attached for a model that can hear.';
+    }
+  } catch (error) {
+    note = (error?.message || 'The file could not be read.') + ' It is not sent to the AI itself.';
+  }
+  let block = '--- ' + file.name + (video ? ' (video)' : ' (audio)') + ' ---\n[' + note + ']';
+  if (saved) block += '\n[The file itself is saved in the workspace as ' + saved + '.]';
+  message.content += '\n\n' + block;
+  message.attachedFiles ??= [];
+  message.attachedFiles.push({ name: file.name, size: file.size, mime: file.type || 'application/octet-stream', preview: note, ...(saved ? { savedPath: saved } : {}) });
+  attachmentTexts.set(file, note);
+  if (saved) attachmentPaths.set(file, saved);
+}
+
 async function buildMessage(text, files) {
   checkAttachmentLimits(files);
 
   const message = { role: 'user', content: text, promptText: text };
   for (const file of files) {
     if (isPicture(file)) { await addPictureToMessage(message, file); continue; }
+    if (window.relayMedia?.isAudio(file) || window.relayMedia?.isVideo(file)) { await addMediaToMessage(message, file); continue; }
     // Everything else is read for its text when it has any (documents, PDFs, sheets, slides, archives, code, plain text),
     // and is saved in the workspace: nothing is refused, the AI is told what the file is and where it is.
     const read = await window.relayReadAttachment(file);
@@ -1231,13 +1313,14 @@ function appendHandoff(from, to, scope = composer.dataset.mode) {
   row.append(label);
   row.setAttribute('aria-label', `Model changed from ${modelDisplay(from.model, from.provider).label} to ${modelDisplay(to.model, to.provider).label}`);
   chatLog.append(row);
+  return row;
 }
 
 // ---------- Context compaction ----------
 // The chat on screen stays complete and a divider marks the point; the helpers live in context-compaction.js.
-let compacting = false;
+const pendingCompactions = new WeakMap(); // conversation -> map of mode to its pending summary
 
-function appendCompactDivider(note, scope = composer.dataset.mode) {
+function appendCompactDivider(note, scope = composer.dataset.mode, before = null) {
   const row = document.createElement('div');
   row.className = 'handoff compact-divider';
   row.dataset.mode = scope;
@@ -1254,7 +1337,8 @@ function appendCompactDivider(note, scope = composer.dataset.mode) {
   detail.textContent = note;
   label.append(icon, title, detail);
   row.append(label);
-  chatLog.append(row);
+  if (before?.parentNode === chatLog) before.before(row);
+  else chatLog.append(row);
   syncChatScrollPosition();
 }
 
@@ -1313,23 +1397,30 @@ document.addEventListener('relay:conversation', syncCompactingBanner);
 
 // Local models, when asked for in Settings: once the window is half full, older messages are summarised right after a
 // reply (while it is being read) instead of making a later message wait.
-let betweenCompaction = null;
 function compactBetweenMessages(owner) {
-  if (betweenCompaction || owner !== currentConversation || activeTurn || selectedProvider !== 'local' || !settingsControls['local-compact-live']?.checked) return;
+  if (owner !== currentConversation || activeTurn || selectedProvider !== 'local' || !settingsControls['local-compact-live']?.checked) return;
   const history = composer.dataset.mode === 'chat' ? chatMessages : messages;
   const usage = history.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens)?.usage;
   if (!usage?.contextWindow || usage.contextTokens < usage.contextWindow / 2) return;
-  betweenCompaction = compactContext({ auto: true }).finally(() => { betweenCompaction = null; });
+  void compactContext({ auto: true });
 }
 
-async function compactContext({ auto = false, focus = '' } = {}) {
-  // Auto-compaction runs inside the turn that is about to be sent, so only a manual one waits for it.
-  if ((activeTurn && !auto) || compacting) {
-    if (!auto) setChatStatus('Wait for the current reply to finish.');
-    return false;
-  }
+function compactContext({ auto = false, focus = '' } = {}) {
   const owner = currentConversation;
   const scope = composer.dataset.mode;
+  const modes = pendingCompactions.get(owner) ?? new Map();
+  if (modes.has(scope)) return modes.get(scope);
+  if (activeTurn && !auto) {
+    setChatStatus('Wait for the current reply to finish.');
+    return false;
+  }
+  const pending = summarizeContext(owner, scope, { auto, focus }).finally(() => modes.delete(scope));
+  modes.set(scope, pending);
+  pendingCompactions.set(owner, modes);
+  return pending;
+}
+
+async function summarizeContext(owner, scope, { auto, focus }) {
   const history = scope === 'chat' ? chatMessages : messages;
   const live = modelHistory(history);
   if (live.length < 4) {
@@ -1339,8 +1430,7 @@ async function compactContext({ auto = false, focus = '' } = {}) {
   const model = selectedModel;
   const provider = selectedProvider;
   if (!model) return false;
-  const mode = scope === 'chat' ? 'chat' : agentMode.value;
-  compacting = true;
+  const mode = scope === 'chat' || owner.incognito ? 'chat' : agentMode.value;
   setChatStatus('');
   const hideCompacting = showCompactingBanner({ owner });
   try {
@@ -1359,9 +1449,12 @@ async function compactContext({ auto = false, focus = '' } = {}) {
     target.push({ role: 'assistant', content: summary, compact: true, compactNote: note, label: 'Context summary' });
     // The ring and counters follow the new, smaller context until the next reply measures it for real.
     if (last) last.usage = { ...last.usage, contextTokens: after };
-    hideCompacting();
-    if (owner === currentConversation) appendCompactDivider(note, scope);
+    if (owner === currentConversation) {
+      const waiting = owner.turn?.waitingForCompaction && owner.turn;
+      appendCompactDivider(note, scope, waiting?.handoff ?? waiting?.user?.row);
+    }
     owner.updatedAt = Date.now();
+    dirtyConversations.add(owner);
     saveConversations();
     if (owner === currentConversation) {
       renderTurnStats();
@@ -1369,12 +1462,10 @@ async function compactContext({ auto = false, focus = '' } = {}) {
     }
     return true;
   } catch (error) {
-    hideCompacting();
     if (owner === currentConversation) setChatStatus((auto ? 'Could not compact automatically: ' : 'Could not compact: ') + aiError(error));
     return false;
   } finally {
     hideCompacting();
-    compacting = false;
   }
 }
 
@@ -1525,11 +1616,49 @@ function appendMessage(role, content, files = [], savedImages = [], savedMessage
   return { row, body };
 }
 
+// The "Thinking" row of a reply and the block that holds the reasoning text, created once.
+function thinkingBlock(turn, title) {
+  const activity = showActivity(turn);
+  let block = activity.querySelector('[data-thinking-step]');
+  if (!block) {
+    // An expandable "Thinking" block (same chevron as the step list) that holds the model's reasoning text.
+    // The model's own headline can be confusing (it may echo the user's words), so it is only a tooltip.
+    block = document.createElement('details');
+    block.className = 'thinking-block';
+    block.dataset.thinkingStep = '';
+    const summary = document.createElement('summary');
+    const label = document.createElement('span');
+    label.textContent = 'Thinking';
+    if (title) summary.title = title;
+    const caret = document.createElement('i');
+    caret.className = 'ph ph-caret-down thinking-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    summary.append(label, caret);
+    const text = document.createElement('div');
+    text.className = 'thinking-text';
+    text.dataset.follow = '1';
+    text.addEventListener('scroll', () => {
+      text.dataset.follow = (text.scrollHeight - text.scrollTop - text.clientHeight <= 24) ? '1' : '0';
+    }, { passive: true });
+    text.addEventListener('wheel', (event) => {
+      if (event.deltaY < 0) text.dataset.follow = '0';
+    }, { passive: true });
+    block.addEventListener('toggle', () => {
+      if (block.open && text.dataset.follow !== '0') text.scrollTop = text.scrollHeight;
+    });
+    block.append(summary, text);
+    activity.prepend(block);
+    turn.thinkingTitle = 'Thinking';
+  }
+  return block;
+}
+
 function updateWorkStatus(turn, finished = false) {
   turn.workStatus.toggleAttribute('data-working', !finished);
   const elapsed = formatWorkDuration(performance.now() - turn.startedAt);
   turn.workDots.hidden = finished;
-  turn.workTime.textContent = (finished ? 'Worked for ' : `${turn.workLabel || 'Working'} for `) + elapsed;
+  const label = (finished ? 'Worked for ' : `${turn.workLabel || 'Working'} for `) + elapsed;
+  if (turn.workTime.textContent !== label) turn.workTime.textContent = label;
 }
 
 function showGeneratedImages(row, images) {
@@ -1669,7 +1798,11 @@ function showChatVideos(row, videos, owner) {
 aiService.onChatProgress((id, delta) => {
   const turn = turns.get(id);
   if (!turn?.response) return;
-  turn.workLabel = null;
+  if (turn.workLabel) {
+    turn.workLabel = null;
+    updateWorkStatus(turn);
+  }
+  if (turn.activityCurrent?.textContent === 'Thinking…') setActivityLine(turn, 'Writing…', false);
   turn.hideCompactingBanner?.();
   turn.hideCompactingBanner = null;
   turn.workDots.dataset.phase = 'writing';
@@ -2081,7 +2214,7 @@ function showImageFailure(card, row, error, retry) {
     setChatStatus('');
     beginImageProgress(card);
     try {
-      const result = await aiService.retryImage({ ...retry, id });
+      const result = await aiService.retryImage({ ...retry, id, incognito: currentConversation.incognito === true });
       if (result.cancelled) showImageFailure(card, row, error, retry);
       else {
         showGeneratedImages(row, [result.image]);
@@ -2221,41 +2354,14 @@ aiService.onTool((id, action) => {
   turn.workLabel = null;
   turn.hideCompactingBanner?.();
   turn.hideCompactingBanner = null;
-  turn.workDots.dataset.phase = action.thinking || action.thinkingText ? 'thinking' : 'tools';
-  if (action.thinking || action.thinkingText) {
-    let block = activity.querySelector('[data-thinking-step]');
-    if (!block) {
-      // An expandable "Thinking" block (same chevron as the step list) that holds the model's reasoning text.
-      // The model's own headline can be confusing (it may echo the user's words), so it is only a tooltip.
-      block = document.createElement('details');
-      block.className = 'thinking-block';
-      block.dataset.thinkingStep = '';
-      const summary = document.createElement('summary');
-      const label = document.createElement('span');
-      label.textContent = 'Thinking';
-      if (action.title) summary.title = action.title;
-      const caret = document.createElement('i');
-      caret.className = 'ph ph-caret-down thinking-caret';
-      caret.setAttribute('aria-hidden', 'true');
-      summary.append(label, caret);
-      const text = document.createElement('div');
-      text.className = 'thinking-text';
-      text.dataset.follow = '1';
-      text.addEventListener('scroll', () => {
-        text.dataset.follow = (text.scrollHeight - text.scrollTop - text.clientHeight <= 24) ? '1' : '0';
-      }, { passive: true });
-      text.addEventListener('wheel', (event) => {
-        if (event.deltaY < 0) text.dataset.follow = '0';
-      }, { passive: true });
-      block.addEventListener('toggle', () => {
-        if (block.open && text.dataset.follow !== '0') text.scrollTop = text.scrollHeight;
-      });
-      block.append(summary, text);
-      activity.prepend(block);
-      turn.thinkingTitle = 'Thinking';
-    }
+  const reasoning = action.thinking || action.thinkingText;
+  const alreadyWriting = reasoning && turn.workDots.dataset.phase === 'writing';
+  if (!alreadyWriting) turn.workDots.dataset.phase = reasoning ? 'thinking' : 'tools';
+  if (reasoning) {
+    const block = thinkingBlock(turn, action.title);
     // Also when it thinks again after a tool or a question: the line must not keep the older action.
-    if (turn.activityCurrent && turn.activityCurrent.textContent !== 'Thinking…') setActivityLine(turn, 'Thinking…', false);
+    const phaseLabel = alreadyWriting ? 'Writing…' : 'Thinking…';
+    if (turn.activityCurrent?.textContent !== phaseLabel) setActivityLine(turn, phaseLabel, false);
     if (action.thinkingText) {
       const text = block.querySelector('.thinking-text');
       const prevTop = text.scrollTop;
@@ -2295,7 +2401,9 @@ aiService.onTool((id, action) => {
       return;
     }
   } else if (action.imageProgress) {
-    const { id, generator, editing } = action.imageProgress;
+    const { id, generator, editing, liveLabel } = action.imageProgress;
+    // Native Codex reports the completed step separately. Only update the live line here.
+    if (liveLabel) setActivityLine(turn, liveLabel, false);
     const existing = [...turn.response.row.querySelectorAll('.image-progress[data-done="failed"]')]
       .find(card => generator && card.dataset.generator === generator);
     const card = existing || document.createElement('div');
@@ -2567,14 +2675,12 @@ function withdrawQueued(turn, item, restore) {
 }
 function renderQueued(turn, item) {
   // A message sent while the agent is still working: the chat goes down to it, also when the view was scrolled up before.
-  followChatBottom = true;
-  stopScrollToLatest();
   const view = appendMessage('user', item.typed, item.files);
   const row = view.row ?? view;
   row.classList.add('queued');
   item.row = row;
   renderQueuedActions(turn, item);
-  if (typeof syncChatScrollPosition === 'function') syncChatScrollPosition();
+  scrollChatToLatest();
 }
 // The small actions under the bubble, made here (before the page decorates the message): Send now, Copy, and, while the
 // agent does not have it yet, Delete and Edit.
@@ -2731,6 +2837,7 @@ async function submitPrompt(options) {
       }
       return;
     }
+    turn.handoff?.remove();
     turn.user?.row.remove();
     turn.response?.row.remove();
     if (!shown()) {
@@ -2749,10 +2856,6 @@ async function submitPrompt(options) {
   }
 
   try {
-    // A summary being made between messages is finished first, so this message follows it.
-    if (betweenCompaction) await betweenCompaction;
-    if (autoCompactOn() && contextNearlyFull(history)) await compactContext({ auto: true });
-    await hydrateImages(history);
     const messageText = parsed.key ? await window.relayAgents.resolve(parsed.key) + '\n\n' + parsed.text : parsed.text;
     // A resumed run sends a hidden request after the partial answer (never shown or stored); null: the original request just runs again.
     const outgoing = resume ? resumeRequest(resume.message) : await buildMessage(messageText, files);
@@ -2769,7 +2872,7 @@ async function submitPrompt(options) {
       return;
     }
     const previous = history.findLast((message) => message.role === 'assistant' && message.provider);
-    if (previous && !resume) appendHandoff(previous, { provider, model });
+    if (previous && !resume) turn.handoff = appendHandoff(previous, { provider, model });
     followChatBottom = true;
     if (!resume) {
       turn.user = appendMessage('user', typedText, files);
@@ -2794,12 +2897,49 @@ async function submitPrompt(options) {
       turn.workStatus.append(turn.workDots, turn.workTime);
       turn.response.body.before(turn.workStatus);
     }
-    updateWorkStatus(turn);
-    turn.workTimer = setInterval(() => updateWorkStatus(turn), 250);
     const settings = { ...settingsForTurn(model, mode, parsed.text, provider), commandMode: agentMode.value };
-    if (mode !== 'chat' && !currentConversation.incognito) settings.editor = window.relayEditor?.context?.();
-    settings.whiteboard = window.relayBoard?.beginTurn(turn.id, history.findLast(message => message.boardObservation)?.boardObservation);
-    if (currentConversation.incognito && mode === 'chat') Object.assign(settings, { incognito: true, memory: [], autoMemory: false });
+    const usesGptReasoning = provider === 'codex' || (settings.thinking && /^(?:openai\/)?gpt-/i.test(model));
+    // GPT sends nothing while it thinks (and GPT-6 never sends the text), so its "Thinking…" row is put up at once,
+    // the same one other models get with their first thought.
+    const showThinking = () => {
+      if (!usesGptReasoning || settings.thinking === 'off' || resume) return;
+      thinkingBlock(turn);
+      setActivityLine(turn, 'Thinking…', false);
+    };
+    const scope = mode === 'chat' ? 'chat' : 'code';
+    const pending = pendingCompactions.get(owner)?.get(scope)
+      ?? (autoCompactOn() && contextNearlyFull(history) ? compactContext({ auto: true }) : null);
+    turn.workLabel = pending ? 'Compacting' : null;
+    updateWorkStatus(turn);
+    if (!pending) showThinking();
+    turn.workTimer = setInterval(() => updateWorkStatus(turn), 250);
+    if (!resume && !silent) scrollChatToLatest();
+    if (pending) {
+      const cancelWait = new AbortController();
+      turn.waitingForCompaction = cancelWait;
+      // Stopping this message releases the wait. An already-running summary can still serve the next message.
+      const cancelled = new Promise((resolve) => cancelWait.signal.addEventListener('abort', resolve, { once: true }));
+      try {
+        await Promise.race([pending, cancelled]);
+      } finally {
+        turn.waitingForCompaction = null;
+      }
+      if (turn.stopRequested) {
+        restoreDraft('');
+        return;
+      }
+      turn.workLabel = null;
+      updateWorkStatus(turn);
+      showThinking();
+    }
+    await hydrateImages(modelHistory(history));
+    if (turn.stopRequested) {
+      restoreDraft('');
+      return;
+    }
+    if (mode !== 'chat' && !owner.incognito) settings.editor = window.relayEditor?.context?.();
+    settings.whiteboard = owner.incognito ? undefined : window.relayBoard?.beginTurn(turn.id, history.findLast(message => message.boardObservation)?.boardObservation);
+    if (owner.incognito) Object.assign(settings, { incognito: true, memory: [], autoMemory: false });
     // Old Relay versions appended a hidden board image after the user's attachments.
     const forModel = ({ boardObservation, boardImage, replyTo, hidden, ...message }) => {
       if (hidden) message.content = String(message.content ?? '') + String.fromCharCode(10, 10) + hidden;
@@ -2813,7 +2953,7 @@ async function submitPrompt(options) {
     settings.codeSuggest = mode === 'chat' && !owner.incognito && !owner.codeDeclined;
     // Tool results of an attempt that ended without a reply go with this message.
     if (!resume && owner.pendingToolLog?.length) outgoing.toolLog = owner.pendingToolLog;
-    const result = await aiService.chat({ id: turn.id, model, mode, provider, messages: [...modelHistory(history), ...(outgoing ? [outgoing] : [])].map(forModel), settings });
+    const result = await aiService.chat({ id: turn.id, model, mode: owner.incognito ? 'chat' : mode, provider, messages: [...modelHistory(history), ...(outgoing ? [outgoing] : [])].map((message, index, all) => forModel(index === all.length - 1 ? message : { ...message, audio: undefined })), settings });
     // Code mode was accepted before the model answered: this turn is withdrawn and the same message is sent again in Code.
     if (result.codeRestart && !resume && !turn.stopRequested && shown()) {
       turn.codeRestart = true;
@@ -2855,6 +2995,7 @@ async function submitPrompt(options) {
       cached: result.cachedTokens ?? null, cacheWrite: result.cacheWriteTokens ?? null, at: Date.now(), steps: result.steps ?? 0, generationMs: result.generationMs || performance.now() - turn.runStartedAt,
       contextTokens: result.contextTokens || (result.inputTokens ?? 0) + (result.outputTokens ?? 0),
       contextWindow: result.contextWindow ?? null, provider, model, whole: true,
+      ...((result.cancelled || result.error) && { partial: true }),
       ...(result.compacted && { compacted: true }),
       ...(result.subagentUsage?.length && { sub: result.subagentUsage.map((entry) => ({ provider: entry.provider, model: entry.model, input: entry.inputTokens ?? 0, output: entry.outputTokens ?? 0, cached: entry.cachedTokens ?? null, cacheWrite: entry.cacheWriteTokens ?? null })) }),
     } : null;
@@ -3016,7 +3157,8 @@ function stopActiveTurn() {
   resolveQuestion(activeTurn, true);
   stopMessage.disabled = true;
   setChatStatus('');
-  if (activeTurn.imageRetry) aiService.cancelImageRetry(activeTurn.id);
+  if (activeTurn.waitingForCompaction) activeTurn.waitingForCompaction.abort();
+  else if (activeTurn.imageRetry) aiService.cancelImageRetry(activeTurn.id);
   else aiService.cancelChat(activeTurn.id);
 }
 promptField.addEventListener('input', updateComposer);
@@ -3091,13 +3233,41 @@ composer.addEventListener('workspace-mode', () => { if (typeof renderResultsPane
 // ---------- Incognito chat ----------
 // An incognito chat is never written to history, uses no saved memory, gets no model-written
 // title, and (for Claude Code and Codex) leaves no session file. It disappears when you leave it.
+// Turning incognito off deletes everything the chat had, for good. Switching to another tab does not turn it off:
+// the chat stays for as long as a tab still shows it.
+const privateChats = new Set();
+function forgetClosedIncognito() {
+  for (const chat of privateChats) {
+    const current = chat === currentConversation;
+    if (chat.incognito && (current || window.relayTabs?.model.tabs.some((tab) => tab.conv === chat))) continue;
+    privateChats.delete(chat);
+    void aiService.purgePrivate?.();
+    if (current) continue; // switched off before anything was written: the chat on screen is now an ordinary one
+    for (const turn of turns.values()) {
+      if (turn.owner !== chat) continue;
+      turn.stopRequested = true;
+      aiService.cancelChat(turn.id);
+    }
+    for (const row of chat.rows ?? []) row.remove();
+    for (const list of [chat.messages, chat.chatMessages, chat.rows, chat.attachments]) list?.splice(0);
+    chat.drafts = {};
+    const at = conversations.indexOf(chat);
+    if (at >= 0) conversations.splice(at, 1);
+    dirtyConversations.delete(chat);
+    pendingCompactions.delete(chat);
+    compactingByConv.delete(chat);
+  }
+}
+document.addEventListener('relay:conversation', () => setTimeout(forgetClosedIncognito, 0));
+window.addEventListener('pagehide', () => { if (privateChats.size) void aiService.purgePrivate?.(); });
+
 function updateIncognitoUi() {
-  const chatMode = composer.dataset.mode === 'chat';
+  if (currentConversation.incognito) privateChats.add(currentConversation);
   const toolsBar = document.getElementById('chat-tools-bar');
   const hasUsedTools = Boolean(toolsBar && !toolsBar.hidden);
-  const started = !chatLog.hidden || chatMessages.length > 0 || Boolean(activeTurn) || hasUsedTools;
-  const on = chatMode && currentConversation.incognito === true;
-  incognitoToggle.hidden = !chatMode || started;
+  const started = !chatLog.hidden || chatMessages.length > 0 || messages.length > 0 || Boolean(activeTurn) || hasUsedTools;
+  const on = currentConversation.incognito === true;
+  incognitoToggle.hidden = started;
   if (on !== incognitoActive) {
     incognitoActive = on;
     incognitoToggle.classList.remove('pop');
@@ -3123,20 +3293,26 @@ function updateIncognitoUi() {
 }
 
 incognitoToggle.addEventListener('click', () => {
-  if (activeTurn || composer.dataset.mode !== 'chat') return;
+  if (activeTurn) return;
+  const mode = composer.dataset.mode === 'chat' ? 'chat' : 'code';
+  const written = chatMessages.length > 0 || messages.length > 0;
   if (!currentConversation.incognito) {
     // Messages already in this chat stay in history, so incognito starts a fresh chat.
-    if (chatMessages.length) selectConversation({ title: 'Incognito chat', updatedAt: Date.now(), mode: 'chat', incognito: true });
+    if (written) selectConversation({ title: 'Incognito chat', updatedAt: Date.now(), mode, incognito: true });
     else {
       currentConversation.incognito = true;
       setChatTitle('Incognito chat');
     }
-  } else if (chatMessages.length) {
+  } else if (written) {
     if (!window.confirm('Leave this incognito chat? Its messages will be discarded.')) return;
-    selectConversation({ title: defaultTitle, updatedAt: Date.now(), mode: 'chat' });
+    selectConversation({ title: defaultTitle, updatedAt: Date.now(), mode });
   } else {
     currentConversation.incognito = false;
     setChatTitle(defaultTitle);
+    promptField.value = '';
+    drafts[composer.dataset.mode] = '';
+    clearAttachments();
+    forgetClosedIncognito();
   }
   updateIncognitoUi();
   renderConversations();

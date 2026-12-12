@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, dialog, Menu, Tray, nativeImage, shell } = require('electron');
 const path = require('node:path');
 
 // Electron 45 / Chromium on Windows 11 + NVIDIA can stall DWM or blank DirectComposition
@@ -98,7 +98,7 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      backgroundThrottling: false,
+      backgroundThrottling: true,
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
@@ -122,6 +122,9 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
   if (process.platform !== 'darwin') window.removeMenu();
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
+  // Each window has independent, fixed teardown hooks for history, workspace,
+  // terminals, office, AI, updater, etc. Keep a finite warning threshold.
+  window.webContents.setMaxListeners(16);
   attachHistory(window.webContents, pagePath, { app });
   const getWorkspace = attachWorkspace(window.webContents, pagePath, workspaceRoot);
   window.webContents.ipc.handle('editor:open-window', async (event, file) => {
@@ -185,10 +188,17 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
   });
   // Relay opens maximized (the size above is what the window returns to when it is restored).
   if (!editorFile) window.once('ready-to-show', () => { window.maximize(); window.show(); });
+  const loadWindow = async () => {
+    await window.loadFile(pagePath);
+    if (editorFile && !window.isDestroyed()) {
+      await window.webContents.executeJavaScript(`relayTabs.open('editor'); relayEditor.openFromWindow(${JSON.stringify(editorFile)})`);
+    }
+  };
+  require('./window-recovery.cjs').watchWindow(window, dialog, () => quitting);
   // Recover automatically if the renderer process crashes/OOMs instead of leaving a dead blank window.
   let rendererRecoveries = [];
   window.webContents.on('render-process-gone', (_event, details) => {
-    console.error('Relay renderer process gone:', details);
+    console.error(new Date().toISOString(), 'Relay renderer process gone:', window.id, details);
     if (quitting || window.isDestroyed() || details?.reason === 'clean-exit') return;
     const now = Date.now();
     rendererRecoveries = rendererRecoveries.filter((t) => now - t < 30000);
@@ -196,19 +206,16 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
     rendererRecoveries.push(now);
     setTimeout(() => {
       if (quitting || window.isDestroyed()) return;
-      void window.loadFile(pagePath).catch((error) => console.error('Relay reload failed:', error));
+      void loadWindow().catch((error) => console.error('Relay reload failed:', error));
     }, 350);
   });
-  window.on('unresponsive', () => {
-    console.warn('Relay window became unresponsive.');
-  });
-  const loaded = window.loadFile(pagePath);
+  const loaded = loadWindow();
   if (!editorFile) {
     void loaded.catch(error => console.error('Relay could not load:', error));
     return;
   }
-  return loaded.then(async () => {
-    await window.webContents.executeJavaScript(`relayTabs.open('editor'); relayEditor.openFromWindow(${JSON.stringify(editorFile)})`);
+  return loaded.then(() => {
+    if (window.isDestroyed()) return;
     window.show();
   }).catch((error) => {
     if (!window.isDestroyed()) window.destroy();

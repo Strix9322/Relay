@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('relayHistory', {
 });
 
 contextBridge.exposeInMainWorld('relayAI', {
+  purgePrivate: () => ipcRenderer.invoke('ai:private:purge'),
   models: () => ipcRenderer.invoke('ai:models'),
   thinking: (model) => ipcRenderer.invoke('ai:thinking', model),
   config: () => ipcRenderer.invoke('ai:admin:config'),
