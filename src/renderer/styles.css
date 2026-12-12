@@ -3233,13 +3233,13 @@ main.compact-sources .chat-side-cards > .agents-dock:not([data-expanded]) { widt
 .effort-low { color: #4ade80; }
 .effort-medium { color: #60a5fa; }
 .effort-high { color: #fb923c; }
-.effort-xhigh { color: #ef4444; text-shadow: 0 0 8px #ef4444b3; }
+.effort-xhigh { color: #ef4444; }
 .effort-persistent { color: #2dd4bf; }
 /* Max and Ultra shine: a light band runs across the letters. */
 .effort-max, .effort-ultra, .effort-ultracode { --effort: #8b5cf6; --shine: #efe6ff;
   background: linear-gradient(110deg, var(--effort) 38%, var(--shine) 50%, var(--effort) 62%) 100% 0 / 250% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; }
-.effort-max { --effort: #f5c542; --shine: #fffbe6; filter: drop-shadow(0 0 5px #f5c542b3); }
+.effort-max { --effort: #f5c542; --shine: #fffbe6; }
 @media (prefers-reduced-motion: no-preference) { .effort-max, .effort-ultra, .effort-ultracode { animation: effort-shine 2.2s linear infinite; } }
 @keyframes effort-shine { to { background-position: 0 0; } }
 :root[data-background] :is(.effort-max, .effort-ultra, .effort-ultracode) { animation-play-state: paused; }
