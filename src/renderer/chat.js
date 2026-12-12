@@ -2367,7 +2367,7 @@ aiService.onTool((id, action) => {
       const prevTop = text.scrollTop;
       const shouldFollow = text.dataset.follow !== '0' && (text.scrollHeight - prevTop - text.clientHeight <= 24);
       const current = text.textContent;
-      const next = (current + action.thinkingText).replace(/^\s*\[Activity\][^\n]*\n?/i, '').slice(-60000);
+      const next = (current + action.thinkingText).replace(/^\s*\[Activity\][ \t]*/i, '').slice(-60000);
       if (next.startsWith(current)) {
         const delta = next.slice(current.length);
         if (delta) text.append(document.createTextNode(delta));
@@ -2900,6 +2900,7 @@ async function submitPrompt(options) {
     const settings = { ...settingsForTurn(model, mode, parsed.text, provider), commandMode: agentMode.value };
     // Every model shows its "Thinking…" row at once; some send their first thought late, some never do.
     const showThinking = () => {
+      if (settings.thinking === 'off') turn.thinkingOff = true;
       if (settings.thinking === 'off' || resume) return;
       thinkingBlock(turn);
       setActivityLine(turn, 'Thinking…', false);

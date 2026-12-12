@@ -283,7 +283,7 @@ function createCliAgents({ describeWidget } = {}) {
       const models = (results['model/list']?.data ?? []).filter((model) => !model.hidden).map((model) => {
         reasoningCache.set(model.id, (model.supportedReasoningEfforts ?? []).map((entry) => entry.reasoningEffort));
         codexModelInfo.set(model.id, { audio: (model.inputModalities ?? []).includes('audio'), fast: (model.serviceTiers ?? []).some((tier) => tier.id === 'priority'), isDefault: model.isDefault === true });
-        return { id: model.id, displayName: model.displayName || model.id, description: model.description, isDefault: model.isDefault };
+        return { id: model.id, displayName: model.displayName || model.id, description: model.description, isDefault: model.isDefault, fast: codexModelInfo.get(model.id).fast };
       });
       return { ...base, available: true, version, authenticated: Boolean(account), models, plan: account?.planType ?? '',
         detail: account ? `Authenticated · ${plan}` : 'Not signed in. Run “codex login” in a terminal.' };
@@ -638,11 +638,11 @@ function createCliAgents({ describeWidget } = {}) {
 
   async function runCodexAppServer({ model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession }) {
     const attached = imageFiles(inputImages);
-    const info = codexModelInfo.get(model) ?? [...codexModelInfo.values()].find((entry) => entry.isDefault) ?? {};
+    const binary = (await status('codex')).binaryPath;
+    const info = (!model || model === 'default' ? [...codexModelInfo.values()].find(entry => entry.isDefault) : codexModelInfo.get(model)) ?? {};
     // Recordings go to a model that takes audio; for another one the user is told, not left to think it was heard.
     const recordings = info.audio === false ? [] : audioFiles(inputAudio);
     const audioNotice = inputAudio.length && info.audio === false ? 'This Codex model does not take audio, so the recording was not sent. Choose GPT-6.3 Astra to have recordings listened to.' : '';
-    const binary = (await status('codex')).binaryPath;
     const serverArgs = ['app-server', ...codexChatArgs(mode), ...codexNoFileArgs(noFiles), ...codexMcpArgs(mcp), ...codexSearchArgs(webPolicy)];
     const runStarted = Date.now();
     let firstOutput = null;

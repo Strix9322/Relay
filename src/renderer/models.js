@@ -341,6 +341,8 @@ function renderModelLabel(element, name, qualifier = '', provider = 'local') {
   }
   const text = document.createElement('span');
   // Every thinking level has its own colour, cooler to hotter as the model thinks more.
+  const fast = qualifier.endsWith(' Fast');
+  if (fast) qualifier = qualifier.slice(0, -5);
   const level = /^ (Off|Minimal|Low|Medium|High|Extra High|Max|Persistent|Ultra|Ultracode)$/.exec(qualifier)?.[1].toLowerCase().replace('extra high', 'xhigh');
   if (level) {
     const effort = document.createElement('span');
@@ -348,6 +350,12 @@ function renderModelLabel(element, name, qualifier = '', provider = 'local') {
     effort.textContent = qualifier;
     text.append(label, effort);
   } else text.textContent = label + qualifier;
+  if (fast) {
+    const speed = document.createElement('span');
+    speed.className = 'model-fast';
+    speed.textContent = ' Fast';
+    text.append(speed);
+  }
   element.append(text);
 }
 
@@ -373,7 +381,20 @@ const queueFitModelPicker = () => { if (!fitQueued) { fitQueued = true; requestA
   modelPicker.addEventListener('transitionend', (event) => { if (event.propertyName === 'width') queueFitModelPicker(); });
 }
 
+function supportsFast() {
+  return selectedProvider === 'codex' && agentStatuses.find(agent => agent.id === 'codex')
+    ?.models?.some(model => model.id === selectedModel && !model.locked && model.fast);
+}
+
+function fastEnabled() {
+  return supportsFast() && document.getElementById('codex-fast').checked;
+}
+
 function updatePickerLabel() {
+  const fast = document.getElementById('reasoning-fast');
+  fast.parentElement.hidden = !supportsFast();
+  fast.checked = fastEnabled();
+  modelMenu.classList.toggle('fast-enabled', fast.checked);
   const level = typeof currentReasoningLabel === 'function' ? currentReasoningLabel() : '';
   renderModelLabel(activeModel, selectedModel, level ? ' ' + level : '', selectedProvider);
   const text = activeModel.lastElementChild;

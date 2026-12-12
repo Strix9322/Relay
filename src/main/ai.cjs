@@ -2052,6 +2052,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         if (Number.isFinite(Number(a.y))) a.y = Math.round(Number(a.y) / 16);
         return n + ':' + JSON.stringify(a);
       }).join('|');
+      let sentThought = false;
       for (let round = 0; round < roundLimit; round++) {
         signal.throwIfAborted();
         if (round > 0 && takeSteers()) availableTools = tools;
@@ -2127,6 +2128,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           }
           if (roundStart === null && (entry.message?.content || entry.message?.thinking || entry.message?.tool_calls?.length)) roundStart = performance.now();
           if (typeof entry.message?.thinking === 'string' && entry.message.thinking) {
+            if (!reasoning && sentThought) thoughtBuffer += '\n\n';
+            sentThought = true;
             reasoning += entry.message.thinking;
             reportReasoning();
             // The reasoning text itself fills the expandable "Thinking" block, sent in small batches.
@@ -2162,6 +2165,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           if (entry.done !== true) continue;
           finished = true;
           doneReason = entry.done_reason;
+          if (entry.reasoningTokens && think !== false) {
+            report({ reasoningTokens: entry.reasoningTokens });
+          }
           addRoundUsage(entry);
           // Some hosts hold the reply back and send it in one burst; timing only the burst would give an absurd speed
           // (or none), so such a round is timed from the request.

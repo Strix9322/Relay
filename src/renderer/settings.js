@@ -336,11 +336,17 @@ addEventListener('keydown', (event) => {
 // Reasoning levels: Ollama reports them per model, hosted providers per model family.
 let reasoningLevels = [];
 let thinkingRequest = 0;
+const fastSwitch = document.getElementById('reasoning-fast');
+const fastSetting = settingsControls['codex-fast'];
+fastSwitch.addEventListener('change', () => {
+  fastSetting.checked = fastSwitch.checked;
+  fastSetting.dispatchEvent(new Event('change'));
+});
+fastSetting.addEventListener('change', updatePickerLabel);
 
 function currentReasoningLabel() {
-  if (!reasoningLevels.length || thinkingLevel.disabled) return '';
-  if (thinkingLevel.value === 'off') return '';
-  return thinkingLabels[thinkingLevel.value] ?? '';
+  const effort = thinkingLevel.disabled || thinkingLevel.value === 'off' ? '' : thinkingLabels[thinkingLevel.value];
+  return [effort, fastEnabled() ? 'Fast' : ''].filter(Boolean).join(' ');
 }
 
 function renderReasoningPanel() {

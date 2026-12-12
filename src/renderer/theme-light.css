@@ -186,6 +186,12 @@
 :root[data-light] .reasoning-list button[aria-checked='true'] { background: var(--surface-3); }
 :root[data-light] .reasoning-list button i { color: var(--accent); }
 :root[data-light] .reasoning-note { color: var(--text-muted); }
+:root[data-light] .reasoning-fast:not([hidden]) { color: var(--text-muted); }
+:root[data-light] .reasoning-fast::before { background: var(--line); }
+:root[data-light] .reasoning-fast:hover { background: var(--surface-hover); }
+:root[data-light] .reasoning-fast .switch:checked { background: hsl(215 85% 43%); }
+:root[data-light] .reasoning-fast .switch:checked::after { background: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
+:root[data-light] .fast-enabled .reasoning-fast { color: hsl(211 85% 43%); background: color-mix(in srgb, hsl(215 85% 43%) 11%, transparent); }
 :root[data-light] .model-footer { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--tone-ink) 2.4%, var(--tone-paper)); }
 :root[data-light] .chip-button { border: 1px solid var(--line-strong); background: var(--surface-2); color: color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper)); }
 :root[data-light] .chip-button:hover:enabled { background: var(--surface-hover); }
@@ -1083,8 +1089,10 @@
 :root[data-light] .effort-high { color: hsl(27 85% 43%); }
 :root[data-light] .effort-xhigh { color: hsl(0 84.2% 43%); }
 :root[data-light] .effort-persistent { color: hsl(172 66% 31%); }
-:root[data-light] .effort-max, :root[data-light] .effort-ultra, :root[data-light] .effort-ultracode { --effort: hsl(258 85% 43%); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); background: linear-gradient(110deg, var(--effort) 38%, var(--shine) 50%, var(--effort) 62%) 100% 0 / 250% 100%; color: transparent; }
+:root[data-light] .effort-max, :root[data-light] .effort-ultra, :root[data-light] .effort-ultracode, :root[data-light] .model-fast, :root[data-light] .fast-enabled .reasoning-fast span { --effort: hsl(258 85% 43%); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); background: linear-gradient(110deg, var(--effort) 38%, var(--shine) 50%, var(--effort) 62%) 100% 0 / 250% 100%; color: transparent; }
 :root[data-light] .effort-max { --effort: hsl(44 85% 31%); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); }
+:root[data-light] .model-fast, :root[data-light] .fast-enabled .reasoning-fast span { --effort: hsl(211 85% 43%); --shine: hsl(203 85% 43%); }
+:root[data-light] .activity-steps .thinking-text:empty::before { color: var(--text-muted); }
 /* tabs.css */
 :root[data-light] .titlebar .icon-button#app-menu, :root[data-light] .titlebar .icon-button#tab-overview, :root[data-light] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-light] .titlebar .icon-button#app-menu:hover, :root[data-light] .titlebar .icon-button#tab-overview:hover, :root[data-light] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -1864,6 +1872,12 @@
 :root[data-palette] .reasoning-list button[aria-checked='true'] { background: var(--surface-3); }
 :root[data-palette] .reasoning-list button i { color: var(--accent); }
 :root[data-palette] .reasoning-note { color: var(--text-muted); }
+:root[data-palette] .reasoning-fast:not([hidden]) { color: var(--text-muted); }
+:root[data-palette] .reasoning-fast::before { background: var(--line); }
+:root[data-palette] .reasoning-fast:hover { background: var(--surface-hover); }
+:root[data-palette] .reasoning-fast .switch:checked { background: rgb(49 136 255); }
+:root[data-palette] .reasoning-fast .switch:checked::after { background: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
+:root[data-palette] .fast-enabled .reasoning-fast { color: rgb(88 170 255); background: color-mix(in srgb, rgb(49 136 255) 11%, transparent); }
 :root[data-palette] .model-footer { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--tone-ink) 2.4%, var(--tone-paper)); }
 :root[data-palette] .chip-button { border: 1px solid var(--line-strong); background: var(--surface-2); color: color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper)); }
 :root[data-palette] .chip-button:hover:enabled { background: var(--surface-hover); }
@@ -2761,8 +2775,10 @@
 :root[data-palette] .effort-high { color: rgb(251 146 60); }
 :root[data-palette] .effort-xhigh { color: rgb(239 68 68); }
 :root[data-palette] .effort-persistent { color: rgb(45 212 191); }
-:root[data-palette] .effort-max, :root[data-palette] .effort-ultra, :root[data-palette] .effort-ultracode { --effort: rgb(139 92 246); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); background: linear-gradient(110deg, var(--effort) 38%, var(--shine) 50%, var(--effort) 62%) 100% 0 / 250% 100%; color: transparent; }
+:root[data-palette] .effort-max, :root[data-palette] .effort-ultra, :root[data-palette] .effort-ultracode, :root[data-palette] .model-fast, :root[data-palette] .fast-enabled .reasoning-fast span { --effort: rgb(139 92 246); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); background: linear-gradient(110deg, var(--effort) 38%, var(--shine) 50%, var(--effort) 62%) 100% 0 / 250% 100%; color: transparent; }
 :root[data-palette] .effort-max { --effort: rgb(245 197 66); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); }
+:root[data-palette] .model-fast, :root[data-palette] .fast-enabled .reasoning-fast span { --effort: rgb(88 170 255); --shine: rgb(211 238 255); }
+:root[data-palette] .activity-steps .thinking-text:empty::before { color: var(--text-muted); }
 /* tabs.css, dark palettes */
 :root[data-palette] .titlebar .icon-button#app-menu, :root[data-palette] .titlebar .icon-button#tab-overview, :root[data-palette] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-palette] .titlebar .icon-button#app-menu:hover, :root[data-palette] .titlebar .icon-button#tab-overview:hover, :root[data-palette] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }

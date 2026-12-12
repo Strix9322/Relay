@@ -309,6 +309,14 @@ function foldActivity(turn) {
   if (!turn.activity) return;
   const status = turn.workStatus;
   const list = turn.activityList;
+  // A reply with steps always keeps its "Thinking" row (unless thinking was off): the reasoning when the model shared it,
+  // otherwise a line saying it did not.
+  if (list && turn.activitySteps && !turn.thinkingOff && typeof thinkingBlock === 'function') {
+    const block = thinkingBlock(turn);
+    const text = block.querySelector('.thinking-text');
+    if (text && !text.textContent.trim()) text.textContent = 'This model did not share its reasoning.';
+    block.dataset.hasText = 'true';
+  }
   // The model's reasoning alone is worth keeping behind the "Worked for" button, but it is not a step.
   const reasoning = list?.querySelector('.thinking-block[data-has-text="true"]');
   if (!status || !list || (!turn.activitySteps && !reasoning)) { turn.activity.remove(); return; }

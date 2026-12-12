@@ -294,6 +294,19 @@ function serverToolSteps(choice, seen) {
   return summary.flatMap((entry) => entry?.calls ?? []).map((call) => step(call, true));
 }
 
+function reasoningText(delta) {
+  for (const value of [delta.reasoning_content, delta.reasoning]) {
+    if (typeof value === 'string' && value) return value;
+  }
+  if (!Array.isArray(delta.reasoning_details)) return '';
+  // OpenRouter can mirror the same text in both formats. Never display opaque data.
+  return delta.reasoning_details.map(part => {
+    if (part?.type === 'reasoning.text' && typeof part.text === 'string') return part.text;
+    if (part?.type === 'reasoning.summary' && typeof part.summary === 'string') return part.summary;
+    return '';
+  }).join('');
+}
+
 function createProviders() {
   const keyFile = (id) => path.join(app.getPath('userData'), `${id}-key.bin`);
   const configFile = () => path.join(app.getPath('userData'), 'providers-config.json');
@@ -696,7 +709,7 @@ function createProviders() {
     // OpenRouter: an explicit level is sent; "off" turns reasoning off; no choice leaves it to the model (some models
     // cannot run without reasoning and answer HTTP 400 when it is switched off).
     else if (id === 'openrouter') {
-      if (effort) payload.reasoning = { effort };
+      if (effort) payload.reasoning = { effort, exclude: false };
       else if (think === 'off' || think === false || think === 'none') payload.reasoning = { enabled: false };
     }
     else if (effort && ['openai', 'gemini', 'xai', 'xai_api'].includes(id)) payload.reasoning_effort = effort;
@@ -728,6 +741,7 @@ function createProviders() {
       ...tokenUsage(),
     });
     const serverTools = {};
+    let hasReasoning = false;
     for await (const data of sse(response)) {
       if (data === '[DONE]') break;
       let event;
@@ -755,9 +769,15 @@ function createProviders() {
         .map((item) => item?.url_citation ?? item).filter((item) => typeof item?.url === 'string')
         .map((item) => ({ title: String(item.title ?? item.url), url: item.url }));
       if (citations.length) yield { message: { webSearch: { sources: citations } } };
-      yield { message: { content: delta.content ?? undefined, thinking: delta.reasoning_content ?? delta.reasoning ?? undefined } };
+      let thinking = reasoningText(delta);
+      if (!thinking && !hasReasoning && choice.message) thinking = reasoningText(choice.message);
+      if (thinking) hasReasoning = true;
+      yield { message: { content: delta.content ?? undefined, thinking: thinking || undefined } };
     }
-    yield finish();
+    const result = finish();
+    const tokens = usage?.completion_tokens_details?.reasoning_tokens;
+    if (id === 'openrouter' && Number.isSafeInteger(tokens) && tokens > 0) result.reasoningTokens = tokens;
+    yield result;
   }
 
   async function* anthropicStream(body, key, signal) {

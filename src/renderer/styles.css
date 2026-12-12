@@ -806,7 +806,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 .model-option:hover .favorite-toggle, .model-option.active .favorite-toggle, .favorite-toggle[aria-pressed='true'], .favorite-toggle:focus-visible { opacity: 1; }
 .favorite-toggle[aria-pressed='true'] { color: #ffd35c; }
 .favorite-toggle:hover { background: #333; color: #ffd35c; }
-.model-reasoning { display: flex; flex-direction: column; min-height: 0; padding: 10px 8px; border-left: 1px solid var(--line); }
+.model-reasoning { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 10px 8px; border-left: 1px solid var(--line); }
 .model-reasoning header { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 36px; padding: 0 6px; border-bottom: 1px solid var(--line); font-weight: 600; }
 #reasoning-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
 .reasoning-list { display: grid; gap: 2px; margin-top: 6px; }
@@ -816,6 +816,15 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 .reasoning-list button i { visibility: hidden; color: var(--accent); }
 .reasoning-list button[aria-checked='true'] i { visibility: visible; }
 .reasoning-note { margin: auto 6px 0; color: var(--text-muted); font-size: 11.5px; line-height: 1.4; }
+.reasoning-fast:not([hidden]) { position: relative; display: flex; align-items: center; gap: 5px; margin: 13px 0 0; padding: 7px 6px; border-radius: 8px; color: var(--text-muted); font-weight: 500; cursor: pointer; }
+.reasoning-fast::before { content: ''; position: absolute; inset: -7px 0 auto; height: 1px; background: var(--line); }
+.reasoning-fast:hover { background: var(--surface-hover); }
+.reasoning-fast i { font-size: 15px; }
+.reasoning-fast .switch { margin-left: auto; width: 30px; height: 17px; }
+.reasoning-fast .switch::after { width: 11px; height: 11px; }
+.reasoning-fast .switch:checked { background: #3188ff; }
+.reasoning-fast .switch:checked::after { background: white; transform: translateX(13px); }
+.fast-enabled .reasoning-fast { color: #58aaff; background: rgb(49 136 255 / 11%); }
 .model-footer { grid-column: 2 / 4; display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--line); background: #0f0f0f; }
 .footer-spacer { flex: 1; }
 .chip-button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); color: #e8e8e8; font-size: 12.5px; }
@@ -3238,16 +3247,22 @@ main.compact-sources .chat-side-cards > .agents-dock:not([data-expanded]) { widt
 .effort-xhigh { color: #ef4444; }
 .effort-persistent { color: #2dd4bf; }
 /* Max and Ultra shine: a light band runs across the letters. */
-.effort-max, .effort-ultra, .effort-ultracode { --effort: #8b5cf6; --shine: #efe6ff;
+.effort-max, .effort-ultra, .effort-ultracode, .model-fast, .fast-enabled .reasoning-fast span { --effort: #8b5cf6; --shine: #efe6ff;
   background: linear-gradient(110deg, var(--effort) 38%, var(--shine) 50%, var(--effort) 62%) 100% 0 / 250% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; }
 .effort-max { --effort: #f5c542; --shine: #fffbe6; }
-@media (prefers-reduced-motion: no-preference) { .effort-max, .effort-ultra, .effort-ultracode { animation: effort-shine 2.2s linear infinite; } }
+.model-fast, .fast-enabled .reasoning-fast span { --effort: #58aaff; --shine: #d3eeff; }
+@media (prefers-reduced-motion: no-preference) { .effort-max, .effort-ultra, .effort-ultracode, .model-fast, .fast-enabled .reasoning-fast span { animation: effort-shine 2.2s linear infinite; } }
 @keyframes effort-shine { to { background-position: 0 0; } }
-:root[data-background] :is(.effort-max, .effort-ultra, .effort-ultracode) { animation-play-state: paused; }
+:root[data-background] :is(.effort-max, .effort-ultra, .effort-ultracode, .model-fast, .reasoning-fast span) { animation-play-state: paused; }
 
 
 /* No reasoning text to unfold: the word "Thinking" stays, without a chevron. */
 .thinking-block:not([data-has-text='true']) > summary { cursor: default; pointer-events: none; }
-.activity-steps:not(:has(.activity-list > :not(.thinking-block:not([data-has-text='true'])))) > summary { cursor: default; pointer-events: none; }
-.activity-steps:not(:has(.activity-list > :not(.thinking-block:not([data-has-text='true'])))) .activity-caret { display: none; }
+/* While the model works, its reasoning can always be opened (it fills in as it arrives); once the reply is finished only a reasoning that exists can. */
+.activity-steps .thinking-block > summary { cursor: pointer; pointer-events: auto; }
+.activity-steps .thinking-block .thinking-caret { display: inline-block; }
+.activity-steps .thinking-block[open] .thinking-text { display: block; }
+.activity-steps .thinking-text:empty::before { content: 'Waiting for reasoning...'; color: var(--text-muted); font-size: 11.5px; }
+
+.activity-steps > summary { pointer-events: auto; cursor: pointer; }
