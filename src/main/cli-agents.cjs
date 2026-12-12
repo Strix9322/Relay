@@ -320,7 +320,8 @@ function createCliAgents({ describeWidget } = {}) {
   async function startLogin(id, args) {
     const binary = await findBinary(id);
     if (!binary) throw new Error(agents[id].name + ' was not found.');
-    return spawnAgent(binary, args, { env: environment(id), windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    // The caller reads the output: some sign-ins print a prompt there and wait for a code on their input.
+    return spawnAgent(binary, args, { env: environment(id), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   }
 
   async function statuses(force = false) {
@@ -720,10 +721,6 @@ function createCliAgents({ describeWidget } = {}) {
             reasoningHasContent = true;
             report({ thinkingText: summary });
           }
-        } else if (!summary && thinkingShown && !reasoningHasContent && !(item.id && streamedReasoningItems.has(item.id))) {
-          // OpenAI sends GPT-6 models' thinking as an empty item, so there is nothing to open: say so instead of an empty block.
-          reasoningHasContent = true;
-          report({ thinkingText: 'OpenAI does not share this model’s thinking: Codex receives an empty summary for it, so there is no text to show. The time and tokens it spent thinking are still counted.' });
         } else if (summary && !(item.id && streamedReasoningItems.has(item.id))) {
           if (!thinkingShown) {
             thinkingShown = true;

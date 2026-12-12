@@ -158,8 +158,25 @@ function applyActivityIcon(turn, text) {
   }
 }
 
+// Nothing reports that a quick tool (reading the whiteboard, a file) has ended: shortly after it the line goes back to
+// "Thinking…", unless something that takes long is still on screen.
+function thinkAgainLater(turn, text) {
+  clearTimeout(turn.thinkTimer);
+  if (!text || /^(?:Thinking|Writing|Compacting|Waiting|Working|Done)/.test(text)) return;
+  turn.thinkTimer = setTimeout(() => {
+    const busy = !turn.activity || 'done' in turn.activity.dataset || turn.workDots?.dataset.phase === 'writing'
+      || turn.runningCommandCard || turn.searchStatus || turn.question
+      || [...turn.connectorCards?.values() ?? []].some((card) => card.dataset.status === 'Running')
+      || turn.response.row.querySelector('.image-progress:not([data-done])');
+    if (busy) return;
+    if (turn.workDots) turn.workDots.dataset.phase = 'thinking';
+    setActivityLine(turn, 'Thinking…', false);
+  }, 2000);
+}
+
 function setActivityLine(turn, text, step = true) {
   if (!turn.activityCurrent) return;
+  thinkAgainLater(turn, text);
   applyActivityIcon(turn, text);
   if (text) turn.activityCurrent.textContent = shortenPaths(text);
   if (step) turn.activitySteps++;
@@ -272,6 +289,7 @@ function restoreWorkSummary(response, message) {
 }
 
 function finishActivity(turn) {
+  clearTimeout(turn.thinkTimer);
   if (!turn.activity) return;
   turn.runningCommandCard?.remove();
   turn.runningCommandCard = null;

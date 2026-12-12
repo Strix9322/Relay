@@ -2898,11 +2898,9 @@ async function submitPrompt(options) {
       turn.response.body.before(turn.workStatus);
     }
     const settings = { ...settingsForTurn(model, mode, parsed.text, provider), commandMode: agentMode.value };
-    const usesGptReasoning = provider === 'codex' || (settings.thinking && /^(?:openai\/)?gpt-/i.test(model));
-    // GPT sends nothing while it thinks (and GPT-6 never sends the text), so its "Thinking…" row is put up at once,
-    // the same one other models get with their first thought.
+    // Every model shows its "Thinking…" row at once; some send their first thought late, some never do.
     const showThinking = () => {
-      if (!usesGptReasoning || settings.thinking === 'off' || resume) return;
+      if (settings.thinking === 'off' || resume) return;
       thinkingBlock(turn);
       setActivityLine(turn, 'Thinking…', false);
     };

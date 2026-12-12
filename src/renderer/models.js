@@ -340,7 +340,14 @@ function renderModelLabel(element, name, qualifier = '', provider = 'local') {
     else element.append(providerMark(provider));
   }
   const text = document.createElement('span');
-  text.textContent = label + qualifier;
+  // Every thinking level has its own colour, cooler to hotter as the model thinks more.
+  const level = /^ (Off|Minimal|Low|Medium|High|Extra High|Max|Persistent|Ultra|Ultracode)$/.exec(qualifier)?.[1].toLowerCase().replace('extra high', 'xhigh');
+  if (level) {
+    const effort = document.createElement('span');
+    effort.className = 'effort-' + level;
+    effort.textContent = qualifier;
+    text.append(label, effort);
+  } else text.textContent = label + qualifier;
   element.append(text);
 }
 
@@ -370,7 +377,7 @@ function updatePickerLabel() {
   const level = typeof currentReasoningLabel === 'function' ? currentReasoningLabel() : '';
   renderModelLabel(activeModel, selectedModel, level ? ' ' + level : '', selectedProvider);
   const text = activeModel.lastElementChild;
-  if (text && activeModel.querySelector('.model-logo, .model-logo-icon, .model-logo-letter')) text.textContent = shortModelName(text.textContent);
+  if (text && activeModel.querySelector('.model-logo, .model-logo-icon, .model-logo-letter')) text.firstChild.textContent = shortModelName(text.firstChild.textContent);
   const display = modelDisplay(selectedModel, selectedProvider).label;
   modelPicker.title = selectedModel ? `${providerInfo[selectedProvider]?.name ?? selectedProvider}: ${display} (Ctrl+M)` : 'Choose model (Ctrl+M)';
   document.dispatchEvent(new CustomEvent('relay:model-label-updated'));

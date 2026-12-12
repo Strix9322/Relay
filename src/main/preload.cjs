@@ -110,7 +110,7 @@ contextBridge.exposeInMainWorld('relayAgents', {
 
 contextBridge.exposeInMainWorld('relaySetup', {
   status: (force) => ipcRenderer.invoke('setup:status', force === true),
-  action: (action, id) => ipcRenderer.invoke('setup:action', action, id),
+  action: (action, id, value) => ipcRenderer.invoke('setup:action', action, id, value),
   onChanged: (callback) => ipcRenderer.on('setup:changed', (_event, states) => callback(states)),
 });
 

@@ -355,7 +355,10 @@ function renderReasoningPanel() {
     const check = document.createElement('i');
     check.className = 'ph ph-check';
     check.setAttribute('aria-hidden', 'true');
-    button.append(thinkingLabels[level] ?? level, check);
+    const name = document.createElement('span');
+    name.className = 'effort-' + level;   // the same colour as on the picker button
+    name.textContent = thinkingLabels[level] ?? level;
+    button.append(name, check);
     button.addEventListener('click', () => saveThinkingChoice(level));
     return button;
   }));

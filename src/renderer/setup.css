@@ -62,3 +62,6 @@
 }
 @keyframes setup-in { from { opacity: 0; transform: translateY(5px); } }
 @keyframes setup-wait { from { margin-left: 0; } to { margin-left: 70%; } }
+
+.setup-code-form { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.setup-code-form .setup-code { width: 190px; }

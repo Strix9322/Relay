@@ -36,6 +36,7 @@ function failure(code, output) {
   const line = output.split(/[\r\n]+/).map((item) => item.trim()).filter((item) => /[a-z]{3}/i.test(item) && !/\d\s*[KMG]?B\s*\//i.test(item)).at(-1);
   return (line || 'The installation did not finish.').slice(0, 220);
 }
+const asksForCode = (output) => /paste the authori[sz]ation code/i.test(output);
 const mergePath = (current, added) => {
   const seen = new Set();
   return [...current.split(';'), ...added.split(';')].filter((item) => {
@@ -149,6 +150,15 @@ function attachSetup(contents, { trusted, cliAgents, demo = false }) {
         if (!job.cancelled) present[id] = 'ready';
       } else {
         job.child = await cliAgents.startLogin(id, programs[id].login);
+        // Antigravity shows a code in the browser and waits for it here (not every system gets it back by itself).
+        let output = '';
+        const read = (chunk) => {
+          output = (output + chunk).slice(-4000);
+          if (!job.asked && !job.cancelled && asksForCode(output)) { job.asked = true; set(id, { state: 'signing', needsCode: true }); }
+        };
+        job.child?.stdout?.on('data', read);
+        job.child?.stderr?.on('data', read);
+        job.child?.stdin?.on('error', () => {});
         const deadline = Date.now() + 5 * 60000;
         let ended = false;
         job.child?.on('close', () => { ended = true; });
@@ -172,7 +182,7 @@ function attachSetup(contents, { trusted, cliAgents, demo = false }) {
     if (!trusted(event)) throw new Error('Invalid setup request.');
     return status(force === true);
   });
-  contents.ipc.handle('setup:action', async (event, action, id) => {
+  contents.ipc.handle('setup:action', async (event, action, id, value) => {
     if (!trusted(event) || typeof id !== 'string' || !Object.hasOwn(programs, id)) throw new Error('Invalid setup request.');
     if (action === 'install') {
       if (queue.includes(id) || (running?.id === id && !running.cancelled)) return;
@@ -187,6 +197,13 @@ function attachSetup(contents, { trusted, cliAgents, demo = false }) {
       if (job) { job.cancelled = true; stop(job.child); }
       set(id, null);
     } else if (action === 'login' && programs[id].agent) void login(id);
+    else if (action === 'code') {
+      const job = logins.get(id);
+      const code = typeof value === 'string' ? value.trim() : '';
+      if (!job?.asked || !job.child?.stdin?.writable || !code || code.length > 4000 || /[\r\n]/.test(code)) throw new Error('No sign-in is waiting for this code.');
+      job.child.stdin.write(code + '\n');
+      set(id, { state: 'signing' });
+    }
     else if (action === 'page') await require('electron').shell.openExternal(programs[id].page);
     else throw new Error('Invalid setup request.');
   });
@@ -197,4 +214,4 @@ function attachSetup(contents, { trusted, cliAgents, demo = false }) {
   });
 }
 
-module.exports = { attachSetup, programs, installArgs, parseProgress, succeeded, failure, mergePath };
+module.exports = { attachSetup, programs, installArgs, parseProgress, succeeded, failure, mergePath, asksForCode };

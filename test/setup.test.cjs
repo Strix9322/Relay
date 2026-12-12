@@ -45,3 +45,9 @@ test('Setup: installs wait in a queue, can be cancelled, and unknown programs ar
   assert.equal((await status()).programs.git.installed, false);
   contents.emit('destroyed');
 });
+
+test('a sign-in that waits for a pasted code is recognised', () => {
+  const { asksForCode } = require('../src/main/setup.cjs');
+  assert.ok(asksForCode('Open this link in a browser to log in with Google:\n\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:'));
+  assert.ok(!asksForCode('Opening your browser to sign in…'));
+});

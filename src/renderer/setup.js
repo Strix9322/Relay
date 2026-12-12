@@ -42,8 +42,31 @@
   }
 
   // ----- Rows (the buttons are also used in Settings → Providers) -----
+  // A sign-in that ends with a code from the browser: a field for it, kept while the screen redraws.
+  const typed = {};
+  function codeForm(id) {
+    const field = make('input', 'resource-input setup-code');
+    field.type = 'text';
+    field.placeholder = 'Code from the browser';
+    field.setAttribute('aria-label', 'Sign-in code from the browser');
+    field.autocomplete = 'off';
+    field.spellcheck = false;
+    field.value = typed[id] ?? '';
+    field.addEventListener('input', () => { typed[id] = field.value; });
+    const send = () => {
+      const code = field.value.trim();
+      if (!code) return field.focus();
+      delete typed[id];
+      void api.action('code', id, code).catch(complain);
+    };
+    field.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); send(); } });
+    const box = make('span', 'setup-code-form');
+    box.append(field, button('Confirm', send, true), button('Cancel', () => act('cancel', id)));
+    return box;
+  }
   function controls(id) {
     const state = status.states[id];
+    if (state?.needsCode) return codeForm(id);
     if (['waiting', 'installing', 'signing'].includes(state?.state)) return button('Cancel', () => act('cancel', id));
     const item = program(id);
     if (item.ready) { const ok = make('span', 'setup-ok', 'Ready'); ok.prepend(glyph('check')); return ok; }
@@ -56,6 +79,7 @@
     const item = program(id);
     if (state?.state === 'waiting') return 'Waiting…';
     if (state?.state === 'installing') return 'Installing…' + (state.progress === null ? '' : ' ' + state.progress + '%');
+    if (state?.needsCode) return 'Sign in in the browser, then paste the code it shows';
     if (state?.state === 'signing') return 'Waiting for the sign-in in your browser…';
     if (state?.state === 'error') return state.error;
     if (item.ready) return noAccount(id) ? 'Installed' : 'Signed in';

@@ -3226,3 +3226,26 @@ main.compact-sources .chat-side-cards > .agents-dock:not([data-expanded]) { widt
 :root[data-background] .chat-tool-btn[data-ai-active='true']::after {
   animation-play-state: paused !important;
 }
+
+/* A colour for each thinking level, on the picker button and in the list of levels: the more thinking, the hotter. */
+.effort-off { color: #8b8b93; }
+.effort-minimal { color: #9aa8b5; }
+.effort-low { color: #4ade80; }
+.effort-medium { color: #60a5fa; }
+.effort-high { color: #fb923c; }
+.effort-xhigh { color: #ef4444; text-shadow: 0 0 8px #ef4444b3; }
+.effort-persistent { color: #2dd4bf; }
+/* Max and Ultra shine: a light band runs across the letters. */
+.effort-max, .effort-ultra, .effort-ultracode { --effort: #8b5cf6; --shine: #efe6ff;
+  background: linear-gradient(110deg, var(--effort) 38%, var(--shine) 50%, var(--effort) 62%) 100% 0 / 250% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+.effort-max { --effort: #f5c542; --shine: #fffbe6; filter: drop-shadow(0 0 5px #f5c542b3); }
+@media (prefers-reduced-motion: no-preference) { .effort-max, .effort-ultra, .effort-ultracode { animation: effort-shine 2.2s linear infinite; } }
+@keyframes effort-shine { to { background-position: 0 0; } }
+:root[data-background] :is(.effort-max, .effort-ultra, .effort-ultracode) { animation-play-state: paused; }
+
+
+/* No reasoning text to unfold: the word "Thinking" stays, without a chevron. */
+.thinking-block:not([data-has-text='true']) > summary { cursor: default; pointer-events: none; }
+.activity-steps:not(:has(.activity-list > :not(.thinking-block:not([data-has-text='true'])))) > summary { cursor: default; pointer-events: none; }
+.activity-steps:not(:has(.activity-list > :not(.thinking-block:not([data-has-text='true'])))) .activity-caret { display: none; }

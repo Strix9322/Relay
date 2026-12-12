@@ -1076,6 +1076,15 @@
 :root[data-light] .visual-interactive-inline { background: transparent; border: 0; }
 :root[data-light] .visual-interactive-frame { border: 0; background: transparent; }
 :root[data-light] .file-tile.logo { background: color-mix(in srgb, var(--text, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper))) 8%, transparent); border: 1px solid var(--line); }
+:root[data-light] .effort-off { color: color-mix(in srgb, var(--tone-ink) 57.6%, var(--tone-paper)); }
+:root[data-light] .effort-minimal { color: color-mix(in srgb, var(--tone-ink) 67.7%, var(--tone-paper)); }
+:root[data-light] .effort-low { color: hsl(142 69.2% 31%); }
+:root[data-light] .effort-medium { color: hsl(213 85% 43%); }
+:root[data-light] .effort-high { color: hsl(27 85% 43%); }
+:root[data-light] .effort-xhigh { color: hsl(0 84.2% 43%); text-shadow: 0 0 8px color-mix(in srgb, hsl(0 84.2% 43%) 70.2%, transparent); }
+:root[data-light] .effort-persistent { color: hsl(172 66% 31%); }
+:root[data-light] .effort-max, :root[data-light] .effort-ultra, :root[data-light] .effort-ultracode { --effort: hsl(258 85% 43%); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); background: linear-gradient(110deg, var(--effort) 38%, var(--shine) 50%, var(--effort) 62%) 100% 0 / 250% 100%; color: transparent; }
+:root[data-light] .effort-max { --effort: hsl(44 85% 31%); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); }
 /* tabs.css */
 :root[data-light] .titlebar .icon-button#app-menu, :root[data-light] .titlebar .icon-button#tab-overview, :root[data-light] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-light] .titlebar .icon-button#app-menu:hover, :root[data-light] .titlebar .icon-button#tab-overview:hover, :root[data-light] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -2745,6 +2754,15 @@
 :root[data-palette] .visual-interactive-inline { background: transparent; border: 0; }
 :root[data-palette] .visual-interactive-frame { border: 0; background: transparent; }
 :root[data-palette] .file-tile.logo { background: color-mix(in srgb, var(--text, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper))) 8%, transparent); border: 1px solid var(--line); }
+:root[data-palette] .effort-off { color: color-mix(in srgb, var(--tone-ink) 57.6%, var(--tone-paper)); }
+:root[data-palette] .effort-minimal { color: color-mix(in srgb, var(--tone-ink) 67.7%, var(--tone-paper)); }
+:root[data-palette] .effort-low { color: rgb(74 222 128); }
+:root[data-palette] .effort-medium { color: rgb(96 165 250); }
+:root[data-palette] .effort-high { color: rgb(251 146 60); }
+:root[data-palette] .effort-xhigh { color: rgb(239 68 68); text-shadow: 0 0 8px color-mix(in srgb, rgb(239 68 68) 70.2%, transparent); }
+:root[data-palette] .effort-persistent { color: rgb(45 212 191); }
+:root[data-palette] .effort-max, :root[data-palette] .effort-ultra, :root[data-palette] .effort-ultracode { --effort: rgb(139 92 246); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); background: linear-gradient(110deg, var(--effort) 38%, var(--shine) 50%, var(--effort) 62%) 100% 0 / 250% 100%; color: transparent; }
+:root[data-palette] .effort-max { --effort: rgb(245 197 66); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); }
 /* tabs.css, dark palettes */
 :root[data-palette] .titlebar .icon-button#app-menu, :root[data-palette] .titlebar .icon-button#tab-overview, :root[data-palette] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-palette] .titlebar .icon-button#app-menu:hover, :root[data-palette] .titlebar .icon-button#tab-overview:hover, :root[data-palette] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
