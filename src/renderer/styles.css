@@ -801,6 +801,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 .model-option kbd { flex: none; }
 .model-check { flex: none; width: 14px; font-size: 14px; visibility: hidden; }
 .model-option[aria-selected='true'] .model-check { visibility: visible; color: var(--accent); }
+.model-menu .model-option[aria-selected='false'] .model-check { display: none; }
 .favorite-toggle { display: grid; place-items: center; width: 24px; height: 24px; flex: none; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #8a8a8a; font-size: 13px; opacity: 0; }
 .model-option:hover .favorite-toggle, .model-option.active .favorite-toggle, .favorite-toggle[aria-pressed='true'], .favorite-toggle:focus-visible { opacity: 1; }
 .favorite-toggle[aria-pressed='true'] { color: #ffd35c; }
@@ -1785,7 +1786,7 @@ body:has(#browser-panel:not([hidden])) #toasts { inset: 46px auto auto 12px; tra
 .model-chip { flex: none; padding: 3px 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
 .model-chip:hover { background: var(--surface-hover); color: #fff; }
 .model-chip[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.model-filter-select { flex: 0 1 auto; min-width: 0; max-width: 84px; padding: 3px 2px 3px 5px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface-2); color: #ddd; font-size: 11.5px; text-overflow: ellipsis; }
+.model-filter-select { flex: 0 1 auto; min-width: 0; max-width: 140px; padding: 3px 2px 3px 5px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface-2); color: #ddd; font-size: 11.5px; text-overflow: ellipsis; }
 .model-filter-select:first-of-type { margin-left: auto; }
 .model-price { font-variant-numeric: tabular-nums; }
 .model-logo-letter { display: inline-grid; flex: none; place-items: center; border-radius: 5px; background: hsl(var(--hue, 220) 38% 30%); color: hsl(var(--hue, 220) 80% 88%); font-size: 10.5px; font-weight: 700; }

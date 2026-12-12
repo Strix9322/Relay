@@ -608,13 +608,14 @@ function modelRow(entry, index, shortcut, showSource, reorderable = false) {
     });
     return item;
   }
-  item.append(...(grip ? [grip] : []), modelMark(entry.model, entry.provider), name, meta);
+  // The tick sits by the name, so prices line up in one column next to the star.
+  item.append(...(grip ? [grip] : []), modelMark(entry.model, entry.provider), name, check, meta);
   if (shortcut) {
     const key = document.createElement('kbd');
     key.textContent = 'Ctrl+' + shortcut;
     item.append(key);
   }
-  item.append(check, favorite);
+  item.append(favorite);
   item.addEventListener('click', () => {
     chooseModel(entry.model, entry.provider);
   });
