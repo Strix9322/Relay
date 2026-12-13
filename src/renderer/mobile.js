@@ -374,6 +374,17 @@
       publishSessions();
       return snapshot();
     }
+    if (type === 'rename') {
+      const target = conversations.find((entry) => visible(entry) && id(entry) === request.target);
+      const title = String(request.title || '').trim().slice(0, 120);
+      if (!target || !title) return;
+      target.title = title;
+      if (typeof renderConversations === 'function') renderConversations();
+      if (typeof saveConversations === 'function') void saveConversations();
+      window.relayTabs?.render?.();
+      publishSessions();
+      return snapshot();
+    }
     if (session !== id(currentConversation)) return error('Zmieniono sesję na komputerze. Spróbuj ponownie.');
     if(type==='download'||type==='thumbnail'){
       const owner=currentConversation,root=currentProject();
@@ -477,7 +488,7 @@
       if (type === 'send') {
         hiddenForNext =
           '[Context: sent from Relay Mobile. Do not mention the phone or mobile unless relevant. ' +
-          'Only when the user asks for a file or image, save it in the workspace and link it in Markdown (e.g. ![preview](path.png) or [file.pdf](path.pdf)) so it appears directly on their device.]';
+          'Only use file/image sharing tools when you actually want to send a file or image to the user; merely mentioning a file path in text will not attach it.]';
       }
       void submitPrompt({ noResume: true, literalText: true, fromMobile: type === 'send' }).catch(() =>
         error('Nie udało się wysłać wiadomości.'),

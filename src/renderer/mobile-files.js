@@ -28,28 +28,15 @@ const mobileFiles=(()=>{
  }
  function list(message){
   const files=[];
-  const seenPaths=new Set();
-  const seenNames=new Set();
-  const hasGenerated=Array.isArray(message.generatedImages)&&message.generatedImages.length>0;
   for(const image of [...(message.generatedImages||[]),...(message.thumbnails||[])]) files.push({source:image,image:true});
   for(const source of [...(message.files||[]),...(message.officeDocs||[]),...(message.attachedFiles||[])]){
     const path=source.savedPath||source.path;
-    if(path){seenPaths.add(path);files.push({source,path});}
+    if(path)files.push({source,path});
   }
-  const base=files.map(({source,path,image})=>{
+  return files.map(({source,path,image})=>{
    const name=String(source.name||path?.split(/[\\/]/).pop()||'Image.'+(source.mime?.split('/')[1]||'png'));
-   seenNames.add(name.toLowerCase());
    return {id:key(source),name,image:!!image||/\.(png|jpe?g|gif|webp)$/i.test(name),path,source};
   });
-  for(const extra of linkedFiles(message)){
-    if(hasGenerated&&extra.image)continue;
-    if(!seenPaths.has(extra.path)&&!seenNames.has(extra.name.toLowerCase())){
-      seenPaths.add(extra.path);
-      seenNames.add(extra.name.toLowerCase());
-      base.push(extra);
-    }
-  }
-  return base;
  }
  let cached,release;
  async function read(id,offset,thumb){

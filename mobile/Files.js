@@ -1,8 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Animated,PanResponder,ScrollView,Image,View,Alert,Platform,Modal,useWindowDimensions} from 'react-native';
+import {Animated,NativeModules,PanResponder,ScrollView,Image,View,Alert,Platform,Modal,useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg,{Circle,Path,Rect,Text as SvgText} from 'react-native-svg';
 import {Directory,File,FileMode,Paths} from 'expo-file-system';
+import * as MediaLibrary from 'expo-media-library';
 import {shareAsync} from 'expo-sharing';
 import {toByteArray} from 'base64-js';
 import Box from 'lucide-react-native/icons/box';
@@ -19,6 +20,29 @@ function cacheThumb(id, part) {
   if (thumbCache.has(id)) thumbCache.delete(id);
   thumbCache.set(id, part);
   if (thumbCache.size > 80) thumbCache.delete(thumbCache.keys().next().value);
+}
+
+async function saveDownloadedFile(file, isImage) {
+  if (Platform.OS === 'android') {
+    if (isImage) {
+      const perm = await MediaLibrary.requestPermissionsAsync(true);
+      if (perm.granted) {
+        await MediaLibrary.saveToLibraryAsync(file.uri);
+        Alert.alert('Saved to Gallery', file.name);
+        return;
+      }
+      await shareAsync(file.uri);
+      return;
+    }
+    if (NativeModules.RelayDownloads?.saveToDownloads) {
+      await NativeModules.RelayDownloads.saveToDownloads(file.uri, file.name);
+      Alert.alert('Saved to Downloads', file.name);
+      return;
+    }
+    await shareAsync(file.uri);
+    return;
+  }
+  await shareAsync(file.uri);
 }
 
 async function download(card,fetchPart,progress){
@@ -315,11 +339,7 @@ export function ImageGallery({ cards, fetchPart }) {
     try {
       const file = await download(card, fetchPart, update);
       if (!save) return show({ uri: file.uri, card });
-      if (Platform.OS === 'android') {
-        const directory = await Directory.pickDirectoryAsync();
-        await file.copy(directory);
-        Alert.alert('Saved', file.name);
-      } else await shareAsync(file.uri);
+      await saveDownloadedFile(file, true);
     } catch (e) {
       if (!/cancel/i.test(e.message)) Alert.alert('Attachment', e.message);
     } finally {
@@ -571,11 +591,8 @@ export function FileCard({card,fetchPart}){
       return showText(text);
     }
     if(!save&&await file.canPreview())return await file.preview();
-    if(save&&Platform.OS==='android'){
-      const directory=await Directory.pickDirectoryAsync();
-      await file.copy(directory);
-      Alert.alert('Saved',file.name);
-    }else await shareAsync(file.uri);
+    if(save)await saveDownloadedFile(file, Boolean(card.image));
+    else await shareAsync(file.uri);
    }catch(e){if(!/cancel/i.test(e.message))Alert.alert('Attachment',e.message);}
    finally{update(null);}
  }

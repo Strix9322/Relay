@@ -199,7 +199,7 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
         } catch(e){ invalid(e.message); }
         return;
       }
-      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'model', 'send', 'stop'].includes(type))
+      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'rename', 'model', 'send', 'stop'].includes(type))
         return invalid();
       if (Date.now() < next.get(type))
         return socket.writeFrame(JSON.stringify({ error: 'Spróbuj ponownie za chwilę.' }));
@@ -229,6 +229,10 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
       } else if (type === 'select' || type === 'delete') {
         if (!field(msg.target)) return invalid();
         action.target = msg.target;
+      } else if (type === 'rename') {
+        if (!field(msg.target) || !field(msg.title)) return invalid();
+        action.target = msg.target;
+        action.title = msg.title.trim().slice(0, 120);
       } else if (type === 'model'||type==='favorite') {
         if (!field(msg.provider) || !field(msg.model)) return invalid();
         Object.assign(action, { provider: msg.provider, model: msg.model });

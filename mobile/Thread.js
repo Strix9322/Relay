@@ -29,6 +29,7 @@ import Folder from 'lucide-react-native/icons/folder';
 import Globe from 'lucide-react-native/icons/globe';
 import ImageIcon from 'lucide-react-native/icons/image';
 import ListChecks from 'lucide-react-native/icons/list-checks';
+import Pencil from 'lucide-react-native/icons/pencil';
 import Play from 'lucide-react-native/icons/play';
 import Plug from 'lucide-react-native/icons/plug';
 import Plus from 'lucide-react-native/icons/plus';
@@ -112,6 +113,32 @@ function groupSteps(steps) {
     }
   }
   return out;
+}
+
+const TOOL_STEP_MATCHERS = [
+  [/^(?:Using\s+)?(Workspace)\b[:\s·-]*(.*)$/i, Folder],
+  [/^(?:Using\s+)?(3D Design)\b[:\s·-]*(.*)$/i, Box],
+  [/^(?:Using\s+)?(Browser|Web|Search)\b[:\s·-]*(.*)$/i, Globe],
+  [/^(?:Using\s+)?(Memory)\b[:\s·-]*(.*)$/i, Brain],
+  [/^(?:Using\s+)?(MCP)\b[:\s·-]*(.*)$/i, Plug],
+  [/^(?:Using\s+)?(Image|Viewer)\b[:\s·-]*(.*)$/i, ImageIcon],
+  [/^(?:Using\s+)?(Vision)\b[:\s·-]*(.*)$/i, Eye],
+  [/^(?:Using\s+)?(Document|Spreadsheet|Presentation|File)\b[:\s·-]*(.*)$/i, FileText],
+  [/^(?:Using\s+)?(Planner)\b[:\s·-]*(.*)$/i, ListChecks],
+  [/^(?:Using\s+)?(Subagent)\b[:\s·-]*(.*)$/i, Branch],
+  [/^(?:Using\s+)?(Shell|Terminal|Command)\b[:\s·-]*(.*)$/i, Terminal],
+];
+
+function matchToolStep(text) {
+  for (const [re, Icon] of TOOL_STEP_MATCHERS) {
+    const m = re.exec(text);
+    if (m) return { Icon, title: m[1], rest: m[2]?.trim() || '' };
+  }
+  if (/\b3d\b|scene|mesh|stl/i.test(text)) return { Icon: Box, title: '', rest: text };
+  if (/read(ing)? file|edit(ing)? file|writ(ing)? file|workspace|folder|dir/i.test(text)) return { Icon: Folder, title: '', rest: text };
+  if (/search|web|fetch|browse|url|http/i.test(text)) return { Icon: Globe, title: '', rest: text };
+  if (/image|photo|picture|render/i.test(text)) return { Icon: ImageIcon, title: '', rest: text };
+  return null;
 }
 
 function Step({ item, since, live, repeat = 1 }) {
@@ -215,30 +242,6 @@ function Step({ item, since, live, repeat = 1 }) {
       </BlockFade>
     );
   }
-
-const TOOL_STEP_MATCHERS = [
-  [/^(?:Using\s+)?(Workspace)\b[:\s·-]*(.*)$/i, Folder],
-  [/^(?:Using\s+)?(3D Design)\b[:\s·-]*(.*)$/i, Box],
-  [/^(?:Using\s+)?(Browser|Web|Search)\b[:\s·-]*(.*)$/i, Globe],
-  [/^(?:Using\s+)?(Memory)\b[:\s·-]*(.*)$/i, Brain],
-  [/^(?:Using\s+)?(MCP)\b[:\s·-]*(.*)$/i, Plug],
-  [/^(?:Using\s+)?(Image|Viewer)\b[:\s·-]*(.*)$/i, ImageIcon],
-  [/^(?:Using\s+)?(Vision)\b[:\s·-]*(.*)$/i, Eye],
-  [/^(?:Using\s+)?(Document|Spreadsheet|Presentation|File)\b[:\s·-]*(.*)$/i, FileText],
-  [/^(?:Using\s+)?(Planner)\b[:\s·-]*(.*)$/i, ListChecks],
-  [/^(?:Using\s+)?(Subagent)\b[:\s·-]*(.*)$/i, Branch],
-];
-
-function matchToolStep(text) {
-  for (const [re, Icon] of TOOL_STEP_MATCHERS) {
-    const m = re.exec(text);
-    if (m) return { Icon, title: m[1], rest: m[2]?.trim() || '' };
-  }
-  if (/\b3d\b|scene|mesh|stl/i.test(text)) return { Icon: Box, title: '', rest: text };
-  if (/read(ing)? file|edit(ing)? file|writ(ing)? file|workspace|folder|dir/i.test(text)) return { Icon: Folder, title: '', rest: text };
-  if (/search|web|fetch|browse|url|http/i.test(text)) return { Icon: Globe, title: '', rest: text };
-  return null;
-}
 
   const tool = matchToolStep(cmdText);
   const ToolIcon = tool?.Icon || FileText;
@@ -504,7 +507,7 @@ function Work({ work, stats, hasText, live, tasks, children }) {
   );
   if (active) {
     const isUsingTool = /^Using\s+/i.test(phase);
-    const PhaseIcon = isUsingTool ? stepIcon(phase) : null;
+    const PhaseIcon = isUsingTool ? matchToolStep(phase)?.Icon || Terminal : null;
     return (
       <View style={{ gap: 10 }}>
         <View style={[row, { borderBottomColor: t.line, borderBottomWidth: 1, paddingBottom: 8 }]}>
@@ -1215,6 +1218,20 @@ export function Thread({ relay, back, models, usage, notify }) {
     return near;
   }
 
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  useEffect(() => {
+    setEditingTitle(false);
+    setTitleDraft('');
+  }, [chat.session]);
+  const saveTitle = () => {
+    const clean = titleDraft.trim().slice(0, 120);
+    if (clean && clean !== (chat.title || '')) {
+      act({ type: 'rename', target: chat.session, title: clean });
+    }
+    setEditingTitle(false);
+  };
+
   const statusColor = !relay.status ? t.success : relay.status.startsWith('Disconnected') ? t.danger : '#e7a54a';
   const statusPulsing = Boolean(relay.status && !relay.status.startsWith('Disconnected')) || chat.busy;
 
@@ -1225,9 +1242,51 @@ export function Thread({ relay, back, models, usage, notify }) {
           <ChevronLeft color={t.text} size={24} />
         </Tap>
         <View style={[fill, { gap: 2, paddingBottom: 3 }]}>
-          <Label numberOfLines={1} strong size={21}>
-            {chat.title || 'New session'}
-          </Label>
+          {editingTitle ? (
+            <View style={[row, { gap: 6 }]}>
+              <TextInput
+                autoFocus
+                value={titleDraft}
+                onChangeText={setTitleDraft}
+                onSubmitEditing={saveTitle}
+                onBlur={saveTitle}
+                returnKeyType="done"
+                maxLength={120}
+                style={{
+                  flex: 1,
+                  color: t.text,
+                  fontSize: 18,
+                  fontFamily: t.fonts ? 'DMSemi' : undefined,
+                  paddingVertical: 2,
+                  paddingHorizontal: 8,
+                  borderRadius: 8,
+                  backgroundColor: t.card,
+                  borderWidth: 0.8,
+                  borderColor: t.accent,
+                }}
+              />
+              <Tap label="Save chat name" hitSlop={8} onPress={saveTitle}>
+                <Check size={18} color={t.accent} />
+              </Tap>
+            </View>
+          ) : (
+            <View style={[row, { gap: 6 }]}>
+              <Label numberOfLines={1} strong size={21} style={{ flexShrink: 1 }}>
+                {chat.title || 'New session'}
+              </Label>
+              <Tap
+                label="Rename chat"
+                hitSlop={8}
+                onPress={() => {
+                  setTitleDraft(chat.title || '');
+                  setEditingTitle(true);
+                }}
+                style={{ padding: 4 }}
+              >
+                <Pencil size={15} color={t.muted} />
+              </Tap>
+            </View>
+          )}
           <View style={[row, { gap: 6 }]}>
             <PulseDot color={statusColor} active={statusPulsing} size={6} />
             <Label muted size={12} numberOfLines={1}>

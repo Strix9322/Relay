@@ -2,11 +2,22 @@
   "expo": {
     "name": "Relay",
     "slug": "relay-mobile",
-    "version": "0.1.11",
+    "version": "0.1.12",
     "icon": "./icon.png",
+    "backgroundColor": "#000000",
     "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#000000"
+    },
     "android": {
-      "versionCode": 3,
+      "versionCode": 4,
+      "backgroundColor": "#000000",
+      "adaptiveIcon": {
+        "foregroundImage": "./icon.png",
+        "backgroundColor": "#000000"
+      },
       "softwareKeyboardLayoutMode": "resize",
       "package": "app.relay.workspace.mobile",
       "blockedPermissions": [
@@ -25,7 +36,15 @@
           "microphonePermission": false
         }
       ],
-      "expo-sharing"
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "Zapisuj pobrane obrazy z Relay w galerii.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      "expo-sharing",
+      "./with-downloads.cjs"
     ]
   }
 }

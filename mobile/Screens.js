@@ -86,66 +86,68 @@ export const Chats = React.memo(function Chats({ relay, multi, updater, open, on
   };
   return (
     <>
-      <View style={[row, pad, { paddingVertical: 16, gap: 8 }]}>
-        <Label strong size={29}>
-          Chats
-        </Label>
-        {!!activeDevice && (
-          <Tap
-            label="Switch device"
-            accessibilityState={{ expanded: pickerOpen }}
-            onPress={togglePicker}
-            style={[
-              row,
-              {
-                gap: updater?.showBadge ? 5 : 6,
-                paddingHorizontal: updater?.showBadge ? 8 : 10,
-                height: 30,
-                borderRadius: 11,
-                backgroundColor: pickerOpen ? t.accent + '1c' : t.card,
-                borderWidth: 1,
-                borderColor: pickerOpen ? t.accent + '58' : t.line,
-                flexShrink: 1,
-              },
-            ]}
-          >
-            <PulseDot color={activeDot} active={Boolean(activeRelay?.status && !activeRelay.status.startsWith('Disconnected'))} size={6} />
-            {!updater?.showBadge && (
+      <View style={[row, pad, { paddingVertical: 16, gap: 8, justifyContent: 'space-between' }]}>
+        <View style={[row, { flex: 1, minWidth: 0, gap: 8, overflow: 'hidden' }]}>
+          <Label strong size={29} style={{ flexShrink: 0 }}>
+            Chats
+          </Label>
+          {!!activeDevice && (
+            <Tap
+              label="Switch device"
+              accessibilityState={{ expanded: pickerOpen }}
+              onPress={togglePicker}
+              style={[
+                row,
+                {
+                  gap: 5,
+                  paddingHorizontal: 9,
+                  height: 30,
+                  borderRadius: 11,
+                  backgroundColor: pickerOpen ? t.accent + '1c' : t.card,
+                  borderWidth: 1,
+                  borderColor: pickerOpen ? t.accent + '58' : t.line,
+                  flexShrink: 1,
+                  minWidth: 0,
+                  maxWidth: updater?.showBadge ? 84 : 180,
+                },
+              ]}
+            >
+              <PulseDot color={activeDot} active={Boolean(activeRelay?.status && !activeRelay.status.startsWith('Disconnected'))} size={6} />
               <Label size={12.5} strong={pickerOpen} color={pickerOpen ? t.accent : t.text} numberOfLines={1} style={{ flexShrink: 1 }}>
                 {activeDevice.name}
               </Label>
-            )}
-            <AnimatedChevron open={pickerOpen} size={13} color={pickerOpen ? t.accent : t.muted} />
+              <AnimatedChevron open={pickerOpen} size={13} color={pickerOpen ? t.accent : t.muted} />
+            </Tap>
+          )}
+        </View>
+        <View style={[row, { gap: 8, flexShrink: 0 }]}>
+          {!!updater?.showBadge && (
+            <Tap
+              label="Update available"
+              onPress={() => setUpdateOpen(true)}
+              style={[
+                row,
+                {
+                  gap: 5,
+                  paddingHorizontal: 10,
+                  height: 28,
+                  borderRadius: 999,
+                  backgroundColor: t.accent + '22',
+                  borderWidth: 1,
+                  borderColor: t.accent + '66',
+                },
+              ]}
+            >
+              <Download size={13} color={t.accent} />
+              <Label strong size={12} color={t.accent}>
+                Update
+              </Label>
+            </Tap>
+          )}
+          <Tap label="New session" disabled={!relay.chat} onPress={() => open()} hitSlop={8}>
+            <CirclePlus size={28} color={t.accent} strokeWidth={1.7} />
           </Tap>
-        )}
-        <View style={fill} />
-        {!!updater?.showBadge && (
-          <Tap
-            label="Update available"
-            onPress={() => setUpdateOpen(true)}
-            style={[
-              row,
-              {
-                gap: 5,
-                paddingHorizontal: 10,
-                height: 28,
-                borderRadius: 999,
-                backgroundColor: t.accent + '22',
-                borderWidth: 1,
-                borderColor: t.accent + '66',
-                flexShrink: 0,
-              },
-            ]}
-          >
-            <Download size={13} color={t.accent} />
-            <Label strong size={12} color={t.accent}>
-              Update
-            </Label>
-          </Tap>
-        )}
-        <Tap label="New session" disabled={!relay.chat} onPress={() => open()} hitSlop={8} style={{ flexShrink: 0 }}>
-          <CirclePlus size={28} color={t.accent} strokeWidth={1.7} />
-        </Tap>
+        </View>
       </View>
       {!!updater && (
         <Modal visible={updateOpen} transparent animationType="fade" onRequestClose={() => setUpdateOpen(false)}>
