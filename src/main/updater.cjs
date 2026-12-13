@@ -60,7 +60,16 @@ async function copyDir(src, dest) {
   }
 }
 
-function createUpdater({ app, appRoot, userData, fetchImpl = fetch, onState, relaunch }) {
+// The file of a release that belongs to this system: the Windows installer, or the Linux AppImage (else the .deb).
+function pickAsset(assets, platform = process.platform) {
+  const files = (Array.isArray(assets) ? assets : []).filter((item) => typeof item?.browser_download_url === 'string' && /^https:\/\//.test(item.browser_download_url));
+  const find = (pattern) => files.find((item) => pattern.test(String(item.name ?? '')));
+  if (platform === 'win32') return find(/setup.*\.exe$/i) ?? find(/\.exe$/i) ?? null;
+  if (platform === 'linux') return find(/\.appimage$/i) ?? find(/\.deb$/i) ?? null;
+  return null;
+}
+
+function createUpdater({ app, appRoot, userData, fetchImpl = fetch, onState, relaunch, openExternal }) {
   const isGit = fs.existsSync(path.join(appRoot, '.git'));
   const stateFile = path.join(userData, 'relay-update-state.json');
   let etag = '';
@@ -232,18 +241,26 @@ function createUpdater({ app, appRoot, userData, fetchImpl = fetch, onState, rel
     }
   }
 
+  // Updating opens the browser on the newest build for this system: the user downloads it and installs it like any other program.
   async function install() {
     if (installing) return lastState;
     installing = true;
+    const page = `https://github.com/${REPO}/releases/latest`;
     try {
-      if (!lastState.latestSha) await check({ force: true });
-      if (isGit) await installFromGit();
-      else await installFromArchive(lastState.latestSha);
-      setTimeout(() => relaunch?.(), 450);
-      return lastState;
+      let target = page;
+      try {
+        const response = await fetchImpl(`https://api.github.com/repos/${REPO}/releases/latest`, {
+          headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Relay-Updater' },
+          signal: AbortSignal.timeout(12000),
+        });
+        if (response.ok) target = pickAsset((await response.json())?.assets)?.browser_download_url ?? page;
+      } catch { /* the release page still works */ }
+      await openExternal?.(target);
+      return emit({ phase: 'available', error: '', notice: target === page ? 'Opened the download page in your browser.' : 'The download started in your browser.' });
     } catch (error) {
-      installing = false;
       return emit({ phase: 'error', error: String(error?.message ?? error) });
+    } finally {
+      installing = false;
     }
   }
 
@@ -261,6 +278,7 @@ function attachUpdater(contents, pagePath, { app, relaunchAndQuit }) {
       if (!contents.isDestroyed()) contents.send('app:update', state);
     },
     relaunch: relaunchAndQuit,
+    openExternal: (url) => require('electron').shell.openExternal(url),
   });
 
   contents.ipc.handle('app:update-check', (event, force) => {
@@ -283,4 +301,4 @@ function attachUpdater(contents, pagePath, { app, relaunchAndQuit }) {
   return updater;
 }
 
-module.exports = { attachUpdater, createUpdater, summarizeCommits, REPO, BRANCH };
+module.exports = { attachUpdater, createUpdater, summarizeCommits, pickAsset, REPO, BRANCH };

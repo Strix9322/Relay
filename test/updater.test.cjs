@@ -66,3 +66,25 @@ test('packaged updater seeds initial commit on first run, then detects new commi
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('updating opens the browser on the newest build for this system', async () => {
+  const { pickAsset } = require('../src/main/updater.cjs');
+  const assets = ['Relay-android-arm64.apk', 'Relay-linux-x64.AppImage', 'Relay-linux-x64.tar.gz', 'Relay-Setup-0.1.12.exe', 'Relay-win-x64.zip']
+    .map((name) => ({ name, browser_download_url: 'https://github.com/x/y/releases/download/v1/' + name }));
+  assert.match(pickAsset(assets, 'win32').name, /Setup.*\.exe$/);
+  assert.match(pickAsset(assets, 'linux').name, /\.AppImage$/);
+  assert.equal(pickAsset(assets, 'darwin'), null);
+  assert.equal(pickAsset([{ name: 'a.exe', browser_download_url: 'http://insecure/a.exe' }], 'win32'), null);
+
+  const opened = [];
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ assets }) });
+  const updater = createUpdater({ app: {}, appRoot: __dirname, userData: os.tmpdir(), fetchImpl, onState() {}, relaunch() { throw new Error('must not restart'); }, openExternal: (url) => opened.push(url) });
+  const state = await updater.install();
+  assert.equal(opened.length, 1);
+  assert.match(opened[0], /^https:\/\/github\.com\/.+\/(?:Relay-Setup-0\.1\.12\.exe|Relay-linux-x64\.AppImage)$/);
+  assert.equal(state.phase, 'available');
+  // Without a matching file the release page opens.
+  const bare = createUpdater({ app: {}, appRoot: __dirname, userData: os.tmpdir(), fetchImpl: async () => { throw new Error('offline'); }, onState() {}, openExternal: (url) => opened.push(url) });
+  await bare.install();
+  assert.equal(opened.at(-1), 'https://github.com/Strix9322/Relay/releases/latest');
+});

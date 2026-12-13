@@ -99,11 +99,8 @@
 
     installBtn.disabled = busy;
     laterBtn.disabled = busy;
-    installBtn.textContent = state.phase === 'restarting'
-      ? 'Restarting…'
-      : busy
-        ? 'Updating…'
-        : 'Update & Restart';
+    installBtn.textContent = 'Download latest build';
+    if (state.notice && !state.error) { errorEl.hidden = false; errorEl.textContent = state.notice; }
   }
 
   pop.addEventListener('beforetoggle', (event) => {
@@ -116,12 +113,8 @@
   closeBtn?.addEventListener('click', () => { if (pop.matches(':popover-open')) pop.hidePopover(); });
   laterBtn?.addEventListener('click', () => { if (pop.matches(':popover-open')) pop.hidePopover(); });
 
-  installBtn?.addEventListener('click', async () => {
+  installBtn?.addEventListener('click', () => {
     if (!current || installBtn.disabled) return;
-    try {
-      // Persist any open chats & tabs cleanly before restarting.
-      if (typeof saveConversations === 'function') await saveConversations();
-    } catch { /* best effort */ }
     void api.installUpdate?.();
   });
 
