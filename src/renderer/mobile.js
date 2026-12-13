@@ -326,8 +326,7 @@
     if (type === 'models') return models();
     const publishSessions = () =>
       bridge.publish({
-        sessions: conversations
-          .filter(visible)
+        sessions: [...new Map(conversations.filter(visible).map((entry) => [id(entry), entry])).values()]
           .sort((a, b) => b.updatedAt - a.updatedAt)
           .map((entry) => ({
             id: id(entry),

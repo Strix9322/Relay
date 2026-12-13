@@ -1,6 +1,6 @@
 {
   "name": "relay-workspace",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "A desktop workspace for AI models",
   "private": true,
   "productName": "Relay",

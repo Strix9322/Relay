@@ -74,7 +74,8 @@ export const Chats = React.memo(function Chats({ relay, multi, updater, open, on
   const [query, set] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
-  const filtered = React.useMemo(()=>(relay.sessions || []).filter((s) =>
+  // One row per chat: a repeated id made the list repeat its rows while scrolling.
+  const filtered = React.useMemo(()=>[...new Map((relay.sessions || []).map((s) => [s.id, s])).values()].filter((s) =>
     [s.title, s.project, s.label].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   ).sort((a,b)=>Number(pins.includes(b.id))-Number(pins.includes(a.id))),[relay.sessions,pins,query]);
   const activeDevice = multi?.computers?.find((c) => c.id === multi.activeId);
@@ -287,7 +288,6 @@ export const Chats = React.memo(function Chats({ relay, multi, updater, open, on
         initialNumToRender={14}
         maxToRenderPerBatch={10}
         windowSize={5}
-        removeClippedSubviews
         onRefresh={onRefresh}
         refreshing={false}
         keyboardShouldPersistTaps="handled"
