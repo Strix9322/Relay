@@ -191,6 +191,13 @@
     const phase =
       turn.workLabel || turn.activityCurrent?.textContent || (turn.reply ? 'Writing…' : 'Thinking…');
     const tasks = tasksList();
+    const imageProgress = Array.from(turn.response?.row?.querySelectorAll('.image-progress') || [])
+      .filter((c) => c.dataset.done !== 'failed')
+      .map((c) => {
+        const label = c.querySelector('[role="status"]')?.textContent?.trim() || 'Creating image';
+        const m = label.match(/(\d+)%/);
+        return { id: c.dataset.imageId || label, label, percent: m ? Number(m[1]) : 0 };
+      });
     return {
       role: 'assistant',
       ...(turn.resumeMessage && controls ? { key: mobileFiles.key(turn.resumeMessage) } : {}),
@@ -204,6 +211,7 @@
         steps: steps(turn.steps),
         thinking: Boolean(turn.thinkingTitle || turn.activityList?.querySelector('[data-thinking-step]')),
         detail: turn.activityList?.querySelector('.thinking-text')?.textContent?.trim()?.slice(-5000) || '',
+        ...(imageProgress.length ? { imageProgress } : {}),
       },
     };
   }
@@ -243,12 +251,17 @@
       if (m.silent || !['user', 'assistant'].includes(m.role)) continue;
       if (m.role === 'assistant' && m.provider && m.model) {
         if (lastModel && (lastModel.provider !== m.provider || lastModel.model !== m.model)) {
-          rows.push({
+          const handoffRow = {
             role: 'handoff',
             key: 'handoff-' + i,
             from: { provider: lastModel.provider, model: lastModel.model, ...mark(lastModel.model, lastModel.provider) },
             to: { provider: m.provider, model: m.model, ...mark(m.model, m.provider) },
-          });
+          };
+          if (rows.length && rows[rows.length - 1].role === 'user') {
+            rows.splice(rows.length - 1, 0, handoffRow);
+          } else {
+            rows.push(handoffRow);
+          }
         }
         lastModel = { provider: m.provider, model: m.model };
       }

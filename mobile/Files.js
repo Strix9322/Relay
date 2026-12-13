@@ -83,14 +83,32 @@ function ImageViewerModal({ uri, name, onDownload, onClose }) {
   const scale = useRef(new Animated.Value(1)).current;
   const tx = useRef(new Animated.Value(0)).current;
   const ty = useRef(new Animated.Value(0)).current;
-  const state = useRef({ s: 1, x: 0, y: 0, baseS: 1, baseX: 0, baseY: 0, dist: 0, pinching: false, lastTap: 0 }).current;
-  const sizeRef = useRef({ width, height });
-  sizeRef.current = { width, height };
+  const st = useRef({
+    s: 1,
+    x: 0,
+    y: 0,
+    baseS: 1,
+    baseX: 0,
+    baseY: 0,
+    startX: 0,
+    startY: 0,
+    midX: 0,
+    midY: 0,
+    dist: 1,
+    pinching: false,
+    lastTap: 0,
+  }).current;
+
+  const clampPan = (s, x, y) => {
+    const maxX = Math.max(0, ((s - 1) * width) / 2);
+    const maxY = Math.max(0, ((s - 1) * height) / 2);
+    return [Math.max(-maxX, Math.min(maxX, x)), Math.max(-maxY, Math.min(maxY, y))];
+  };
 
   const animateTo = (s, x, y) => {
-    state.s = s;
-    state.x = x;
-    state.y = y;
+    st.s = s;
+    st.x = x;
+    st.y = y;
     Animated.parallel([
       Animated.spring(scale, { toValue: s, tension: 140, friction: 16, useNativeDriver: true }),
       Animated.spring(tx, { toValue: x, tension: 140, friction: 16, useNativeDriver: true }),
@@ -98,73 +116,94 @@ function ImageViewerModal({ uri, name, onDownload, onClose }) {
     ]).start();
   };
 
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (evt) => {
-        const touches = evt.nativeEvent.touches || [];
-        if (touches.length >= 2) {
-          const dx = touches[0].pageX - touches[1].pageX;
-          const dy = touches[0].pageY - touches[1].pageY;
-          state.pinching = true;
-          state.dist = Math.max(1, Math.hypot(dx, dy));
-          state.baseS = state.s;
-          return;
-        }
-        state.pinching = false;
-        state.baseX = state.x;
-        state.baseY = state.y;
-        const now = Date.now();
-        if (now - state.lastTap < 260) {
-          state.lastTap = 0;
-          if (state.s > 1.1) animateTo(1, 0, 0);
-          else animateTo(2.5, 0, 0);
-        } else {
-          state.lastTap = now;
-        }
-      },
-      onPanResponderMove: (evt, gesture) => {
-        const touches = evt.nativeEvent.touches || [];
-        if (touches.length >= 2) {
-          const dx = touches[0].pageX - touches[1].pageX;
-          const dy = touches[0].pageY - touches[1].pageY;
-          const d = Math.max(1, Math.hypot(dx, dy));
-          if (!state.pinching) {
-            state.pinching = true;
-            state.dist = d;
-            state.baseS = state.s;
-          }
-          const next = Math.max(0.85, Math.min(5, state.baseS * (d / state.dist)));
-          state.s = next;
-          scale.setValue(next);
-          return;
-        }
-        if (!state.pinching && state.s > 1.02) {
-          const maxX = ((state.s - 1) * sizeRef.current.width) / 2;
-          const maxY = ((state.s - 1) * sizeRef.current.height) / 2;
-          const nx = Math.max(-maxX, Math.min(maxX, state.baseX + gesture.dx));
-          const ny = Math.max(-maxY, Math.min(maxY, state.baseY + gesture.dy));
-          state.x = nx;
-          state.y = ny;
-          tx.setValue(nx);
-          ty.setValue(ny);
-        }
-      },
-      onPanResponderRelease: () => {
-        state.pinching = false;
-        if (state.s < 1.02) {
-          animateTo(1, 0, 0);
-        } else {
-          const maxX = ((state.s - 1) * sizeRef.current.width) / 2;
-          const maxY = ((state.s - 1) * sizeRef.current.height) / 2;
-          const cx = Math.max(-maxX, Math.min(maxX, state.x));
-          const cy = Math.max(-maxY, Math.min(maxY, state.y));
-          if (cx !== state.x || cy !== state.y) animateTo(state.s, cx, cy);
-        }
-      },
-    }),
-  ).current;
+  const onTouchStart = (evt) => {
+    const touches = evt.nativeEvent.touches || [];
+    if (touches.length >= 2) {
+      const dx = touches[0].pageX - touches[1].pageX;
+      const dy = touches[0].pageY - touches[1].pageY;
+      st.pinching = true;
+      st.dist = Math.max(1, Math.hypot(dx, dy));
+      st.baseS = st.s;
+      st.baseX = st.x;
+      st.baseY = st.y;
+      st.midX = (touches[0].pageX + touches[1].pageX) / 2;
+      st.midY = (touches[0].pageY + touches[1].pageY) / 2;
+      st.lastTap = 0;
+      return;
+    }
+    if (touches.length === 1) {
+      st.pinching = false;
+      st.startX = touches[0].pageX;
+      st.startY = touches[0].pageY;
+      st.baseX = st.x;
+      st.baseY = st.y;
+      const now = Date.now();
+      if (now - st.lastTap < 280) {
+        st.lastTap = 0;
+        if (st.s > 1.1) animateTo(1, 0, 0);
+        else animateTo(2.5, 0, 0);
+      } else {
+        st.lastTap = now;
+      }
+    }
+  };
+
+  const onTouchMove = (evt) => {
+    const touches = evt.nativeEvent.touches || [];
+    if (touches.length >= 2) {
+      const dx = touches[0].pageX - touches[1].pageX;
+      const dy = touches[0].pageY - touches[1].pageY;
+      const d = Math.max(1, Math.hypot(dx, dy));
+      const mx = (touches[0].pageX + touches[1].pageX) / 2;
+      const my = (touches[0].pageY + touches[1].pageY) / 2;
+      if (!st.pinching) {
+        st.pinching = true;
+        st.dist = d;
+        st.baseS = st.s;
+        st.baseX = st.x;
+        st.baseY = st.y;
+        st.midX = mx;
+        st.midY = my;
+      }
+      const nextS = Math.max(0.85, Math.min(6, st.baseS * (d / st.dist)));
+      const [nx, ny] = clampPan(nextS, st.baseX + (mx - st.midX), st.baseY + (my - st.midY));
+      st.s = nextS;
+      st.x = nx;
+      st.y = ny;
+      scale.setValue(nextS);
+      tx.setValue(nx);
+      ty.setValue(ny);
+      return;
+    }
+    if (touches.length === 1 && !st.pinching && st.s > 1.02) {
+      const [nx, ny] = clampPan(st.s, st.baseX + (touches[0].pageX - st.startX), st.baseY + (touches[0].pageY - st.startY));
+      st.x = nx;
+      st.y = ny;
+      tx.setValue(nx);
+      ty.setValue(ny);
+    }
+  };
+
+  const onTouchEnd = (evt) => {
+    const touches = evt.nativeEvent.touches || [];
+    if (touches.length === 1) {
+      st.pinching = false;
+      st.startX = touches[0].pageX;
+      st.startY = touches[0].pageY;
+      st.baseX = st.x;
+      st.baseY = st.y;
+      return;
+    }
+    if (touches.length === 0) {
+      st.pinching = false;
+      if (st.s < 1.02) {
+        animateTo(1, 0, 0);
+      } else {
+        const [cx, cy] = clampPan(st.s, st.x, st.y);
+        if (cx !== st.x || cy !== st.y) animateTo(st.s, cx, cy);
+      }
+    }
+  };
 
   return (
     <Modal visible statusBarTranslucent onRequestClose={onClose} animationType="fade">
@@ -197,7 +236,13 @@ function ImageViewerModal({ uri, name, onDownload, onClose }) {
           </Tap>
         </View>
         <View
-          {...pan.panHandlers}
+          collapsable={false}
+          onStartShouldSetResponder={() => true}
+          onMoveShouldSetResponder={() => true}
+          onTouchStart={onTouchStart}
+          onTouchMove={onTouchMove}
+          onTouchEnd={onTouchEnd}
+          onTouchCancel={onTouchEnd}
           style={[fill, { overflow: 'hidden', justifyContent: 'center', alignItems: 'center', paddingBottom: insets.bottom }]}
         >
           <Animated.Image
@@ -217,6 +262,7 @@ function ImageViewerModal({ uri, name, onDownload, onClose }) {
 
 export function ImageGallery({ cards, fetchPart }) {
   const t = useTheme();
+  const { width: screenW } = useWindowDimensions();
   const [active, setActive] = useState(0);
   const [thumbs, setThumbs] = useState(() => {
     const initial = {};
@@ -281,11 +327,25 @@ export function ImageGallery({ cards, fetchPart }) {
     }
   }
 
+  const rawRatio = Number(curThumb?.ratio);
+  const ratio = Number.isFinite(rawRatio) && rawRatio > 0 ? Math.max(0.45, Math.min(2.4, rawRatio)) : 1.35;
+  const maxW = cards.length > 1 ? Math.min(290, screenW - 114) : Math.min(340, screenW - 38);
+  const maxH = 340;
+  let imgW = maxW;
+  let imgH = imgW / ratio;
+  if (imgH > maxH) {
+    imgH = maxH;
+    imgW = imgH * ratio;
+  }
+  imgW = Math.round(imgW);
+  imgH = Math.round(imgH);
+
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, maxWidth: 390 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, alignSelf: 'flex-start' }}>
       <View
         style={{
-          flex: 1,
+          width: imgW,
+          height: curThumb?.thumb ? imgH : 150,
           borderRadius: 12,
           overflow: 'hidden',
           backgroundColor: t.card,
@@ -294,16 +354,12 @@ export function ImageGallery({ cards, fetchPart }) {
         }}
       >
         {curThumb?.thumb ? (
-          <View>
+          <View style={{ width: imgW, height: imgH }}>
             <Tap onPress={() => open(current, false)}>
               <Image
                 resizeMode="cover"
                 source={{ uri: curThumb.thumb }}
-                style={{
-                  width: '100%',
-                  aspectRatio: Math.max(0.65, Math.min(2, curThumb.ratio || 1.35)),
-                  maxHeight: 280,
-                }}
+                style={{ width: imgW, height: imgH }}
               />
             </Tap>
             {progress !== null ? (
@@ -775,7 +831,14 @@ export function UserImages({ cards = [], files = [], localImages, fetchPart }) {
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
       {items.map((item) => {
         const uri = item.local || thumbs[item.id]?.thumb;
-        const ratio = thumbs[item.id]?.ratio || 1;
+        const rawRatio = Number(thumbs[item.id]?.ratio);
+        const ratio = Number.isFinite(rawRatio) && rawRatio > 0 ? Math.max(0.45, Math.min(2.2, rawRatio)) : 1;
+        let uw = 210;
+        let uh = uw / ratio;
+        if (uh > 240) {
+          uh = 240;
+          uw = uh * ratio;
+        }
         return (
           <Tap
             key={item.id}
@@ -790,11 +853,7 @@ export function UserImages({ cards = [], files = [], localImages, fetchPart }) {
               <Image
                 source={{ uri }}
                 resizeMode="cover"
-                style={
-                  single
-                    ? { width: 210, aspectRatio: Math.max(0.65, Math.min(1.8, ratio)), maxHeight: 220 }
-                    : { width: 100, height: 100 }
-                }
+                style={single ? { width: Math.round(uw), height: Math.round(uh) } : { width: 100, height: 100 }}
               />
             ) : (
               <View style={{ width: single ? 160 : 100, height: 100, alignItems: 'center', justifyContent: 'center', padding: 8 }}>

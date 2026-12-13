@@ -86,7 +86,7 @@ export const Chats = React.memo(function Chats({ relay, multi, updater, open, on
   };
   return (
     <>
-      <View style={[row, pad, { paddingVertical: 16, gap: 10 }]}>
+      <View style={[row, pad, { paddingVertical: 16, gap: 8 }]}>
         <Label strong size={29}>
           Chats
         </Label>
@@ -98,21 +98,23 @@ export const Chats = React.memo(function Chats({ relay, multi, updater, open, on
             style={[
               row,
               {
-                gap: 6,
-                paddingHorizontal: 10,
+                gap: updater?.showBadge ? 5 : 6,
+                paddingHorizontal: updater?.showBadge ? 8 : 10,
                 height: 30,
                 borderRadius: 11,
                 backgroundColor: pickerOpen ? t.accent + '1c' : t.card,
                 borderWidth: 1,
                 borderColor: pickerOpen ? t.accent + '58' : t.line,
-                maxWidth: '46%',
+                flexShrink: 1,
               },
             ]}
           >
             <PulseDot color={activeDot} active={Boolean(activeRelay?.status && !activeRelay.status.startsWith('Disconnected'))} size={6} />
-            <Label size={12.5} strong={pickerOpen} color={pickerOpen ? t.accent : t.text} numberOfLines={1} style={{ flexShrink: 1 }}>
-              {activeDevice.name}
-            </Label>
+            {!updater?.showBadge && (
+              <Label size={12.5} strong={pickerOpen} color={pickerOpen ? t.accent : t.text} numberOfLines={1} style={{ flexShrink: 1 }}>
+                {activeDevice.name}
+              </Label>
+            )}
             <AnimatedChevron open={pickerOpen} size={13} color={pickerOpen ? t.accent : t.muted} />
           </Tap>
         )}
@@ -131,6 +133,7 @@ export const Chats = React.memo(function Chats({ relay, multi, updater, open, on
                 backgroundColor: t.accent + '22',
                 borderWidth: 1,
                 borderColor: t.accent + '66',
+                flexShrink: 0,
               },
             ]}
           >
@@ -140,7 +143,7 @@ export const Chats = React.memo(function Chats({ relay, multi, updater, open, on
             </Label>
           </Tap>
         )}
-        <Tap label="New session" disabled={!relay.chat} onPress={() => open()} hitSlop={8}>
+        <Tap label="New session" disabled={!relay.chat} onPress={() => open()} hitSlop={8} style={{ flexShrink: 0 }}>
           <CirclePlus size={28} color={t.accent} strokeWidth={1.7} />
         </Tap>
       </View>

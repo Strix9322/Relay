@@ -2,11 +2,11 @@
   "expo": {
     "name": "Relay",
     "slug": "relay-mobile",
-    "version": "0.1.10",
+    "version": "0.1.11",
     "icon": "./icon.png",
     "userInterfaceStyle": "dark",
     "android": {
-      "versionCode": 2,
+      "versionCode": 3,
       "softwareKeyboardLayoutMode": "resize",
       "package": "app.relay.workspace.mobile",
       "blockedPermissions": [

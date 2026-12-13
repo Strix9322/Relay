@@ -376,7 +376,56 @@ function TaskList({ tasks, active }) {
   );
 }
 
-function Work({ work, stats, hasText, live, tasks }) {
+function ImageProgressCard({ item }) {
+  const t = useTheme();
+  const pct = Math.max(0, Math.min(100, Number(item.percent) || 0));
+  const anim = useRef(new Animated.Value(pct)).current;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: pct,
+      duration: t.motion ? 280 : 0,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [pct, t.motion]);
+  return (
+    <View
+      style={{
+        borderRadius: 16,
+        backgroundColor: t.card,
+        borderWidth: 1,
+        borderColor: t.line,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        gap: 12,
+        maxWidth: 360,
+      }}
+    >
+      <Label size={14.5} style={{ fontVariant: ['tabular-nums'] }}>
+        {item.label}
+      </Label>
+      <View
+        style={{
+          height: 4,
+          borderRadius: 2,
+          backgroundColor: t.line,
+          overflow: 'hidden',
+        }}
+      >
+        <Animated.View
+          style={{
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: t.accent,
+            width: anim.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }),
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
+function Work({ work, stats, hasText, live, tasks, children }) {
   const t = useTheme();
   const [expanded, toggle] = useState(false);
   const [thinkingOpen, setThinkingOpen] = useState(false);
@@ -398,37 +447,102 @@ function Work({ work, stats, hasText, live, tasks }) {
       : 'Worked';
   const stepCount = work.count || 0;
   const stepsLabel = stepCount ? `·  ${stepCount} ${stepCount === 1 ? 'step' : 'steps'}` : '';
+  const activityFold = (
+    <Fold
+      open={expanded}
+      style={{ borderLeftWidth: 1, borderColor: t.line, paddingLeft: 14, gap: 9 }}
+    >
+      {(!!work.detail || !!work.thinking || (active && /thinking/i.test(phase))) && (
+        <View style={{ gap: 6 }}>
+          {work.detail ? (
+            <Tap
+              accessibilityState={{ expanded: thinkingOpen }}
+              onPress={() => setThinkingOpen((v) => !v)}
+              style={[row, { gap: 5, alignSelf: 'flex-start', paddingVertical: 2 }]}
+            >
+              <Label muted strong size={12.5}>
+                Thinking
+              </Label>
+              <AnimatedChevron open={thinkingOpen} size={13} color={t.muted} />
+            </Tap>
+          ) : (
+            <View style={[row, { gap: 5, alignSelf: 'flex-start', paddingVertical: 2 }]}>
+              <Label muted strong size={12.5}>
+                Thinking
+              </Label>
+            </View>
+          )}
+          {!!work.detail && (
+            <Fold open={thinkingOpen}>
+              <Label selectable size={13.5} muted style={{ lineHeight: 19.5 }}>
+                {work.detail}
+              </Label>
+            </Fold>
+          )}
+        </View>
+      )}
+      {stepCount > work.steps.length && (
+        <Label muted size={12}>
+          Last {work.steps.length} steps
+        </Label>
+      )}
+      {groupSteps(work.steps).map((g, i) => (
+        <Step
+          key={i + '-' + g.key}
+          item={g.item}
+          repeat={g.count}
+          since={work.start || work.since}
+          live={live && active}
+        />
+      ))}
+      {!work.detail && !work.thinking && !stepCount && (
+        <Label muted size={14}>
+          {active ? phase : stats || 'No recorded tool steps.'}
+        </Label>
+      )}
+    </Fold>
+  );
+  if (active) {
+    const isUsingTool = /^Using\s+/i.test(phase);
+    const PhaseIcon = isUsingTool ? stepIcon(phase) : null;
+    return (
+      <View style={{ gap: 10 }}>
+        <View style={[row, { borderBottomColor: t.line, borderBottomWidth: 1, paddingBottom: 8 }]}>
+          <Dots phase={dotPhase} />
+          <Label muted size={13} style={fill}>
+            {title} for {duration(now - work.start)}
+          </Label>
+        </View>
+        <TaskList tasks={tasks} active />
+        {children}
+        <Tap
+          label="Activity"
+          accessibilityState={{ expanded }}
+          onPress={() => toggle(!expanded)}
+          style={[row, { gap: 8 }]}
+        >
+          {PhaseIcon ? <PhaseIcon size={16} color={t.accent} /> : <PulseBrain active size={17} />}
+          <Label size={14} numberOfLines={1} style={{ flexShrink: 1 }}>
+            {phase}
+          </Label>
+          {!!stepsLabel && (
+            <Label muted size={13}>
+              {stepsLabel}
+            </Label>
+          )}
+          <View style={fill} />
+          <AnimatedChevron open={expanded} size={15} />
+        </Tap>
+        {activityFold}
+        {(work.imageProgress || []).map((item) => (
+          <ImageProgressCard key={item.id} item={item} />
+        ))}
+      </View>
+    );
+  }
   return (
     <View style={{ gap: 9 }}>
-      {active ? (
-        <View style={{ gap: 9 }}>
-          <View style={[row, { borderBottomColor: t.line, borderBottomWidth: 1, paddingBottom: 8 }]}>
-            <Dots phase={dotPhase} />
-            <Label muted size={13} style={fill}>
-              {title} for {duration(now - work.start)}
-            </Label>
-          </View>
-          <TaskList tasks={tasks} active={active} />
-          <Tap
-            label="Activity"
-            accessibilityState={{ expanded }}
-            onPress={() => toggle(!expanded)}
-            style={[row, { gap: 8 }]}
-          >
-            <PulseBrain active={active} size={17} />
-            <Label size={14} numberOfLines={1} style={{ flexShrink: 1 }}>
-              {phase}
-            </Label>
-            {!!stepsLabel && (
-              <Label muted size={13}>
-                {stepsLabel}
-              </Label>
-            )}
-            <View style={fill} />
-            <AnimatedChevron open={expanded} size={15} />
-          </Tap>
-        </View>
-      ) : (stepCount > 0 || !!work.detail || !!work.thinking) ? (
+      {stepCount > 0 || !!work.detail || !!work.thinking ? (
         <Tap
           label="Activity"
           accessibilityState={{ expanded }}
@@ -448,60 +562,8 @@ function Work({ work, stats, hasText, live, tasks }) {
           </Label>
         </View>
       )}
-      {!active && <TaskList tasks={tasks} active={false} />}
-      <Fold
-        open={expanded}
-        style={{ borderLeftWidth: 1, borderColor: t.line, paddingLeft: 14, gap: 9 }}
-      >
-        {(!!work.detail || !!work.thinking || (active && /thinking/i.test(phase))) && (
-          <View style={{ gap: 6 }}>
-            {work.detail ? (
-              <Tap
-                accessibilityState={{ expanded: thinkingOpen }}
-                onPress={() => setThinkingOpen((v) => !v)}
-                style={[row, { gap: 5, alignSelf: 'flex-start', paddingVertical: 2 }]}
-              >
-                <Label muted strong size={12.5}>
-                  Thinking
-                </Label>
-                <AnimatedChevron open={thinkingOpen} size={13} color={t.muted} />
-              </Tap>
-            ) : (
-              <View style={[row, { gap: 5, alignSelf: 'flex-start', paddingVertical: 2 }]}>
-                <Label muted strong size={12.5}>
-                  Thinking
-                </Label>
-              </View>
-            )}
-            {!!work.detail && (
-              <Fold open={thinkingOpen}>
-                <Label selectable size={13.5} muted style={{ lineHeight: 19.5 }}>
-                  {work.detail}
-                </Label>
-              </Fold>
-            )}
-          </View>
-        )}
-        {stepCount > work.steps.length && (
-          <Label muted size={12}>
-            Last {work.steps.length} steps
-          </Label>
-        )}
-        {groupSteps(work.steps).map((g, i) => (
-          <Step
-            key={i + '-' + g.key}
-            item={g.item}
-            repeat={g.count}
-            since={work.start || work.since}
-            live={live && active}
-          />
-        ))}
-        {!work.detail && !work.thinking && !stepCount && (
-          <Label muted size={14}>
-            {active ? phase : stats || 'No recorded tool steps.'}
-          </Label>
-        )}
-      </Fold>
+      {activityFold}
+      {children}
     </View>
   );
 }
@@ -808,34 +870,31 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
     </View>
   );
   const activeWork = Boolean(item.work?.start);
-  const answerEl =
-    activeWork && item.text.length > 1500 ? (
-      <Label selectable size={15} style={{ lineHeight: 20.5 }}>
-        {item.text}
-      </Label>
-    ) : (
-      !!item.text && <Answer text={item.text} live={live} />
-    );
+  const imgs = (item.cards || []).filter((c) => c.image);
+  const others = (item.cards || []).filter((c) => !c.image);
+  const bodyEl = (
+    <>
+      {activeWork && item.text.length > 1500 ? (
+        <Label selectable size={15} style={{ lineHeight: 20.5 }}>
+          {item.text}
+        </Label>
+      ) : (
+        !!item.text && <Answer text={item.text} live={live} />
+      )}
+      {imgs.length > 0 && <ImageGallery cards={imgs} fetchPart={fetchPart} />}
+      {others.map((card) => (
+        <FileCard key={card.id} card={card} fetchPart={fetchPart} />
+      ))}
+    </>
+  );
   return (
     <MessageEnter role="assistant" live={live} style={{ gap: 11 }}>
-      {!activeWork && item.work && (
-        <Work work={item.work} stats={item.stats} hasText={!!item.text} live={live} />
-      )}
-      {answerEl}
-      {(() => {
-        const imgs = (item.cards || []).filter((c) => c.image);
-        const others = (item.cards || []).filter((c) => !c.image);
-        return (
-          <>
-            {imgs.length > 0 && <ImageGallery cards={imgs} fetchPart={fetchPart} />}
-            {others.map((card) => (
-              <FileCard key={card.id} card={card} fetchPart={fetchPart} />
-            ))}
-          </>
-        );
-      })()}
-      {activeWork && item.work && (
-        <Work work={item.work} stats={item.stats} hasText={!!item.text} live={live} tasks={item.tasks} />
+      {item.work ? (
+        <Work work={item.work} stats={item.stats} hasText={!!item.text} live={live} tasks={item.tasks}>
+          {bodyEl}
+        </Work>
+      ) : (
+        bodyEl
       )}
       {!activeWork && <TaskList tasks={item.tasks} active={false} />}
       {!activeWork && (live ? <Enter axis="y" distance={6} duration={360}>{actions}</Enter> : actions)}
