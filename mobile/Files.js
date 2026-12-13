@@ -3,7 +3,7 @@ import {Animated,NativeModules,PanResponder,ScrollView,Image,View,Alert,Platform
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg,{Circle,Path,Rect,Text as SvgText} from 'react-native-svg';
 import {Directory,File,FileMode,Paths} from 'expo-file-system';
-import * as MediaLibrary from 'expo-media-library';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import {shareAsync} from 'expo-sharing';
 import {toByteArray} from 'base64-js';
 import Box from 'lucide-react-native/icons/box';
