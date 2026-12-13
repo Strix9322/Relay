@@ -5,6 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 const { wire, privateIp } = require('../../mobile/wire.js');
+const { findCloudflared } = require('./cloudflared.cjs');
 
 const TUNNEL_STATE = path.join(os.tmpdir(), 'relay-cloudflare-tunnel.json');
 const TUNNEL_LOG = path.join(os.tmpdir(), 'relay-cloudflare-tunnel.log');
@@ -38,9 +39,20 @@ function saveTunnel(info) {
   }
 }
 
+// Finds (or downloads, the first time) cloudflared, then starts the tunnel with it. Returns a function that cancels the wait.
 function spawnDetachedTunnel(port, onHost, onFail) {
-  const local = path.join(os.homedir(), '.local/bin/cloudflared');
-  const bin = fs.existsSync(local) ? local : 'cloudflared';
+  let cancelled = false;
+  let cancelLaunch = () => {};
+  let data;
+  try { data = require('electron').app.getPath('userData'); } catch { data = os.tmpdir(); }
+  findCloudflared(path.join(data, 'tools')).then(
+    (bin) => { if (!cancelled) cancelLaunch = launchTunnel(bin, port, onHost, onFail); },
+    () => { if (!cancelled) onFail(); },
+  );
+  return () => { cancelled = true; cancelLaunch(); };
+}
+
+function launchTunnel(bin, port, onHost, onFail) {
   let logFd;
   try {
     logFd = fs.openSync(TUNNEL_LOG, 'w', 0o600);
