@@ -27,6 +27,7 @@ import ScanLine from 'lucide-react-native/icons/scan-line';
 import Settings2 from 'lucide-react-native/icons/settings-2';
 import { privateIp } from './wire';
 import { device, useRelay } from './useRelay';
+import { useUpdater } from './useUpdater';
 import { Enter, Glass, Label, PopScale, Tap, Theme, fill, haptic, row, useTheme } from './ui';
 import { ToastHost } from './Notices';
 import themes from './themes.json';
@@ -146,7 +147,7 @@ const tabs = [
   ['Settings', Settings2],
 ];
 
-const Workspace = React.memo(function Workspace({ relay, multi, prefs, change, leave }) {
+const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, change, leave }) {
   const t = useTheme();
   const [screen, navigate] = useState('Chats');
   const [visited, setVisited] = useState({ Chats: true });
@@ -332,6 +333,7 @@ const Workspace = React.memo(function Workspace({ relay, multi, prefs, change, l
                   <Chats
                     relay={relay}
                     multi={multi}
+                    updater={updater}
                     open={open}
                     pins={pins}
                     pin={pin}
@@ -340,7 +342,7 @@ const Workspace = React.memo(function Workspace({ relay, multi, prefs, change, l
                 ) : i === 1 ? (
                   visited.Usage ? <Usage relay={relay} initialTab={usageTab} setTabExternal={setUsageTab} /> : null
                 ) : (
-                  visited.Settings ? <Settings relay={relay} multi={multi} prefs={prefs} change={change} leave={leave} /> : null
+                  visited.Settings ? <Settings relay={relay} multi={multi} updater={updater} prefs={prefs} change={change} leave={leave} /> : null
                 )}
               </View>
             ))}
@@ -463,6 +465,7 @@ export default function App() {
   const [relays, setRelays] = useState({});
   const [adding, setAdding] = useState(false);
   const [prefs, setPrefs] = useState(defaults);
+  const updater = useUpdater();
   const [reduced, reduce] = useState(false);
   const [fonts] = useFonts({
     DM: require('@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf'),
@@ -645,6 +648,7 @@ export default function App() {
             <Workspace
               relay={activeRelay}
               multi={multi}
+              updater={updater}
               prefs={prefs}
               change={change}
               leave={() => removeComputer(activeComputer.id)}

@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, Easing, FlatList, LayoutAnimation, ScrollView, SectionList, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Easing, FlatList, LayoutAnimation, Modal, ScrollView, SectionList, Switch, TextInput, View } from 'react-native';
 import {RouterFilters,defaultFilters,byRouter} from './RouterFilters';
 import Star from 'lucide-react-native/icons/star';
 import { Options, OptionDetail, DesktopSettings, SectionDetail } from './Controls';
 import Check from 'lucide-react-native/icons/check';
 import ChevronLeft from 'lucide-react-native/icons/chevron-left';
 import CirclePlus from 'lucide-react-native/icons/circle-plus';
+import Download from 'lucide-react-native/icons/download';
 import EyeOff from 'lucide-react-native/icons/eye-off';
 import Laptop from 'lucide-react-native/icons/laptop';
 import Pencil from 'lucide-react-native/icons/pencil';
@@ -68,10 +69,11 @@ const stamp = (at) => {
     ? d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
     : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
-export const Chats = React.memo(function Chats({ relay, multi, open, onRefresh, pins, pin }) {
+export const Chats = React.memo(function Chats({ relay, multi, updater, open, onRefresh, pins, pin }) {
   const t = useTheme();
   const [query, set] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
   const filtered = React.useMemo(()=>(relay.sessions || []).filter((s) =>
     [s.title, s.project, s.label].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   ).sort((a,b)=>Number(pins.includes(b.id))-Number(pins.includes(a.id))),[relay.sessions,pins,query]);
@@ -115,10 +117,97 @@ export const Chats = React.memo(function Chats({ relay, multi, open, onRefresh, 
           </Tap>
         )}
         <View style={fill} />
+        {!!updater?.showBadge && (
+          <Tap
+            label="Update available"
+            onPress={() => setUpdateOpen(true)}
+            style={[
+              row,
+              {
+                gap: 5,
+                paddingHorizontal: 10,
+                height: 28,
+                borderRadius: 999,
+                backgroundColor: t.accent + '22',
+                borderWidth: 1,
+                borderColor: t.accent + '66',
+              },
+            ]}
+          >
+            <Download size={13} color={t.accent} />
+            <Label strong size={12} color={t.accent}>
+              Update
+            </Label>
+          </Tap>
+        )}
         <Tap label="New session" disabled={!relay.chat} onPress={() => open()} hitSlop={8}>
           <CirclePlus size={28} color={t.accent} strokeWidth={1.7} />
         </Tap>
       </View>
+      {!!updater && (
+        <Modal visible={updateOpen} transparent animationType="fade" onRequestClose={() => setUpdateOpen(false)}>
+          <View style={[fill, { backgroundColor: '#00000088', justifyContent: 'center', padding: 22 }]}>
+            <Glass solid radius={20} style={{ padding: 18, gap: 14, maxHeight: '75%' }}>
+              <View style={[row, { gap: 10 }]}>
+                <Download size={20} color={t.accent} />
+                <View style={fill}>
+                  <Label strong size={17}>
+                    Relay {updater.tag || 'Update'}
+                  </Label>
+                  <Label muted size={12.5}>
+                    Installed: v{updater.currentVersion} → Latest: v{updater.latestVersion}
+                  </Label>
+                </View>
+                <Tap hitSlop={8} onPress={() => setUpdateOpen(false)}>
+                  <X size={20} color={t.muted} />
+                </Tap>
+              </View>
+              {!!updater.notes && (
+                <ScrollView style={{ maxHeight: 240 }}>
+                  <Label muted size={13.5} style={{ lineHeight: 19.5 }}>
+                    {updater.notes}
+                  </Label>
+                </ScrollView>
+              )}
+              <View style={[row, { gap: 10, justifyContent: 'flex-end' }]}>
+                <Tap
+                  onPress={() => {
+                    updater.dismiss(updater.tag);
+                    setUpdateOpen(false);
+                  }}
+                  style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 12 }}
+                >
+                  <Label muted strong size={14}>
+                    Later
+                  </Label>
+                </Tap>
+                <Tap
+                  haptic="success"
+                  onPress={() => {
+                    setUpdateOpen(false);
+                    updater.install();
+                  }}
+                  style={[
+                    row,
+                    {
+                      gap: 6,
+                      paddingVertical: 10,
+                      paddingHorizontal: 16,
+                      borderRadius: 12,
+                      backgroundColor: t.accent,
+                    },
+                  ]}
+                >
+                  <Download size={15} color={t.ink} />
+                  <Label strong size={14} color={t.ink}>
+                    {updater.apkUrl ? 'Download APK' : 'Open Release'}
+                  </Label>
+                </Tap>
+              </View>
+            </Glass>
+          </View>
+        </Modal>
+      )}
       {pickerOpen && !!multi && (
         <Enter axis="y" distance={-6} duration={200} style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
           <Glass radius={15} style={{ paddingVertical: 4, paddingHorizontal: 6 }}>
@@ -234,13 +323,24 @@ export const Chats = React.memo(function Chats({ relay, multi, open, onRefresh, 
               onLongPress={confirmDelete}
               style={[
                 row,
-                {
-                  gap: 11,
-                  paddingVertical: 15,
-                  paddingHorizontal: 5,
-                  borderBottomWidth: 0.6,
-                  borderBottomColor: t.line,
-                },
+                hasUnread
+                  ? {
+                      gap: 11,
+                      paddingVertical: 14,
+                      paddingHorizontal: 10,
+                      marginVertical: 3,
+                      borderRadius: 14,
+                      backgroundColor: '#3b82f618',
+                      borderWidth: 0.8,
+                      borderColor: '#3b82f644',
+                    }
+                  : {
+                      gap: 11,
+                      paddingVertical: 15,
+                      paddingHorizontal: 5,
+                      borderBottomWidth: 0.6,
+                      borderBottomColor: t.line,
+                    },
               ]}
             >
               <Mark item={item} size={23} />
@@ -261,7 +361,7 @@ export const Chats = React.memo(function Chats({ relay, multi, open, onRefresh, 
                   </Label>
                 </View>
                 <Label muted size={13} numberOfLines={1}>
-                  {[item.project, shortModelName(item.label)].filter(Boolean).join('  ·  ') || 'Relay'}
+                  {[item.project, shortModelName(item.label)].filter(Boolean).join('  ·  ') || activeDevice?.name || 'Relay'}
                 </Label>
               </View>
               <Favorite active={pins.includes(item.id)} press={() => pin(item.id)} />
@@ -653,7 +753,7 @@ export const Usage = React.memo(function Usage({ relay, initialTab = 'limits', s
   );
 });
 
-export const Settings = React.memo(function Settings({ relay, multi, prefs, change, leave }) {
+export const Settings = React.memo(function Settings({ relay, multi, updater, prefs, change, leave }) {
   const t = useTheme();
   const [query, set] = useState('');
   const [activeKey, setActiveKey] = useState('');
@@ -871,6 +971,78 @@ export const Settings = React.memo(function Settings({ relay, multi, prefs, chan
                 </View>
               </Glass>
             </View>
+            {!!updater && (
+              <View style={{ gap: 8 }}>
+                <Label muted strong size={11.5} style={{ letterSpacing: 1.1, paddingHorizontal: 6 }}>
+                  UPDATES
+                </Label>
+                <Glass radius={17} style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}>
+                  <View style={[row, { gap: 11 }]}>
+                    <View
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 8,
+                        backgroundColor: updater.available ? t.accent + '24' : t.bubble,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Download size={16} color={updater.available ? t.accent : t.text} />
+                    </View>
+                    <View style={fill}>
+                      <Label strong size={14.5}>
+                        {updater.available ? `Update available · ${updater.tag}` : `Relay Mobile v${updater.currentVersion}`}
+                      </Label>
+                      <Label muted size={12}>
+                        {updater.error
+                          ? updater.error
+                          : updater.checking
+                            ? 'Checking GitHub releases…'
+                            : updater.available
+                              ? 'New release ready from Strix9322/Relay'
+                              : updater.latestVersion
+                                ? 'Up to date'
+                                : 'Auto-checks GitHub releases'}
+                      </Label>
+                    </View>
+                    {updater.available ? (
+                      <Tap
+                        haptic="success"
+                        onPress={updater.install}
+                        style={{
+                          paddingVertical: 7,
+                          paddingHorizontal: 12,
+                          borderRadius: 10,
+                          backgroundColor: t.accent,
+                        }}
+                      >
+                        <Label strong size={12.5} color={t.ink}>
+                          Install
+                        </Label>
+                      </Tap>
+                    ) : (
+                      <Tap
+                        disabled={updater.checking}
+                        onPress={() => updater.check(true)}
+                        style={{
+                          paddingVertical: 7,
+                          paddingHorizontal: 12,
+                          borderRadius: 10,
+                          backgroundColor: t.bubble,
+                          borderWidth: 0.8,
+                          borderColor: t.line,
+                        }}
+                      >
+                        <Label strong size={12.5} color={t.text}>
+                          {updater.checking ? '…' : 'Check'}
+                        </Label>
+                      </Tap>
+                    )}
+                  </View>
+                </Glass>
+              </View>
+            )}
           </>
         )}
 
