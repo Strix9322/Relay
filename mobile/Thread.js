@@ -1432,7 +1432,9 @@ export function Thread({ relay, back, models, usage, notify }) {
                   onChangeText={relay.setDraft}
                   onContentSizeChange={(e) => {
                     const h = e?.nativeEvent?.contentSize?.height || 0;
-                    setMultilineInput(h > 36);
+                    // Once the text needs a second line the model stays folded until the box is emptied: folding it widens the box,
+                    // and without this the text fit again, the model came back, the text wrapped again, and the bar jumped up and down.
+                    if (h > 36) setMultilineInput(true);
                   }}
                   editable={!relay.pending}
                   onFocus={() => focus(true)}
