@@ -274,3 +274,10 @@ contextBridge.exposeInMainWorld('relayConnectors', {
   open: (id, page) => ipcRenderer.invoke('apps:connectors:open', id, page),
   memory: () => ipcRenderer.invoke('memory:apps'),
 });
+
+contextBridge.exposeInMainWorld('relayMobile', {
+  listen: callback => { ipcRenderer.on('mobile:request', (_event, request) => callback(request)); },
+  publish: state => ipcRenderer.send('mobile:state', state),
+  control: action => ipcRenderer.send('mobile:control', action),
+  onStatus: callback => { ipcRenderer.on('mobile:status', (_event, state) => callback(state)); },
+});

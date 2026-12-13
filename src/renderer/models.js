@@ -284,7 +284,7 @@ function modelDisplay(name, provider = 'local') {
   return { label: prettyRemote(name), logo: info.logo, mono: info.mono, vendor: '' };
 }
 
-function providerMark(provider, size = 16) {
+function providerMark(provider, size = 18) {
   const info = providerInfo[provider] ?? {};
   if (info.logo) {
     const image = document.createElement('img');
@@ -336,31 +336,77 @@ function renderModelLabel(element, name, qualifier = '', provider = 'local') {
       mark.alt = '';
       mark.className = 'model-logo' + (mono ? ' mono' : '');
       element.append(mark);
-    } else if (monogram) element.append(monogramMark(monogram, 15));
+    } else if (monogram) element.append(monogramMark(monogram, 18));
     else element.append(providerMark(provider));
   }
   const text = document.createElement('span');
   // Every thinking level has its own colour, cooler to hotter as the model thinks more.
+  const ultracode = qualifier.endsWith(' · Ultracode');
+  if (ultracode) qualifier = qualifier.slice(0, -12);
   const fast = qualifier.endsWith(' Fast');
   if (fast) qualifier = qualifier.slice(0, -5);
-  const level = /^ (Off|Minimal|Low|Medium|High|Extra High|Max|Persistent|Ultra|Ultracode)$/.exec(qualifier)?.[1].toLowerCase().replace('extra high', 'xhigh');
+  const level = /^ (Off|Minimal|Low|Medium|High|Extra High|Max|Persistent|Ultra)$/.exec(qualifier)?.[1].toLowerCase().replace('extra high', 'xhigh');
   if (level) {
     const effort = document.createElement('span');
     effort.className = 'effort-' + level;
     effort.textContent = qualifier;
     text.append(label, effort);
   } else text.textContent = label + qualifier;
-  if (fast) {
-    const speed = document.createElement('span');
-    speed.className = 'model-fast';
-    speed.textContent = ' Fast';
-    text.append(speed);
-  }
+  // Fast and Ultracode each sit in their own tag, so turning them on or off can slide just that word.
+  const tag = (kind, prefix, word) => {
+    const wrap = document.createElement('span');
+    wrap.className = 'model-tag';
+    wrap.dataset.tag = kind;
+    if (prefix) {
+      const dot = document.createElement('span');
+      dot.className = 'model-tag-dot';
+      dot.textContent = prefix;
+      wrap.append(dot);
+    }
+    const shine = document.createElement('span');
+    shine.className = 'model-' + kind;
+    shine.textContent = word;
+    wrap.append(shine);
+    text.append(wrap);
+  };
+  if (fast) tag('fast', '·', 'Fast');
+  if (ultracode) tag('ultracode', '·', 'Ultracode');
   element.append(text);
 }
 
 // The full model name is shown while the prompt keeps room to type; when it gets squeezed the name folds into the icon.
-const promptRoom = 300;
+const promptRoom = 160;
+const measureContext = document.createElement('canvas').getContext('2d');
+// How wide the typed text is on one line (a line break never fits on one).
+function promptTextWidth(prompt) {
+  const value = prompt.value;
+  if (!value) return 0;
+  if (value.includes('\n')) return Infinity;
+  const style = getComputedStyle(prompt);
+  measureContext.font = style.font;
+  return measureContext.measureText(value).width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2;
+}
+// The label's resting margin, read while the name is fully shown.
+let unfoldedMargin = null;
+// The prompt's width with the full name shown, also while the name is folded or still moving.
+function unfoldedPromptRoom(composer, prompt, text) {
+  const width = text.getBoundingClientRect().width;
+  const margin = parseFloat(getComputedStyle(text).marginLeft);
+  if (!composer.hasAttribute('data-model-short') && Math.abs(width - text.scrollWidth) < 1) unfoldedMargin = margin;
+  return prompt.getBoundingClientRect().width + width - text.scrollWidth + margin - (unfoldedMargin ?? margin);
+}
+// Whether the name has finished folding or unfolding.
+function modelLabelSettled() {
+  const text = modelPicker.querySelector('#active-model > span:last-child');
+  if (!text) return true;
+  const width = text.getBoundingClientRect().width;
+  return modelPicker.closest('[data-model-short]') ? width < 1 : Math.abs(width - text.scrollWidth) < 1;
+}
+// Whether the typed text fits on the prompt's one line as it is now.
+function promptFitsLine() {
+  const prompt = document.getElementById('prompt');
+  return promptTextWidth(prompt) <= prompt.clientWidth;
+}
 function fitModelPicker() {
   const composer = modelPicker.closest('.composer');
   const prompt = document.getElementById('prompt');
@@ -368,6 +414,9 @@ function fitModelPicker() {
   const text = modelPicker.querySelector('#active-model > span:last-child');
   // Only a model with a mark can fold into it.
   if (!text || !modelPicker.querySelector('.model-logo, .model-logo-icon, .model-logo-letter')) { composer.removeAttribute('data-model-short'); return; }
+  // While typing, the name folds as soon as the text no longer fits beside it on one line, and comes back as soon as it does.
+  const typed = promptTextWidth(prompt);
+  if (typed) { composer.toggleAttribute('data-model-short', typed > unfoldedPromptRoom(composer, prompt, text)); return; }
   const room = prompt.getBoundingClientRect().width;
   const folded = composer.hasAttribute('data-model-short');
   // The name unfolds only when the prompt would still keep its room with it back; folding and unfolding never chase each other.
@@ -379,6 +428,8 @@ const queueFitModelPicker = () => { if (!fitQueued) { fitQueued = true; requestA
   const toolbar = modelPicker.closest('.toolbar');
   if (toolbar) new ResizeObserver(queueFitModelPicker).observe(toolbar);
   modelPicker.addEventListener('transitionend', (event) => { if (event.propertyName === 'width') queueFitModelPicker(); });
+  // Decided in the same frame as the keystroke, before the prompt could wrap to a second line.
+  document.getElementById('prompt')?.addEventListener('input', fitModelPicker);
 }
 
 function supportsFast() {
@@ -390,15 +441,58 @@ function fastEnabled() {
   return supportsFast() && document.getElementById('codex-fast').checked;
 }
 
+function supportsUltracode() {
+  return selectedProvider === 'claude' && agentStatuses.find(agent => agent.id === 'claude')
+    ?.models?.some(model => model.id === selectedModel && !model.locked && model.ultracode);
+}
+
+function ultracodeEnabled() {
+  return supportsUltracode() && document.getElementById('claude-ultracode').checked;
+}
+
 function updatePickerLabel() {
   const fast = document.getElementById('reasoning-fast');
   fast.parentElement.hidden = !supportsFast();
   fast.checked = fastEnabled();
   modelMenu.classList.toggle('fast-enabled', fast.checked);
+  const ultracode = document.getElementById('reasoning-ultracode');
+  ultracode.parentElement.hidden = !supportsUltracode();
+  ultracode.checked = ultracodeEnabled();
+  modelMenu.classList.toggle('ultracode-enabled', ultracode.checked);
+  // A tag that was just switched off fades while the label narrows over it, then the label is drawn without it.
+  labelSlide?.cancel();
+  const on = { fast: fast.checked, ultracode: ultracode.checked };
+  const sameModel = drawnLabel.model === selectedModel && drawnLabel.provider === selectedProvider;
+  const text = activeModel.lastElementChild;
+  const leaving = sameModel && !reducedMotion() ? [...activeModel.querySelectorAll('.model-tag')].filter(tag => !on[tag.dataset.tag]) : [];
+  if (text && leaving.length) {
+    const from = text.getBoundingClientRect().width;
+    const to = from - leaving.reduce((sum, tag) => sum + tag.getBoundingClientRect().width + parseFloat(getComputedStyle(tag).marginLeft), 0);
+    leaving.forEach(tag => tag.classList.replace('tag-enter', 'tag-leave') || tag.classList.add('tag-leave'));
+    labelSlide = slideLabel(text, from, to);
+    labelSlide.onfinish = () => { labelSlide = null; drawPickerLabel(); };
+  } else drawPickerLabel();
+}
+
+// The label's width eases with the same curve as the model name itself, so a tag comes and goes together with it.
+const slideLabel = (text, from, to) => text.animate([{ width: from + 'px' }, { width: to + 'px' }], { duration: 360, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+let labelSlide = null;
+let drawnLabel = { model: null, provider: null, tags: [] };
+function drawPickerLabel() {
+  const before = activeModel.lastElementChild?.getBoundingClientRect().width ?? 0;
   const level = typeof currentReasoningLabel === 'function' ? currentReasoningLabel() : '';
   renderModelLabel(activeModel, selectedModel, level ? ' ' + level : '', selectedProvider);
   const text = activeModel.lastElementChild;
   if (text && activeModel.querySelector('.model-logo, .model-logo-icon, .model-logo-letter')) text.firstChild.textContent = shortModelName(text.firstChild.textContent);
+  // A tag just switched on is uncovered as the label widens; a new model's label simply appears.
+  const tags = [...activeModel.querySelectorAll('.model-tag')];
+  const entering = drawnLabel.model === selectedModel && drawnLabel.provider === selectedProvider ? tags.filter(tag => !drawnLabel.tags.includes(tag.dataset.tag)) : [];
+  drawnLabel = { model: selectedModel, provider: selectedProvider, tags: tags.map(tag => tag.dataset.tag) };
+  if (text && entering.length && before && !reducedMotion()) {
+    entering.forEach(tag => tag.classList.add('tag-enter'));
+    labelSlide = slideLabel(text, before, text.getBoundingClientRect().width);
+    labelSlide.onfinish = () => { labelSlide = null; };
+  }
   const display = modelDisplay(selectedModel, selectedProvider).label;
   modelPicker.title = selectedModel ? `${providerInfo[selectedProvider]?.name ?? selectedProvider}: ${display} (Ctrl+M)` : 'Choose model (Ctrl+M)';
   document.dispatchEvent(new CustomEvent('relay:model-label-updated'));

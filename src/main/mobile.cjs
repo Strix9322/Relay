@@ -1,0 +1,452 @@
+const { randomBytes } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { spawn } = require('node:child_process');
+const { wire, privateIp } = require('../../mobile/wire.js');
+
+const TUNNEL_STATE = path.join(os.tmpdir(), 'relay-cloudflare-tunnel.json');
+const TUNNEL_LOG = path.join(os.tmpdir(), 'relay-cloudflare-tunnel.log');
+
+function readSavedTunnel() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(TUNNEL_STATE, 'utf8'));
+    if (
+      Number.isInteger(raw?.pid) &&
+      raw.pid > 0 &&
+      Number.isInteger(raw?.port) &&
+      raw.port > 0 &&
+      raw.port <= 65535 &&
+      typeof raw?.host === 'string' &&
+      /^[a-z0-9-]+\.trycloudflare\.com$/i.test(raw.host)
+    ) {
+      process.kill(raw.pid, 0);
+      return raw;
+    }
+  } catch {
+    /* not running or no saved tunnel */
+  }
+  return null;
+}
+
+function saveTunnel(info) {
+  try {
+    fs.writeFileSync(TUNNEL_STATE, JSON.stringify(info), { mode: 0o600 });
+  } catch {
+    /* ignore */
+  }
+}
+
+function spawnDetachedTunnel(port, onHost, onFail) {
+  const local = path.join(os.homedir(), '.local/bin/cloudflared');
+  const bin = fs.existsSync(local) ? local : 'cloudflared';
+  let logFd;
+  try {
+    logFd = fs.openSync(TUNNEL_LOG, 'w', 0o600);
+  } catch {
+    onFail();
+    return () => {};
+  }
+  let child;
+  try {
+    child = spawn(bin, ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:' + port], {
+      detached: true,
+      stdio: ['ignore', 'ignore', logFd],
+      windowsHide: true,
+    });
+  } catch {
+    try { fs.closeSync(logFd); } catch {}
+    onFail();
+    return () => {};
+  }
+  try { fs.closeSync(logFd); } catch {}
+  child.unref();
+
+  let done = false;
+  const finish = (host) => {
+    if (done) return;
+    done = true;
+    clearInterval(poll);
+    clearTimeout(giveUp);
+    if (host) {
+      saveTunnel({ pid: child.pid, host, port });
+      onHost(host);
+    } else {
+      onFail();
+    }
+  };
+  child.once('error', () => finish(null));
+  child.once('exit', () => finish(null));
+  const poll = setInterval(() => {
+    try {
+      const log = fs.readFileSync(TUNNEL_LOG, 'utf8').slice(-8192);
+      const host = log.match(/https:\/\/([a-z0-9-]+\.trycloudflare\.com)\b/i)?.[1];
+      if (host) finish(host);
+    } catch {
+      /* waiting for cloudflared output */
+    }
+  }, 150);
+  const giveUp = setTimeout(() => finish(null), 20000);
+  return () => {
+    done = true;
+    clearInterval(poll);
+    clearTimeout(giveUp);
+  };
+}
+function localAddress() {
+  return Object.entries(require('node:os').networkInterfaces())
+    .filter(([name]) => !/^(docker|br-|virbr|veth|tun|tap|wg)/.test(name))
+    .flatMap(([, addresses]) => addresses || [])
+    .find((a) => !a.internal && privateIp(a.address))?.address;
+}
+const secret = () => randomBytes(32).toString('hex');
+
+// Only a one-time credential goes in the QR. Reconnect with the in-memory session key.
+function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, listenPort = 0, restored = null) {
+  const { WebSocketServer } = require('ws');
+  const server = new WebSocketServer({ host: '127.0.0.1', port: listenPort, path: '/mobile', maxPayload: 32768 });
+  let ticket = restored?.key ? null : secret(),
+    key = restored?.key || secret(),
+    phone,
+    last,
+    lastLive;
+  // Legacy clients send only text. Pin them to the first delivered session,
+  // even across reconnects. Never infer a new destination from the active tab.
+  let initialTarget,
+    device = restored?.device || 'Phone',
+    since = restored?.since,
+    sent = 0,
+    received = 0,
+    messages = 0;
+  function report() {
+    onStatus({ device, since, sent, received, messages, connected: !!phone, local: phone?.local });
+  }
+  const expires = Date.now() + 120000;
+  const lan = address && new WebSocketServer({ host: address, port: restored?.lanPort || 0, path: '/mobile', maxPayload: 65536 });
+  const shared = restored?.shared || randomBytes(32).toString('base64');
+  lan?.on('error', () => {}); // The tunnel remains available if the interface disappears.
+  server.on('connection', (socket) => connect(socket, false));
+  lan?.on('connection', (socket) => connect(socket, true));
+  function connect(socket, local) {
+    socket.on('error', () => socket.terminate());
+    if (server.clients.size + (lan?.clients.size || 0) > 12) return socket.terminate();
+    const box = local ? wire(shared, randomBytes(16), true) : null;
+    let handshake = Boolean(box);
+    if (box) socket.send(box.hello);
+    socket.local = local;
+    socket.writeFrame = (data) => {
+      const frame = box ? box.seal(data) : data;
+      sent += Buffer.byteLength(frame);
+      socket.send(frame);
+    };
+    const timeout = setTimeout(() => socket.terminate(), 5000);
+    socket.on('close', () => {
+      clearTimeout(timeout);
+      if (phone === socket) {
+        phone = null;
+        report();
+      }
+    });
+    const next = new Map();
+    const upload = require('./mobile-upload.cjs')();
+    socket.on('message', (raw) => {
+      let msg;
+      try {
+        if (handshake) {
+          handshake = false;
+          return box.accept(raw.toString());
+        }
+        msg = JSON.parse(box ? box.open(raw.toString()) : raw.toString());
+      } catch {
+        return socket.terminate();
+      }
+      if (socket !== phone) {
+        const first = ticket && msg?.ticket === ticket && Date.now() < expires;
+        if (!first && (ticket || msg?.key !== key)) return socket.close(4003);
+        clearTimeout(timeout);
+        phone?.terminate();
+        phone = socket;
+        ticket = null;
+        last = lastLive = null;
+        socket.writeFrame(JSON.stringify({ key, name: os.hostname() }));
+        if (first) {
+          device =
+            typeof msg.device === 'string'
+              ? msg.device
+                  .replace(/[\x00-\x1f\x7f]/g, '')
+                  .trim()
+                  .slice(0, 60) || device
+              : device;
+          since = Date.now();
+          onPair(local, { key, device, since, lanPort: lan?.address()?.port || 0, shared });
+        }
+        report();
+        onRequest({ type: 'read' });
+        return;
+      }
+      received += raw.length;
+      const type = msg?.type;
+      if (type === 'leave') return onLeave?.();
+      const invalid = (error = 'Ta wersja Relay Mobile nie obsługuje tej operacji.') =>
+        socket.writeFrame(JSON.stringify({ error }));
+      if(type==='chunk'||type==='upload'){
+        if(type==='upload' && Date.now()<next.get(type)) return invalid('Poczekaj chwilę.');
+        if(type==='upload') next.set(type,Date.now()+250);
+        try {
+          const ack=upload.receive(msg);
+          if(ack) socket.writeFrame(JSON.stringify(ack));
+        } catch(e){ invalid(e.message); }
+        return;
+      }
+      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'model', 'send', 'stop'].includes(type))
+        return invalid();
+      if (Date.now() < next.get(type))
+        return socket.writeFrame(JSON.stringify({ error: 'Spróbuj ponownie za chwilę.' }));
+      next.set(type, Date.now() + (['download','thumbnail'].includes(type)?0:type === 'models' ? 1000 : 150));
+      if (['settings','folders','read', 'sessions', 'models', 'usage'].includes(type)) return onRequest({ type });
+      const field = (value) => typeof value === 'string' && value.length > 0 && value.length <= 512;
+      const legacy = type === 'send' && msg.session === undefined && msg.context === undefined;
+      const target = legacy ? initialTarget : msg;
+      if (!field(target?.session)) return invalid('Nie wybrano sesji. Otwórz ją ponownie na telefonie.');
+      const action = { type, session: target.session };
+      if(['download','thumbnail','branch','regenerate'].includes(type)){
+        if(!field(msg.key))return invalid();
+        action.key=msg.key;
+        if(type==='regenerate')action.context=msg.context;
+        if(type==='download'){
+          if(!Number.isSafeInteger(msg.offset)||msg.offset<0||msg.offset>60*1024*1024)return invalid();
+          action.offset=msg.offset;
+        }
+      } else if(['option','setting','openSettings','folder'].includes(type)){
+        if(!field(msg.key)) return invalid();
+        action.key=msg.key;
+        if(type==='option'||type==='setting'){
+          if(typeof msg.value!=='boolean' && (typeof msg.value!=='string'||msg.value.length>3000))return invalid();
+          if(typeof msg.context!=='string'||msg.context.length>4096)return invalid();
+          action.context=msg.context; action.value=msg.value;
+        }
+      } else if (type === 'select' || type === 'delete') {
+        if (!field(msg.target)) return invalid();
+        action.target = msg.target;
+      } else if (type === 'model'||type==='favorite') {
+        if (!field(msg.provider) || !field(msg.model)) return invalid();
+        Object.assign(action, { provider: msg.provider, model: msg.model });
+      } else if (type === 'send') {
+        if (typeof target.context !== 'string' || !target.context || target.context.length > 4096) {
+          return invalid('Brak ustawień modelu. Wybierz model ponownie na telefonie.');
+        }
+        if(field(msg.reply))action.reply=msg.reply;
+        if(msg.upload!==undefined){
+          try { action.files=upload.take(msg); } catch(e){return invalid(e.message);}
+        }
+        if (typeof msg.text !== 'string' || (!msg.text.trim()&&!action.files)) return invalid('Wpisz wiadomość.');
+        if (msg.text.length > 4000) return invalid('Wiadomość może mieć do 4000 znaków.');
+        Object.assign(action, { text: msg.text.trim(), context: target.context });
+      } else if (type === 'stop') {
+        if (!field(msg.turn)) return invalid();
+        action.turn = msg.turn;
+      }
+      onRequest(action);
+    });
+  }
+  const stats = setInterval(() => {
+    if (phone) report();
+  }, 2000);
+  return {
+    server,
+    ticket,
+    get lan() {
+      const port = lan?.address()?.port;
+      return port ? { address, port, shared } : undefined;
+    },
+    publish(state) {
+      if (state.sent) messages++;
+      if (!phone || phone.readyState !== 1 || phone.bufferedAmount > 512000) return;
+      if (state.session && state.context && Array.isArray(state.rows)) {
+        initialTarget ??= { session: state.session, context: state.context };
+      }
+      // A growing response must not resend the previous forty messages.
+      if (state.live) {
+        const data = JSON.stringify(state);
+        if (data !== lastLive) phone.writeFrame(data);
+        lastLive = data;
+        return;
+      }
+      if (!state.rows) {
+        if (state.locked) last = lastLive = null;
+        phone.writeFrame(JSON.stringify(state));
+        return;
+      }
+      const signature = JSON.stringify(state.busy ? { ...state, rows: state.rows.slice(0, -1) } : state);
+      if (signature !== last) {
+        phone.writeFrame(state.busy ? JSON.stringify(state) : signature);
+        last = signature;
+        lastLive = null;
+      } else phone.writeFrame('{"alive":true}');
+    },
+    close() {
+      clearInterval(stats);
+      for (const socket of server.clients) socket.terminate();
+      server.close();
+      if (lan) {
+        for (const socket of lan.clients) socket.terminate();
+        lan.close();
+      }
+    },
+  };
+}
+
+function attachMobile(parent, pagePath) {
+  const contents = parent.webContents;
+  const trusted = () => !contents.isDestroyed() && contents.getURL() === pathToFileURL(pagePath).href;
+  const send = (state) => {
+    if (trusted()) contents.send('mobile:status', state);
+  };
+  let close, link;
+  contents.ipc.on('mobile:state', (event, state) => {
+    if (trusted() && event.senderFrame === contents.mainFrame) link?.publish(state);
+  });
+  contents.on('before-input-event', (event, input) => {
+    if (
+      input.type !== 'keyDown' ||
+      input.isAutoRepeat ||
+      !input.control ||
+      !input.shift ||
+      input.code !== 'KeyM' ||
+      !trusted()
+    )
+      return;
+    event.preventDefault();
+    send({ toggle: true });
+  });
+  contents.on('did-start-loading', () => close?.(false));
+  contents.once('destroyed', () => close?.(false));
+
+  function clearSavedSession() {
+    const cur = readSavedTunnel();
+    if (cur?.key) {
+      const { key: _k, lanPort: _lp, shared: _sh, device: _d, since: _s, ...keep } = cur;
+      saveTunnel(keep);
+    }
+  }
+
+  function startMobile(action, restored = null) {
+    if (link || !['lan', 'tunnel'].includes(action)) return;
+    const address = localAddress();
+    if (action === 'lan' && !address)
+      return send({ error: 'No local network. Connect to Wi-Fi or use Cloudflare.' });
+    let cancelTunnelWatch,
+      timer,
+      fallback,
+      stopped = false,
+      paired = Boolean(restored?.key),
+      qrVersion = 0;
+    function stop(error, revoke = true) {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(fallback);
+      clearTimeout(timer);
+      cancelTunnelWatch?.();
+      cancelTunnelWatch = null;
+      if (revoke) clearSavedSession();
+      link?.close();
+      link = null;
+      close = null;
+      send(error ? { error } : { idle: true });
+    }
+    close = (revoke = true) => stop(null, revoke);
+    const fail = () => stop('Connection unavailable. Check your network and cloudflared.', false);
+    if (!restored) send({ starting: true });
+
+    const saved = action === 'tunnel' ? readSavedTunnel() : null;
+    function startLink(preferredPort, reusedHost, restoreInfo) {
+      if (stopped) return;
+      link = mobileServer(
+        (request) => {
+          if (!stopped && trusted()) contents.send('mobile:request', request);
+        },
+        (_local, sessionInfo) => {
+          paired = true;
+          clearTimeout(fallback);
+          clearTimeout(timer);
+          const cur = readSavedTunnel();
+          if (cur && sessionInfo?.key) {
+            saveTunnel({ ...cur, ...sessionInfo });
+          }
+        },
+        () => stop(null, true),
+        address,
+        (status) => {
+          if (!stopped) send(status);
+        },
+        preferredPort,
+        restoreInfo,
+      );
+      link.server.once('error', (err) => {
+        if (stopped) return;
+        if (preferredPort && err?.code === 'EADDRINUSE') {
+          try { if (saved?.pid) process.kill(saved.pid); } catch {}
+          try { fs.unlinkSync(TUNNEL_STATE); } catch {}
+          link?.close();
+          link = null;
+          return startLink(0, null, null);
+        }
+        fail();
+      });
+      link.server.once('listening', () => {
+        if (stopped) return;
+        if (restoreInfo?.key) return;
+        if (action === 'lan') return setImmediate(() => showCode());
+        if (reusedHost) return setImmediate(() => showCode(reusedHost));
+        if (address) fallback = setTimeout(() => showCode(), 6000);
+        const port = link.server.address().port;
+        cancelTunnelWatch = spawnDetachedTunnel(
+          port,
+          (host) => {
+            if (stopped) return;
+            clearTimeout(fallback);
+            showCode(host);
+          },
+          () => {
+            clearTimeout(fallback);
+            if (!stopped && link?.lan) showCode();
+            else fail();
+          },
+        );
+      });
+    }
+    function showCode(host) {
+      if (stopped || paired) return;
+      const lan = link.lan;
+      if (!lan && !host) return fail();
+      const version = ++qrVersion;
+      const via = host ? (lan ? 'Wi-Fi or Cloudflare' : 'Cloudflare') : 'Wi-Fi only';
+      require('qrcode')
+        .toDataURL(JSON.stringify({ host, ticket: link.ticket, lan }), { width: 500 })
+        .then((qr) => {
+          if (!stopped && !paired && version === qrVersion) send({ qr, via });
+        })
+        .catch(fail);
+    }
+    if (!restored) {
+      timer = setTimeout(() => {
+        stop('QR code expired. Start pairing again.', false);
+      }, 120000);
+    }
+    startLink(saved?.port || 0, saved?.host || null, restored);
+  }
+
+  contents.on('did-finish-load', () => {
+    if (!trusted() || link) return;
+    const saved = readSavedTunnel();
+    if (saved?.key) startMobile('tunnel', saved);
+  });
+
+  contents.ipc.on('mobile:control', (event, action) => {
+    if (!trusted() || event.senderFrame !== contents.mainFrame) return;
+    if (action === 'stop') return close?.(true);
+    startMobile(action);
+  });
+}
+module.exports = { attachMobile, mobileServer };

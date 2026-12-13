@@ -1,0 +1,74 @@
+(() => {
+  const api = window.relayMobile;
+  if (!api?.onStatus) return;
+  const get = (name) => document.getElementById('mobile-' + name);
+  const button = document.getElementById('bar-mobile');
+  const panel = get('panel');
+  let paired = false;
+  function place() {
+    const rect = button.getBoundingClientRect();
+    panel.style.left =
+      Math.max(8, Math.min(rect.right - panel.offsetWidth, innerWidth - panel.offsetWidth - 8)) + 'px';
+    panel.style.top = rect.bottom + 8 + 'px';
+  }
+  panel.addEventListener('toggle', () => {
+    const open = panel.matches(':popover-open');
+    button.setAttribute('aria-expanded', String(open));
+    if (open) place();
+  });
+  window.addEventListener('resize', () => {
+    if (panel.matches(':popover-open')) place();
+  });
+  panel.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-mobile]')?.dataset.mobile;
+    if (action) api.control(action);
+  });
+  const bytes = (n) =>
+    n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+  api.onStatus((state) => {
+    if (state.toggle) return button.click();
+    const active = Boolean(state.device);
+    if (active && !paired && panel.matches(':popover-open')) panel.hidePopover();
+    paired = active;
+    button.dataset.state = state.connected
+      ? 'online'
+      : active
+        ? 'offline'
+        : state.qr || state.starting
+          ? 'pairing'
+          : '';
+    button.title = active
+      ? state.device + (state.connected ? ' · Connected' : ' · Disconnected')
+      : 'Relay Mobile (Ctrl+Shift+M)';
+    get('name').textContent = state.device || 'Relay Mobile';
+    get('status').textContent =
+      state.error ||
+      (active
+        ? state.connected
+          ? 'Connected · ' + (state.local ? 'Wi-Fi' : 'Cloudflare')
+          : 'Disconnected · Waiting for phone'
+        : state.starting
+          ? 'Starting…'
+          : state.via || 'Pair your phone');
+    get('options').hidden = Boolean(active || state.qr || state.starting);
+    get('disconnect').hidden = !get('options').hidden;
+    get('disconnect').textContent = active ? 'Disconnect' : 'Cancel pairing';
+    get('qr').hidden = get('hint').hidden = !state.qr;
+    if (state.qr) get('qr').src = state.qr;
+    else get('qr').removeAttribute('src');
+    get('stats').hidden = !active;
+    if (active) {
+      const values = [
+        formatWorkDuration(Date.now() - state.since),
+        state.messages,
+        bytes(state.sent),
+        bytes(state.received),
+      ];
+      get('stats')
+        .querySelectorAll('dd')
+        .forEach((el, i) => {
+          el.textContent = values[i];
+        });
+    }
+  });
+})();

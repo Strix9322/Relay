@@ -1,0 +1,378 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
+import * as Device from 'expo-device';
+import { getRandomBytes } from 'expo-crypto';
+import {pickFiles,transfer} from './attachments';
+import { wire } from './wire';
+
+const model = Device.modelName || Device.deviceName;
+export const device = model === '2311DRK48G' ? 'POCO X6 Pro' : model || Platform.OS;
+const EMPTY_FILES = [];
+
+function sameRow(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a.role !== b.role ||
+    a.text !== b.text ||
+    a.key !== b.key ||
+    a.stats !== b.stats ||
+    a.fromMobile !== b.fromMobile ||
+    a.note !== b.note
+  )
+    return false;
+  const aw = a.work, bw = b.work;
+  if (Boolean(aw) !== Boolean(bw)) return false;
+  if (aw && bw) {
+    if (
+      aw.start !== bw.start ||
+      aw.duration !== bw.duration ||
+      aw.phase !== bw.phase ||
+      aw.mode !== bw.mode ||
+      aw.count !== bw.count ||
+      aw.stopped !== bw.stopped ||
+      aw.thinking !== bw.thinking ||
+      aw.detail !== bw.detail ||
+      (aw.steps?.length || 0) !== (bw.steps?.length || 0)
+    )
+      return false;
+  }
+  if ((a.cards?.length || 0) !== (b.cards?.length || 0)) return false;
+  if ((a.files?.length || 0) !== (b.files?.length || 0)) return false;
+  if ((a.tasks?.length || 0) !== (b.tasks?.length || 0)) return false;
+  if (!a.cards && !a.files && !a.tasks && !aw?.steps?.length) return true;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export function useRelay(input) {
+  const pairing = input?.pairing || input;
+  const hideDeviceName = Boolean(input?.hideDeviceName);
+  const onSessionKey = input?.onSessionKey;
+  const [chat, setChat] = useState(null);
+  const [status, setStatus] = useState('Connecting…');
+  const [transport, setTransport] = useState('');
+  const [error, setError] = useState('');
+  const [sessions, setSessions] = useState(null);
+  const [models, setModels] = useState(null);
+  const [usage, setUsage] = useState(null);
+  const [limits, setLimits] = useState(null);
+  const [drafts, setDrafts] = useState({});
+  const [pending, setPending] = useState(false);
+  const [settings,setSettings]=useState(null);
+  const [folders,setFolders]=useState(null);
+  const [attachments,setAttachments]=useState({});
+  const [localImages,setLocalImages]=useState({});
+  const [progress,setProgress]=useState(null);
+  const socket = useRef(null);
+  const session = useRef(input?.initialSessionKey || null);
+  const hasChat = useRef(false);
+  const onKeyRef = useRef(onSessionKey);
+  onKeyRef.current = onSessionKey;
+  const [replies,setReplies]=useState({});
+  const reply=replies[chat?.session];
+  const quote=useCallback(item=>setReplies(prev=>({...prev,[chat?.session]:item})),[chat?.session]);
+  const fetchPart=useCallback((key,offset)=>new Promise((resolve,reject)=>{
+    const connection=socket.current;
+    if(!connection||connection.ws.readyState!==1||!chat?.session)return reject(Error('Disconnected'));
+    const token=key+':'+offset;
+    const finish=part=>{
+      clearTimeout(timer);
+      connection.files.delete(token);
+      if(!part||part.failed)reject(Error('File unavailable. Check the original workspace on the computer.'));
+      else resolve(part);
+    };
+    const timer=setTimeout(()=>finish(null),30000);
+    connection.files.get(token)?.(null);
+    connection.files.set(token,finish);
+    connection.send({type:offset===null?'thumbnail':'download',session:chat.session,key,offset});
+  }),[chat?.session]);
+  useEffect(() => {
+    let closed = false,
+      expired = false,
+      retry,
+      attempts = 0;
+    function open(local) {
+      if (closed || expired) return;
+      clearTimeout(retry);
+      retry = null;
+      const prev = socket.current;
+      if (prev) {
+        socket.current = null;
+        prev.dispose?.();
+      }
+      const { lan, host, ticket } = pairing;
+      const box = local ? wire(lan.shared, getRandomBytes(16), false) : null;
+      const ws = new WebSocket(
+        local ? 'ws://' + lan.address + ':' + lan.port + '/mobile' : 'wss://' + host + '/mobile',
+      );
+      let last = Date.now(),
+        authenticated = false,
+        hello = Boolean(box),
+        poll,
+        ended = false;
+      function send(msg) {
+        const data = JSON.stringify(msg);
+        ws.send(box ? box.seal(data) : data);
+      }
+      function dispose() {
+        if (ended) return;
+        ended = true;
+        clearInterval(poll);
+        clearTimeout(deadline);
+        for (const reject of handle.files.values()) reject(null);
+        handle.cancel?.('Disconnected');
+        try {
+          ws.close();
+        } catch {}
+      }
+      function finish(code, reason) {
+        if (ended) return;
+        dispose();
+        if (socket.current !== handle) return;
+        socket.current = null;
+        if (closed) return;
+        setPending(false);
+        setError('');
+        if (code === 4003) {
+          expired = true;
+          setError('Kod wygasł lub został użyty. Otwórz ikonę telefonu i sparuj ponownie.');
+          return setStatus('Disconnected · Pair again');
+        }
+        if (!authenticated && local && host) {
+          setStatus('Connecting via Cloudflare…');
+          return open(false);
+        }
+
+        attempts += 1;
+        if (attempts > 12) {
+          return setStatus('Disconnected');
+        }
+        setStatus('Reconnecting · ' + attempts + '/12');
+        const delay = Math.min(8000, attempts * 1500);
+        retry = setTimeout(() => open(Boolean(lan)), delay);
+      }
+      const deadline = setTimeout(() => finish(0, 'Serwer nie odpowiada.'), local ? 3500 : 10000);
+      const handle = { ws, send, files: new Map(), stop: () => finish(0), dispose };
+      socket.current = handle;
+      const deviceLabel = hideDeviceName ? 'Phone' : device;
+      const login = () => send(session.current ? { key: session.current } : { ticket, device: deviceLabel });
+      ws.onopen = () => {
+        if (ended || socket.current !== handle) return ws.close();
+        if (box) ws.send(box.hello);
+        else login();
+      };
+      ws.onmessage = ({ data }) => {
+        if (closed || ended || socket.current !== handle) return;
+        last = Date.now();
+        let msg;
+        try {
+          if (hello) {
+            hello = false;
+            box.accept(data);
+            return login();
+          }
+          msg = JSON.parse(box ? box.open(data) : data);
+        } catch {
+          return finish(0, 'Nie udało się potwierdzić połączenia.');
+        }
+        if (msg.key && !authenticated) {
+          authenticated = true;
+          clearTimeout(deadline);
+          session.current = msg.key;
+          onKeyRef.current?.(msg.key, msg.name);
+          poll = setInterval(() => {
+            if (Date.now() - last > 20000) return finish(0, 'Brak odpowiedzi z komputera.');
+            if (ws.readyState === 1) send({ type: 'read' });
+          }, 2000);
+          setTransport(local ? 'Wi-Fi' : 'Cloudflare');
+          if (!hasChat.current) setStatus('Syncing…');
+          else setStatus('');
+          setError('');
+          send({ type: 'read' });
+          send({ type: 'sessions' });
+          send({ type: 'settings' });
+          send({ type: 'usage' });
+        } else if (msg.alive) {
+          attempts = 0;
+          if (hasChat.current) setStatus('');
+        } else if (msg.sessions) setSessions(msg.sessions);
+        else if (msg.models) setModels(msg.models);
+        else if (msg.usage) setUsage(msg.usage);
+        else if (msg.limits) setLimits(msg.limits);
+        else if(msg.file){
+          const f=msg.file;
+          handle.files.get(f.id+':'+(f.thumb||f.preview?null:f.offset))?.(f);
+        }
+        else if(msg.ack)handle.ack?.(msg);
+        else if(msg.settings)setSettings(msg.settings);
+        else if(msg.folders)setFolders(msg.folders);
+        else if(msg.favorite)setModels(prev=>prev?.map(m=>m.provider===msg.favorite.provider&&m.model===msg.favorite.model?{...m,favorite:msg.favorite.enabled}:m));
+        else if (msg.sent) {
+          setReplies(prev=>({...prev,[msg.session]:null}));
+          setAttachments(prev=>({...prev,[msg.session]:[]}));
+          setPending(false);
+          setDrafts((prev) => ({ ...prev, [msg.session]: '' }));
+        } else if (msg.error) {
+          handle.cancel?.(msg.error);
+          if (msg.locked) {
+            hasChat.current = false;
+            setChat(null);
+            setSessions(null);
+            setModels(null);
+            setUsage(null);setLimits(null);setSettings(null);setFolders(null);
+          }
+          setPending(false);
+          setError(msg.error);
+        } else if (msg.live) {
+          setChat((prev) =>
+            prev?.session === msg.session && prev.turn === msg.turn
+              ? { ...prev, rows: [...prev.rows.slice(0, -1), msg.live] }
+              : prev,
+          );
+        } else if (msg.rows) {
+          hasChat.current = true;
+          attempts = 0;setStatus('');
+          setChat(prev=>{
+            if(prev?.session===msg.session)msg.rows=msg.rows.map((row,i)=>sameRow(prev.rows[i],row)?prev.rows[i]:row);
+            return msg;
+          });
+          setError((prev) => (prev.startsWith('Sesja incognito') ? '' : prev));
+        }
+      };
+      ws.onclose = ({ code, reason }) => finish(code, reason);
+    }
+    open(Boolean(pairing.lan));
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (closed || expired || nextState !== 'active') return;
+      const conn = socket.current;
+      if (conn?.ws?.readyState === 1) {
+        try {
+          conn.send({ type: 'read' });
+          conn.send({ type: 'sessions' });
+        } catch {
+          conn.stop();
+        }
+      } else if (conn?.ws?.readyState === 0) {
+        // Already connecting; don't spawn a competing second socket.
+        return;
+      } else {
+        attempts = 0;
+        if (!hasChat.current) setStatus('Reconnecting…');
+        open(Boolean(pairing.lan));
+      }
+    });
+    return () => {
+      closed = true;
+      appSub.remove();
+      clearTimeout(retry);
+      const cur = socket.current;
+      socket.current = null;
+      cur?.dispose?.();
+    };
+  }, [pairing]);
+  const act=useCallback((action)=>{
+    if (socket.current?.ws.readyState !== 1) return false;
+    setError('');
+    socket.current.send({ ...action, session: chat?.session });
+    return true;
+  },[chat?.session]);
+  const draft = drafts[chat?.session] || '';
+  const files = attachments[chat?.session] || EMPTY_FILES;
+  const saveFiles = useCallback(
+    (list) => setAttachments((prev) => ({ ...prev, [chat?.session]: list })),
+    [chat?.session],
+  );
+  const attach = useCallback(async () => {
+    try {
+      saveFiles(await pickFiles(files));
+    } catch (e) {
+      setError(e.message);
+    }
+  }, [files, saveFiles]);
+  const removeFile = useCallback(
+    (index) => saveFiles(files.filter((_, i) => i !== index)),
+    [files, saveFiles],
+  );
+  const setDraft = useCallback(
+    (value) => setDrafts((prev) => ({ ...prev, [chat?.session]: value })),
+    [chat?.session],
+  );
+  const dismiss = useCallback(() => setError(''), []);
+  const submit = useCallback(async () => {
+    if (pending || (!draft.trim() && !files.length) || !chat?.model || chat.busy || status) return;
+    const connection = socket.current;
+    if (!chat.session || !chat.context || !connection) return setError('Restart Relay on your computer.');
+    setPending(true);
+    setError('');
+    try {
+      if (files.length) {
+        setProgress(0);
+        const imgs = {};
+        for (const f of files) if (/^image\//.test(f.mime) || /\.(png|jpe?g|gif|webp)$/i.test(f.name)) imgs[f.name] = f.uri;
+        if (Object.keys(imgs).length) setLocalImages((prev) => ({ ...prev, ...imgs }));
+      }
+      const upload = files.length ? await transfer(connection, chat, files, setProgress) : undefined;
+      if (socket.current !== connection || !act({ type: 'send', text: draft.trim(), context: chat.context, upload, reply: reply?.key }))
+        throw Error('Disconnected');
+    } catch (e) {
+      setPending(false);
+      setError(e.message);
+    } finally {
+      setProgress(null);
+    }
+  }, [pending, draft, files, chat, status, act, reply?.key]);
+  return useMemo(
+    () => ({
+      chat,
+      status,
+      transport,
+      error,
+      sessions,
+      models,
+      usage,
+      limits,
+      fetchPart,
+      reply,
+      quote,
+      settings,
+      folders,
+      files,
+      localImages,
+      attach,
+      progress,
+      removeFile,
+      pending,
+      act,
+      submit,
+      draft,
+      setDraft,
+      dismiss,
+    }),
+    [
+      chat,
+      status,
+      transport,
+      error,
+      sessions,
+      models,
+      usage,
+      limits,
+      fetchPart,
+      reply,
+      quote,
+      settings,
+      folders,
+      files,
+      localImages,
+      attach,
+      progress,
+      removeFile,
+      pending,
+      act,
+      submit,
+      draft,
+      setDraft,
+      dismiss,
+    ],
+  );
+}

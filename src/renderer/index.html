@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="connectors.css">
     <link rel="stylesheet" href="skills.css">
     <link rel="stylesheet" href="theme-light.css">
+    <link rel="stylesheet" href="mobile-panel.css">
     <link rel="stylesheet" href="glass.css">
     <link rel="stylesheet" href="motion.css">
     <link rel="stylesheet" href="glide.css">
@@ -56,6 +57,10 @@
     <script src="splitters.js" defer></script>
     <script src="usage-cost.js" defer></script>
     <script src="chat-actions.js" defer></script>
+    <script src="mobile-files.js" defer></script>
+    <script src="mobile-controls.js" defer></script>
+    <script src="mobile.js" defer></script>
+    <script src="mobile-panel.js" defer></script>
     <script src="scroll-drop.js" defer></script>
     <script src="visuals.js" defer></script>
     <script src="connector-widget.js" defer></script>
@@ -130,6 +135,7 @@
         </div>
         <span id="zoom-indicator" role="status" aria-label="Zoom level" hidden></span>
         <button type="button" id="app-update-btn" class="update-pill" popovertarget="app-update-pop" aria-label="Update available" title="Update available" hidden><i class="ph ph-arrow-circle-up" aria-hidden="true"></i><span id="app-update-pill-label">Update available</span></button>
+        <button type="button" id="bar-mobile" class="icon-button" aria-label="Relay Mobile" title="Relay Mobile (Ctrl+Shift+M)" popovertarget="mobile-panel" aria-expanded="false"><i class="ph ph-device-mobile"></i></button>
         <button type="button" id="bar-browser" class="icon-button" aria-label="Browser" aria-expanded="false" title="Browser"><i class="ph ph-globe" aria-hidden="true"></i></button>
         <button type="button" id="bar-whiteboard" class="icon-button" aria-label="Whiteboard" aria-expanded="false" title="Whiteboard"><i class="ph ph-chalkboard-simple" aria-hidden="true"></i></button>
         <button type="button" id="toggle-terminal" class="icon-button" aria-label="Toggle terminal" aria-controls="terminal-panel" aria-expanded="false" title="Toggle terminal" hidden><i class="ph ph-terminal-window" aria-hidden="true"></i></button>
@@ -138,6 +144,19 @@
         <button type="button" id="open-editor" class="icon-button" aria-label="Code Editor" title="Code Editor" hidden><i class="ph ph-folder-open" aria-hidden="true"></i></button>
       </div>
     </header>
+    <div id="mobile-panel" popover="auto" class="update-pop" role="dialog" aria-label="Relay Mobile">
+      <header class="update-pop-head"><div class="update-pop-title"><i class="ph ph-device-mobile"></i><div><strong id="mobile-name">Relay Mobile</strong><small id="mobile-status" aria-live="polite">Pair your phone</small></div></div>
+        <button class="icon-button" popovertarget="mobile-panel" popovertargetaction="hide" aria-label="Close"><i class="ph ph-x"></i></button></header>
+      <div id="mobile-options">
+        <p>Access chats, transfer files and change settings from your phone. Prompts use desktop permissions. Auto can edit files and run commands.</p>
+        <button data-mobile="lan"><i class="ph ph-wifi"></i>Wi-Fi only</button>
+        <button data-mobile="tunnel"><i class="ph ph-globe"></i>Wi-Fi + Cloudflare</button>
+      </div>
+      <img id="mobile-qr" hidden alt="Scan in Relay Mobile" width="228" height="228">
+      <p id="mobile-hint" hidden>Scan in Relay Mobile within 2 minutes. Keep this code private.</p>
+      <dl id="mobile-stats" hidden><dt>Session time</dt><dd></dd><dt>Messages sent</dt><dd></dd><dt>To phone</dt><dd></dd><dt>From phone</dt><dd></dd></dl>
+      <button id="mobile-disconnect" data-mobile="stop" hidden>Disconnect</button>
+    </div>
     <div id="app-update-pop" class="update-pop" popover="auto" role="dialog" aria-labelledby="app-update-heading">
       <header class="update-pop-head">
         <div class="update-pop-title">
@@ -198,6 +217,7 @@
           <div id="limit-banner" class="limit-banner" role="alert" hidden></div>
           <div id="compact-banner" class="limit-banner compact-banner" role="status" aria-live="polite" hidden></div>
           <div id="question-dock" class="question-dock" role="region" aria-label="Questions" hidden></div>
+          <div id="approval-dock" class="question-dock approval-dock" role="region" aria-label="Approval needed" hidden></div>
           <div id="composer-floaters" class="composer-floaters">
             <button type="button" id="composer-changes" aria-haspopup="dialog" aria-controls="dev-dialog" hidden>
               <span id="composer-changes-files"></span>
@@ -236,7 +256,7 @@
             </div>
             <select id="agent-mode" class="agent-mode" aria-label="Agent mode" title="Agent mode">
               <option value="plan" title="Read the project and propose an implementation plan">Plan</option>
-              <option value="ask" title="Answer questions about the project with read-only access">Ask</option>
+              <option value="ask" title="Answer questions about the project; asks before any change or command">Ask</option>
               <option value="review" title="Request approval for every file or folder change">Review</option>
               <option value="auto" title="Run commands and edit workspace files without approval" selected>Auto</option>
             </select>
@@ -750,6 +770,10 @@
           <i class="ph-fill ph-lightning" aria-hidden="true"></i><span>Fast mode</span>
           <input id="reasoning-fast" type="checkbox" class="switch">
         </label>
+        <label class="reasoning-fast reasoning-ultracode" hidden title="Claude plans and runs a workflow of several agents for every larger task. Uses much more of your plan.">
+          <i class="ph-fill ph-sparkle" aria-hidden="true"></i><span>Ultracode</span>
+          <input id="reasoning-ultracode" type="checkbox" class="switch">
+        </label>
       </aside>
       <footer class="model-footer">
         <button type="button" id="refresh-models" class="chip-button" title="Refresh models"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i>Refresh</button>
@@ -990,6 +1014,7 @@
             <label class="setting-row"><span>Default session mode<small>The mode a new session starts in.</small></span><select id="default-code-mode"><option value="plan">Plan</option><option value="ask">Ask</option><option value="review">Review</option><option value="auto" selected>Auto</option></select></label>
             <label class="setting-row"><span>Web and browser access<small>Whether the agent may search the web and use the browser.</small></span><select id="code-web"><option value="mode">Automatic</option><option value="ask">Always ask</option><option value="off">Off</option></select></label>
             <label class="setting-row"><span>Codex Fast mode<small>Codex models that offer it answer about twice as fast, for more usage. Applies to the next message.</small></span><input id="codex-fast" type="checkbox" class="switch"></label>
+            <label class="setting-row"><span>Claude Ultracode<small>Claude models that offer it run larger tasks as workflows of several agents, for much more usage. Applies to the next message.</small></span><input id="claude-ultracode" type="checkbox" class="switch"></label>
             <label class="setting-row"><span>Load tools on demand<small>Start each request with the basic tools and load the web, browser, charts, whiteboard or machine tools only when the task needs them. Saves tokens; turn off if a model does not call them.</small></span><input id="lazy-tools" type="checkbox" class="switch" checked></label>
           </div>
         </section>

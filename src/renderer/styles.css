@@ -530,7 +530,7 @@ textarea::placeholder { color: #fff; opacity: 1; }
 .model-picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-picker i { flex: none; font-size: 11px; }
 .model-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.model-logo { width: 15px; height: 15px; flex: none; object-fit: contain; }
+.model-logo { width: 18px; height: 18px; flex: none; object-fit: contain; }
 /* Logos are part of the controls: they cannot be dragged out (for example into the chat). Pictures in messages can. */
 .model-logo, :is(button, .modal, .model-menu, .sidebar, .titlebar, .greeting, .tab-menu, #setup-view, #home-view) img:not(#chat-log *, #attachments *) { -webkit-user-drag: none; }
 .agent-mode {
@@ -746,7 +746,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 .model-picker { gap: 7px; font-weight: 500; }
 .model-picker[aria-expanded='true'] { background: var(--surface-hover); }
 .model-logo.mono, .model-menu .mono { filter: invert(1); }
-.model-logo-icon { font-size: 15px; color: #cfcfcf; }
+.model-logo-icon { font-size: 18px; color: #cfcfcf; }
 .model-menu {
   position: fixed;
   inset: auto;
@@ -794,7 +794,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 .model-option:hover .model-drag-handle, .model-option.active .model-drag-handle { opacity: .85; }
 .model-option.dragging .model-drag-handle { cursor: grabbing; }
 .model-option:hover, .model-option.active { background: var(--surface-hover); }
-.model-option > .model-logo, .model-option > .model-logo-icon { width: 16px; height: 16px; flex: none; }
+.model-option > .model-logo, .model-option > .model-logo-icon { width: 18px; height: 18px; flex: none; }
 .model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-meta { margin-left: auto; padding-left: 6px; color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
 .model-meta:empty { padding: 0; }
@@ -824,7 +824,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 .reasoning-fast .switch::after { width: 11px; height: 11px; }
 .reasoning-fast .switch:checked { background: #3188ff; }
 .reasoning-fast .switch:checked::after { background: white; transform: translateX(13px); }
-.fast-enabled .reasoning-fast { color: #58aaff; background: rgb(49 136 255 / 11%); }
+.fast-enabled .reasoning-fast:not(.reasoning-ultracode) { color: #58aaff; background: rgb(49 136 255 / 11%); }
+.reasoning-ultracode .switch:checked { background: #8b5cf6; }
+.ultracode-enabled .reasoning-ultracode { color: #8b5cf6; background: rgb(139 92 246 / 12%); }
 .model-footer { grid-column: 2 / 4; display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--line); background: #0f0f0f; }
 .footer-spacer { flex: 1; }
 .chip-button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); color: #e8e8e8; font-size: 12.5px; }
@@ -1798,8 +1800,8 @@ body:has(#browser-panel:not([hidden])) #toasts { inset: 46px auto auto 12px; tra
 .model-filter-select { flex: 0 1 auto; min-width: 0; max-width: 140px; padding: 3px 2px 3px 5px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface-2); color: #ddd; font-size: 11.5px; text-overflow: ellipsis; }
 .model-filter-select:first-of-type { margin-left: auto; }
 .model-price { font-variant-numeric: tabular-nums; }
-.model-logo-letter { display: inline-grid; flex: none; place-items: center; border-radius: 5px; background: hsl(var(--hue, 220) 38% 30%); color: hsl(var(--hue, 220) 80% 88%); font-size: 10.5px; font-weight: 700; }
-.model-option > .model-logo-letter { width: 16px; height: 16px; }
+.model-logo-letter { display: inline-grid; flex: none; place-items: center; border-radius: 5px; background: hsl(var(--hue, 220) 38% 30%); color: hsl(var(--hue, 220) 80% 88%); font-size: 12px; font-weight: 700; }
+.model-option > .model-logo-letter { width: 18px; height: 18px; }
 
 /* ---------- Image mode ---------- */
 .image-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 9px 12px 0; font-size: 12.5px; }
@@ -3179,6 +3181,8 @@ main.compact-sources .chat-side-cards > .agents-dock:not([data-expanded]) { widt
 .question-dock { position: relative; display: grid; gap: 8px; margin-bottom: -8px; padding: 11px 12px 23px 14px; border-color: inherit; border-radius: 13px 13px 0 0; background-color: inherit; background-image: radial-gradient(58% 120% at 14% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%), linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, transparent) 0%, transparent 72%); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 22%, transparent); }
 .question-dock::after { content: ''; position: absolute; right: -1px; bottom: 0; left: -1px; height: 14px; border: 1px solid; border-color: inherit; border-bottom: 0; border-radius: 14px 14px 0 0; background-color: inherit; box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%); pointer-events: none; }
 .question-dock[hidden] { display: none; }
+.approval-dock { display: block; }
+.approval-dock .approval-inline { max-width: none; margin: 0; padding: 0; border: 0; background: none; animation: none; }
 @media (prefers-reduced-motion: no-preference) {
   .question-dock { interpolate-size: allow-keywords; overflow: clip; overflow-clip-margin: 1px; transition: height 260ms ease, padding 260ms ease, margin 260ms ease, opacity 260ms ease, display 260ms allow-discrete; }
   .question-dock[hidden] { height: 0; margin-bottom: 0; padding-block: 0; opacity: 0; }
@@ -3247,14 +3251,24 @@ main.compact-sources .chat-side-cards > .agents-dock:not([data-expanded]) { widt
 .effort-xhigh { color: #ef4444; }
 .effort-persistent { color: #2dd4bf; }
 /* Max and Ultra shine: a light band runs across the letters. */
-.effort-max, .effort-ultra, .effort-ultracode, .model-fast, .fast-enabled .reasoning-fast span { --effort: #8b5cf6; --shine: #efe6ff;
+.effort-max, .effort-ultra, .model-ultracode, .model-fast, .fast-enabled .reasoning-fast:not(.reasoning-ultracode) span, .ultracode-enabled .reasoning-ultracode span { --effort: #8b5cf6; --shine: #efe6ff;
   background: linear-gradient(110deg, var(--effort) 38%, var(--shine) 50%, var(--effort) 62%) 100% 0 / 250% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; }
 .effort-max { --effort: #f5c542; --shine: #fffbe6; }
-.model-fast, .fast-enabled .reasoning-fast span { --effort: #58aaff; --shine: #d3eeff; }
-@media (prefers-reduced-motion: no-preference) { .effort-max, .effort-ultra, .effort-ultracode, .model-fast, .fast-enabled .reasoning-fast span { animation: effort-shine 2.2s linear infinite; } }
+.model-fast, .fast-enabled .reasoning-fast:not(.reasoning-ultracode) span { --effort: #58aaff; --shine: #d3eeff; }
+@media (prefers-reduced-motion: no-preference) { .effort-max, .effort-ultra, .model-ultracode, .model-fast, .fast-enabled .reasoning-fast:not(.reasoning-ultracode) span, .ultracode-enabled .reasoning-ultracode span { animation: effort-shine 2.2s linear infinite; } }
 @keyframes effort-shine { to { background-position: 0 0; } }
-:root[data-background] :is(.effort-max, .effort-ultra, .effort-ultracode, .model-fast, .reasoning-fast span) { animation-play-state: paused; }
+/* Fast and Ultracode fade in and out while the label widens or narrows with them (see slideLabel in models.js). */
+.model-tag, .model-picker .model-tag, .model-picker .model-tag span { overflow: visible; }
+.model-tag { display: inline-block; margin-left: .3em; white-space: nowrap; }
+.model-tag-dot { margin-right: .3em; }
+@media (prefers-reduced-motion: no-preference) {
+  .model-tag.tag-enter { animation: model-tag-in 360ms ease both; }
+  .model-tag.tag-leave { animation: model-tag-out 360ms ease both; }
+}
+@keyframes model-tag-in { from { opacity: 0; } }
+@keyframes model-tag-out { to { opacity: 0; } }
+:root[data-background] :is(.effort-max, .effort-ultra, .model-ultracode, .model-fast, .reasoning-fast span) { animation-play-state: paused; }
 
 
 /* No reasoning text to unfold: the word "Thinking" stays, without a chevron. */
@@ -3266,3 +3280,13 @@ main.compact-sources .chat-side-cards > .agents-dock:not([data-expanded]) { widt
 .activity-steps .thinking-text:empty::before { content: 'Waiting for reasoning...'; color: var(--text-muted); font-size: 11.5px; }
 
 .activity-steps > summary { pointer-events: auto; cursor: pointer; }
+
+/* The row under the composer (folder, mode, limit ring) is placed absolutely, level with the turn stats: the stats row keeps
+   its height and the pane keeps room for it, so the chat pane never overflows into a scroll bar that cuts that row off.
+   The chat log scrolls by itself; the pane around it never scrolls. */
+main:has(.chat-log:not([hidden])) { overflow: hidden; }
+main:has(.chat-log:not([hidden])) .turn-stats { min-height: 23px; }
+main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { padding-bottom: 0; }
+main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) { padding-bottom: 0; }
+/* Without the stats line the composer keeps the same place: its margin equals the 4px gap plus the 23px stats row. */
+main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) .composer { margin-bottom: 27px; }

@@ -1,0 +1,487 @@
+// The desktop remains the source of truth. Never let a delayed phone action
+// change a different conversation or send with a different model or mode.
+(() => {
+  const bridge = window.relayMobile;
+  if (!bridge) return;
+  const id = entry => entry.id ??= crypto.randomUUID();
+  const controls = typeof mobileControls==='undefined'?null:mobileControls;
+  const visible = (entry) => !entry.incognito && (entry === currentConversation || hasMessages(entry));
+  const privateView = () => incognitoActive || currentConversation.incognito;
+  const mode = () => (composer.dataset.mode === 'chat' ? 'chat' : agentMode.value);
+  const imageMode=()=>window.relayImageMode?.active()?window.relayImageMode.state:null;
+  const context = () => JSON.stringify([imageMode()?.generator,selectedProvider, selectedModel, mode(),controls?.root(),controls?.options().map(o=>o.value)]);
+  const error = (message) => bridge.publish({ error: message });
+  const locked = () =>
+    bridge.publish({
+      locked: true,
+      error: 'Sesja incognito jest prywatna. Wróć do zwykłej sesji na komputerze.',
+    });
+  function available(provider, model) {
+    return (
+      withLocal(connectedProviders).includes(provider) &&
+      catalogs.get(provider)?.includes(model) &&
+      !modelLock(provider, model) &&
+      !(provider === 'claude' && model === 'default')
+    );
+  }
+  function routerInfo(info){
+    return {kind:info?.kind||'text',bucket:priceBucket(info),price:priceText(info),rank:info?.rank,created:info?.created,
+    cost:typicalReply(info)??(info?.imageOutput?info.imageOutput*1000:null)};
+  }
+  async function models() {
+    await refreshProviders();
+    await Promise.allSettled(withLocal(connectedProviders).map((provider) => loadCatalog(provider)));
+    if (privateView()) return locked();
+    const entries = withLocal(connectedProviders).flatMap((provider) =>
+      (catalogs.get(provider) ?? [])
+        .filter((model) => available(provider, model))
+        .map((model) => ({
+          provider,
+          model,
+          ...mark(model, provider),
+          ...(provider==='openrouter'?routerInfo(openrouterInfo[model]):{}),
+          providerName: providerInfo[provider]?.name || provider,
+          favorite: favorites.some((item) => item.provider === provider && item.model === model),
+        })),
+    );
+    bridge.publish({
+      models: entries.sort(
+        (a, b) =>
+          a.providerName.localeCompare(b.providerName) ||
+          Number(b.favorite) - Number(a.favorite) ||
+          a.label.localeCompare(b.label),
+      ),
+    });
+  }
+  function mark(model, provider) {
+    if (!model || typeof modelDisplay !== 'function') return {};
+    const display = modelDisplay(model, provider);
+    const logo = display.logo || providerInfo[provider]?.logo;
+    return { logo: logo?.split('logos/').pop(), mono: !!display.mono, label: display.label || model };
+  }
+  function usage() {
+    const totals = (rows) => {
+      const { tokens, costs, unpriced, count } = summarizeUsage(rows);
+      return { tokens: usageSum(tokens), cost: usageSum(costs), unpriced, count };
+    };
+    const now = Date.now();
+    const periods = [1, 7, 30].map((days) => {
+      const rows = usageLedger.filter((row) => row.at >= now - days * usageDay && row.at <= now);
+      const providers = [...groupUsage(rows, (row) => row.provider)]
+        .map(([provider, group]) => ({
+          provider,
+          name: usageProviderName(provider),
+          ...totals(group),
+        }))
+        .sort((a, b) => b.tokens - a.tokens);
+      return { days, providers, ...totals(rows) };
+    });
+    bridge.publish({ usage: periods });
+    void publishLimits();
+  }
+  async function publishLimits() {
+    if (typeof agentStatuses === 'undefined' || typeof agentsApi === 'undefined') return;
+    try {
+      const cards = [];
+      const agents = agentStatuses.filter((a) => a.enabled && a.available && a.authenticated);
+      const agentCards = await Promise.all(
+        agents.map(async (agent) => {
+          const item = {
+            provider: agent.id,
+            name: agent.displayName || agent.name,
+            subtitle: (agent.detail || '').replace(/^Authenticated · /, '') || 'Subscription',
+            logo: providerInfo[agent.id]?.logo?.split('logos/').pop(),
+            mono: !!providerInfo[agent.id]?.mono,
+            windows: [],
+            note: '',
+          };
+          try {
+            const info = await agentsApi.limits(agent.id);
+            if (info?.windows?.length) {
+              item.windows = info.windows.map((w) => ({
+                label: w.group ? w.group + ' · ' + w.label : w.label,
+                left: Number.isFinite(w.usedPercent) ? Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))) : null,
+                valueText: w.valueText || '',
+                reset: typeof untilText === 'function' ? untilText(w.resetsAt) : '',
+              }));
+            } else {
+              item.note = info?.note || 'No limit data reported.';
+            }
+            if (info?.credits) item.note = [item.note, 'Credits: ' + info.credits].filter(Boolean).join(' · ');
+          } catch (e) {
+            item.note = String(e?.message || 'Unable to read limits');
+          }
+          return item;
+        }),
+      );
+      cards.push(...agentCards);
+      if (typeof providersApi !== 'undefined') {
+        const apiStatuses = await providersApi.status().catch(() => []);
+        const apiCards = await Promise.all(
+          apiStatuses
+            .filter((e) => e.configured)
+            .map(async (entry) => {
+              const info = await providersApi.balance(entry.id).catch((err) => ({ error: err.message }));
+              return {
+                provider: entry.id,
+                name: entry.name,
+                subtitle: 'API key · pay as you go',
+                logo: providerInfo[entry.id]?.logo?.split('logos/').pop(),
+                mono: !!providerInfo[entry.id]?.mono,
+                windows: [],
+                note: info?.balance
+                  ? 'Balance: ' + info.balance
+                  : info?.error || 'No 5-hour or weekly limits; billed per token.',
+              };
+            }),
+        );
+        cards.push(...apiCards);
+      }
+      if (!privateView()) bridge.publish({ limits: cards });
+    } catch {
+      /* ignore */
+    }
+  }
+  function steps(items) {
+    return (items || []).slice(-40).map((item) => ({
+      label: String(item.label || item.command || 'Command').slice(0, 240),
+      command: item.command ? String(item.command).replace(/\s+/g, ' ').trim().slice(0, 240) : '',
+      at: item.at,
+      detail: [item.command, item.output, item.url, ...(item.sources || [])].filter(Boolean).join('\n').slice(0, 1600),
+      exit: item.exit,
+    }));
+  }
+  function row(m) {
+    const entry = { role: m.role, text: String(m.promptText ?? m.content ?? '').slice(0, 24000) };
+    if (m.role === 'assistant' && m.trajectory) {
+      const thinkText = String(m.trajectory.thinking || m.thinking || '').trim().slice(-5000);
+      entry.work = {
+        since:m.trajectory.start,duration: Math.max(0, m.trajectory.end - m.trajectory.start),
+        steps: steps(m.trajectory.steps),
+        count: m.trajectory.steps?.length || 0,
+        stopped: !!m.interrupted,
+        ...(thinkText ? { thinking: true, detail: thinkText } : {}),
+      };
+    }
+    if(controls){
+      entry.key=mobileFiles.key(m);
+      const cards=mobileFiles.cards(m);
+      if(cards.length)entry.cards=cards;
+    }
+    if(m.usage && typeof messageUsageText==='function'){
+      const {tokenText,costText}=messageUsageText(m.usage);
+      entry.stats=[tokenText,costText,m.usage.at&&friendlyTime(m.usage.at)].filter(Boolean).join(' · ');
+    }
+    if(m.role==='user'){
+      const files=[...(m.attachedFiles||[]),...(m.thumbnails||[])].map(f=>f.name).filter(Boolean);
+      if(files.length)entry.files=files;
+      if(m.fromMobile)entry.fromMobile=true;
+    }
+    return entry;
+  }
+  function tasksList() {
+    const items = currentConversation?.todos;
+    if (!Array.isArray(items) || !items.length) return undefined;
+    return items.slice(0, 30).map((t) => ({
+      text: String(t.status === 'in_progress' && t.active ? t.active : t.content || '').slice(0, 200),
+      status: t.status === 'completed' ? 'completed' : t.status === 'in_progress' ? 'in_progress' : 'pending',
+    }));
+  }
+  function live(turn) {
+    const phase =
+      turn.workLabel || turn.activityCurrent?.textContent || (turn.reply ? 'Writing…' : 'Thinking…');
+    const tasks = tasksList();
+    return {
+      role: 'assistant',
+      ...(turn.resumeMessage && controls ? { key: mobileFiles.key(turn.resumeMessage) } : {}),
+      text: String(turn.reply || turn.resumeMessage?.content || '').slice(0, 24000),
+      ...(tasks ? { tasks } : {}),
+      work: {
+        start: turn.wallStart,
+        phase,
+        mode: turn.workDots?.dataset.phase || '',
+        count: turn.steps?.length || 0,
+        steps: steps(turn.steps),
+        thinking: Boolean(turn.thinkingTitle || turn.activityList?.querySelector('[data-thinking-step]')),
+        detail: turn.activityList?.querySelector('.thinking-text')?.textContent?.trim()?.slice(-5000) || '',
+      },
+    };
+  }
+  // Push just the active reply between full snapshots. Stop when the phone
+  // stops polling, or when the user leaves this session.
+  let timer,
+    lastRead = 0,
+    lastLive;
+  const pendingText = new WeakMap();
+  function follow(turn, owner) {
+    if (timer || !turn) return;
+    timer = setTimeout(() => {
+      timer = null;
+      if (Date.now() - lastRead > 6000 || privateView() || currentConversation !== owner) return;
+      if (turn !== activeTurn) return snapshot();
+      const update = live(turn);
+      const signature = JSON.stringify(update);
+      if (signature !== lastLive) {
+        bridge.publish({ session: id(owner), turn: turn.id, live: update });
+        lastLive = signature;
+      }
+      follow(turn, owner);
+    }, 180);
+  }
+  function snapshot() {
+    const history = currentHistory();
+    const recent = history.slice(-40);
+    const rows = [];
+    let lastModel = null;
+    for (let i = 0; i < recent.length; i++) {
+      const m = recent[i];
+      if (activeTurn?.resumeMessage && m === activeTurn.resumeMessage) continue;
+      if (m.compact) {
+        if (m.note || m.compactNote) rows.push({ role: 'compact', key: 'compact-' + i, note: String(m.note || m.compactNote || '') });
+        continue;
+      }
+      if (m.silent || !['user', 'assistant'].includes(m.role)) continue;
+      if (m.role === 'assistant' && m.provider && m.model) {
+        if (lastModel && (lastModel.provider !== m.provider || lastModel.model !== m.model)) {
+          rows.push({
+            role: 'handoff',
+            key: 'handoff-' + i,
+            from: { provider: lastModel.provider, model: lastModel.model, ...mark(lastModel.model, lastModel.provider) },
+            to: { provider: m.provider, model: m.model, ...mark(m.model, m.provider) },
+          });
+        }
+        lastModel = { provider: m.provider, model: m.model };
+      }
+      const r = row(m);
+      if (r.text || r.work || r.files || r.stats || r.cards) rows.push(r);
+    }
+    if (activeTurn) {
+      if (activeTurn.outgoing && !activeTurn.outgoing.silent && !history.includes(activeTurn.outgoing))
+        rows.push(row(activeTurn.outgoing));
+      else if (!activeTurn.outgoing && pendingText.has(activeTurn))
+        rows.push({ role: 'user', text: pendingText.get(activeTurn) });
+      rows.push(live(activeTurn));
+      follow(activeTurn, currentConversation);
+    } else {
+      const tasks = tasksList();
+      if (tasks) {
+        const assistantRows = rows.filter((r) => r.role === 'assistant');
+        const idx = currentConversation?.todoRowIndex;
+        const target =
+          Number.isInteger(idx) && idx >= 0 && idx < assistantRows.length
+            ? assistantRows[idx]
+            : assistantRows[assistantRows.length - 1];
+        if (target) target.tasks = tasks;
+      }
+    }
+    bridge.publish({
+      session: id(currentConversation),
+      title: currentConversation.title,
+      model: selectedModel,
+      ...mark(selectedModel, selectedProvider),
+      theme: typeof document === 'undefined' ? 'relay' : document.documentElement.dataset.theme,
+      provider: selectedProvider,
+      imageModel:imageMode()?.generator,imageName:imageMode()?.name,...controls?.state(), mode: mode(),
+      context: context(),
+      busy: Boolean(activeTurn),
+      turn: activeTurn?.id,
+      rows,
+    });
+  }
+  async function handle(request) {
+    if (privateView()) return locked();
+    const { type, session, model, provider } = request;
+    if (type === 'read') {
+      lastRead = Date.now();
+      return snapshot();
+    }
+    if (type === 'settings') {
+      const fast = await controls.settings(false);
+      if (privateView()) return locked();
+      bridge.publish({ settings: fast });
+      const fastJson = JSON.stringify(fast);
+      void controls.settings(true).then((full) => {
+        if (!privateView() && JSON.stringify(full) !== fastJson) bridge.publish({ settings: full });
+      }).catch(() => {});
+      return;
+    }
+    if (type === 'folders') {
+      const data = await controls.folders(true);
+      return privateView() ? locked() : bridge.publish({ folders: data });
+    }
+    if (type === 'usage') return usage();
+    if (type === 'models') return models();
+    const publishSessions = () =>
+      bridge.publish({
+        sessions: conversations
+          .filter(visible)
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .map((entry) => ({
+            id: id(entry),
+            title: entry.title,
+            project: entry.project,
+            ...mark(entry.assignedModel?.model, entry.assignedModel?.provider),
+            state: conversationState(entry),
+            updatedAt: entry.updatedAt,
+          })),
+      });
+    if (type === 'sessions') return publishSessions();
+    if (type === 'new') {
+      if (typeof window !== 'undefined' && typeof window.relayTabs?.open === 'function') {
+        const previous = currentConversation;
+        window.relayTabs.open('code');
+        if (currentConversation === previous) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
+      } else {
+        const target = { title: defaultTitle, updatedAt: Date.now(), mode: 'code' };
+        selectConversation(target);
+        if (currentConversation !== target) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
+      }
+      return snapshot();
+    }
+    if (type === 'select') {
+      const target = conversations.find((entry) => visible(entry) && id(entry) === request.target);
+      if (!target) return error('Sesja już nie istnieje.');
+      selectConversation(target);
+      if (currentConversation !== target) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
+      return snapshot();
+    }
+    if (type === 'delete') {
+      const target = conversations.find((entry) => visible(entry) && id(entry) === request.target);
+      if (!target) return publishSessions();
+      if (target === currentConversation ? activeTurn : target.turn) {
+        return error('Poczekaj na zakończenie odpowiedzi przed usunięciem czatu.');
+      }
+      if (typeof deleteConversation !== 'function') return error('Usuwanie czatów jest niedostępne.');
+      const openTab = window.relayTabs?.model?.tabs?.find((t) => t.conv === target);
+      deleteConversation(target);
+      if (openTab && window.relayTabs?.model?.tabs?.length > 1) {
+        try { window.relayTabs.close(openTab.id); } catch {}
+      }
+      window.relayTabs?.render?.();
+      publishSessions();
+      return snapshot();
+    }
+    if (session !== id(currentConversation)) return error('Zmieniono sesję na komputerze. Spróbuj ponownie.');
+    if(type==='download'||type==='thumbnail'){
+      const owner=currentConversation,root=currentProject();
+      try{
+        const file=await mobileFiles.read(request.key,request.offset||0,type==='thumbnail');
+        if(privateView()||currentConversation!==owner||root!==currentProject())throw Error();
+        return bridge.publish({file,session});
+      }catch{return bridge.publish({file:{id:request.key,failed:true,offset:request.offset,preview:type==='thumbnail'},session});}
+    }
+    const findReply=key=>currentHistory().slice(-40).find(m=>m.role==='assistant'&&!m.silent&&!m.compact&&mobileFiles.key(m)===key);
+    if(type==='branch'){
+      const message=findReply(request.key);
+      const row=message&&Array.from(chatLog.children).find(r=>assistantMessagesByRow.get(r)===message);
+      if(!row||activeTurn)return error('Nie można teraz utworzyć odgałęzienia.');
+      branchFromRow(row);
+      return snapshot();
+    }
+    if(type==='regenerate'){
+      const history=currentHistory(),user=history.findLast(m=>m.role==='user');
+      if(!user||!findReply(request.key)||history.at(-1)!==findReply(request.key)||request.context!==context()||
+        activeTurn||promptField.value||attachedFiles.size||pendingNotes.size||hiddenForNext||silentNext||replyTarget||imageMode()||
+        !selectedModel||window.relayCurrentLimitHit?.(selectedProvider,selectedModel)||!(user.promptText??user.content)?.trim())
+        return error('Możesz ponowić tylko ostatnią odpowiedź przy pustym polu wiadomości.');
+      const text=rewindLastTurn();
+      if(text===null)return;
+      request.text=text;
+    }
+    if(type==='openSettings')return controls.open(request.key);
+    if(type==='autoResume'){controls?.autoResume?.();return snapshot();}
+    if(type==='favorite'){
+      const entry={provider,model};
+      if(!available(provider,model))return error('Model niedostępny.');
+      if(!isFavorite(entry)&&favorites.length>=30)return error('Limit 30 ulubionych modeli.');
+      favorites=isFavorite(entry)?favorites.filter(f=>!sameModel(f,entry)):[...favorites,entry];
+      writeStore('relay.favorites.v1',favorites);
+      if(modelMenu.matches(':popover-open'))void renderModelList();
+      return bridge.publish({favorite:{...entry,enabled:isFavorite(entry)}});
+    }
+    if(type==='option'||type==='setting'){
+      if(request.context!==context())return error('Ustawienia zmieniły się na komputerze. Spróbuj ponownie.');
+      if(type==='option') controls.option(request.key,request.value);
+      else {
+        await controls.configure(request.key,request.value);
+        const settings=await controls.settings(false);
+        if(privateView())return locked();
+        bridge.publish({settings});
+      }
+    } else if(type==='folder'){
+      await controls.folder(request.key,currentConversation);
+      if(privateView())return locked();
+    } else if (type === 'model') {
+      if (!available(provider, model)) return error('Model jest teraz niedostępny.');
+      window.setChatTab?.('chat');
+      if(imageMode())window.relayImageMode.exit();
+      chooseModel(model, provider);
+    } else if (type === 'stop') {
+      if (activeTurn && request.turn === activeTurn.id) stopActiveTurn();
+    } else if (type === 'resume') {
+      if (activeTurn || typeof resumeInterrupted !== 'function' || !resumeInterrupted()) {
+        return error('Nie można teraz wznowić odpowiedzi.');
+      }
+    } else if (type === 'send'||type==='regenerate') {
+      if (request.context !== context())
+        return error('Zmieniono model lub tryb. Sprawdź ustawienia i wyślij ponownie.');
+      if (activeTurn) return error('Poczekaj na zakończenie bieżącej odpowiedzi na komputerze.');
+      if (promptField.value) return error('Wyczyść wpisany tekst w polu wiadomości na komputerze.');
+      if (attachedFiles.size || pendingNotes.size) return error('Na komputerze są już niewysłane załączniki w polu wiadomości.');
+      if (hiddenForNext || silentNext || replyTarget) return error('Anuluj aktywną odpowiedź/tryb w polu wiadomości na komputerze.');
+      if (!selectedModel) return error('Wybierz model przed wysłaniem wiadomości.');
+      if (window.relayCurrentLimitHit?.(selectedProvider, selectedModel)) return error('Ten model osiągnął limit. Przełącz model lub poczekaj na reset.');
+      if (imageMode()) {
+        if (!request.text || /^[/$]/.test(request.text)) return error('W trybie obrazu wpisz opis wiadomości (bez / i $).');
+        if (request.reply) return error('Tryb obrazu nie obsługuje cytowania odpowiedzi.');
+        if (request.files?.length > 3) return error('Tryb obrazu obsługuje maks. 3 obrazy naraz.');
+        if (request.files?.some((f) => !/^image\/(png|jpeg|webp)$/.test(f.mime) || f.bytes.length > 6 * 1024 * 1024)) {
+          return error('Tryb obrazu obsługuje tylko PNG/JPEG/WebP do 6 MB.');
+        }
+      }
+      if(request.reply){
+        const target=findReply(request.reply);
+        if(!target)return error('Odpowiedź nie jest już dostępna.');
+        const text=String(target.content||'');
+        setReplyTarget({text:text.slice(0,1600),preview:text.slice(0,160)});
+      }
+      if (request.files) {
+        try {
+          const files = request.files.map((f) => new File([f.bytes], f.name, { type: f.mime }));
+          checkAttachmentLimits(files);
+          files.forEach(addAttachment);
+        } catch (e) {
+          clearAttachments();
+          return error(e?.message || 'Nieprawidłowy załącznik.');
+        }
+      }
+      promptField.value = request.text;
+      if (imageMode()) {
+        void window.relayImageMode.submit(request.text).catch(() => error('Nie udało się wygenerować obrazu.'));
+        bridge.publish({ sent: true, session });
+        return snapshot();
+      }
+      if (type === 'send') {
+        hiddenForNext =
+          '[Context: sent from Relay Mobile. Do not mention the phone or mobile unless relevant. ' +
+          'Only when the user asks for a file or image, save it in the workspace and link it in Markdown (e.g. ![preview](path.png) or [file.pdf](path.pdf)) so it appears directly on their device.]';
+      }
+      void submitPrompt({ noResume: true, literalText: true, fromMobile: type === 'send' }).catch(() =>
+        error('Nie udało się wysłać wiadomości.'),
+      );
+      if (!activeTurn) {
+        hiddenForNext = '';
+        promptField.value = '';
+        clearAttachments();
+        setReplyTarget();
+        return error('Nie udało się rozpocząć odpowiedzi na komputerze.');
+      }
+      pendingText.set(activeTurn, request.text);
+      bridge.publish({ sent: true, session });
+    }
+    snapshot();
+  }
+  bridge.listen((request) => {
+    void handle(request).catch(() => error('Nie udało się wykonać operacji na komputerze.'));
+  });
+})();

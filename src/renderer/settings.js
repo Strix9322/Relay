@@ -4,12 +4,12 @@ const composerThinking = document.getElementById('composer-thinking');
 const thinkingTrigger = document.getElementById('thinking-trigger');
 const reasoningList = document.getElementById('reasoning-list');
 const reasoningNote = document.getElementById('reasoning-note');
-const thinkingLabels = { on: 'On', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', persistent: 'Persistent', ultracode: 'Ultracode' };
+const thinkingLabels = { on: 'On', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', persistent: 'Persistent' };
 composerThinking.hidden = true;
 
 const settingsControls = Object.fromEntries([
   'context-window', 'generation-limit', 'local-light-mode', 'local-compact-live', 'default-code-mode', 'code-web',
-  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'codex-fast', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'app-transparent', 'show-chat-stats', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
+  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'codex-fast', 'claude-ultracode', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'app-transparent', 'show-chat-stats', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
 ].map((id) => [id, document.getElementById(id)]));
 
 function readLocal(key, fallback) {
@@ -343,10 +343,17 @@ fastSwitch.addEventListener('change', () => {
   fastSetting.dispatchEvent(new Event('change'));
 });
 fastSetting.addEventListener('change', updatePickerLabel);
+const ultracodeSwitch = document.getElementById('reasoning-ultracode');
+const ultracodeSetting = settingsControls['claude-ultracode'];
+ultracodeSwitch.addEventListener('change', () => {
+  ultracodeSetting.checked = ultracodeSwitch.checked;
+  ultracodeSetting.dispatchEvent(new Event('change'));
+});
+ultracodeSetting.addEventListener('change', updatePickerLabel);
 
 function currentReasoningLabel() {
   const effort = thinkingLevel.disabled || thinkingLevel.value === 'off' ? '' : thinkingLabels[thinkingLevel.value];
-  return [effort, fastEnabled() ? 'Fast' : ''].filter(Boolean).join(' ');
+  return [effort, fastEnabled() ? 'Fast' : '', ultracodeEnabled() ? '· Ultracode' : ''].filter(Boolean).join(' ');
 }
 
 function renderReasoningPanel() {
@@ -402,7 +409,15 @@ async function refreshThinking() {
     if (levels.length) {
       thinkingLevel.replaceChildren(...levels.map((level) => new Option(thinkingLabels[level] ?? level, level)));
       const key = `${provider}:${model}`;
-      const prior = relaySettings.thinking?.[key] ?? relaySettings.thinking?.[model];
+      let prior = relaySettings.thinking?.[key] ?? relaySettings.thinking?.[model];
+      // Ultracode used to be one of the levels: a saved choice of it turns the switch on, at the effort it stood for.
+      if (prior === 'ultracode' && provider === 'claude') {
+        prior = 'xhigh';
+        relaySettings.thinking[key] = prior;
+        writeLocal('relay.settings.v1', relaySettings);
+        ultracodeSetting.checked = true;
+        ultracodeSetting.dispatchEvent(new Event('change'));
+      }
       const fallback = /^qwen3\.5(?::|$)/i.test(model) ? 'off' : levels.includes('medium') ? 'medium' : levels.includes('high') ? 'high' : levels.includes('off') ? 'off' : levels[0];
       thinkingLevel.value = levels.includes(prior) ? prior : levels.includes(fallback) ? fallback : levels[0];
       thinkingLevel.disabled = false;
@@ -1298,6 +1313,7 @@ function settingsForTurn(model, mode, prompt, provider = selectedProvider) {
     projectRules: settingsControls['project-rules'].checked,
     lazyTools: settingsControls['lazy-tools'].checked,
     codexFast: settingsControls['codex-fast'].checked,
+    claudeUltracode: settingsControls['claude-ultracode'].checked,
     memory: settingsControls['use-memory'].checked
       ? eligible.toSorted((a, b) => score(b) - score(a)).slice(0, 16).map((note) => note.text)
       : [],

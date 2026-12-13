@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Relay",
+    "slug": "relay-mobile",
+    "version": "0.1.8",
+    "icon": "./icon.png",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "softwareKeyboardLayoutMode": "resize",
+      "package": "app.relay.workspace.mobile",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "app.relay.workspace.mobile"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Zeskanuj kod QR wyświetlony przez Relay na komputerze.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
+      ],
+      "expo-sharing"
+    ]
+  }
+}

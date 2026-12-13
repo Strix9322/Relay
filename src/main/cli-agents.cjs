@@ -49,10 +49,52 @@ function run(file, args, { timeout = 15000, env, input } = {}) {
 
 const expandHome = (value) => value ? value.replace(/^~(?=$|[\\/])/, os.homedir()) : value;
 
-// The built-in tools Claude Code gets in each Relay mode. The task list is in all of them.
-function claudeTools(mode) {
-  return ['Skill', 'ToolSearch', 'TodoWrite', ...(mode === 'auto' ? ['Bash'] : []), 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch'].join(',');
+// Claude Code works with its own tools, as in T3 Code: the whole set it has in a session, plus the task list that Relay's
+// task card is fed by. Names this version does not know are left out by the CLI. Relay's mode decides what each may do
+// (see decidePermission); Chat has no commands. Left out are only the ones that outlive the turn (schedules, wake-ups).
+function claudeTools(mode, { ultracode = false, worker = false, web = true } = {}) {
+  return ['Skill', 'ToolSearch', 'TodoWrite', ...(worker ? [] : ['Agent', 'Task']),
+    ...(mode !== 'chat' ? ['Bash', 'Monitor', 'TaskStop'] : []), ...(ultracode ? ['Workflow'] : []),
+    'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'LS', ...(web ? ['WebSearch', 'WebFetch'] : []),
+    ...(mode === 'auto' ? ['EnterWorktree', 'ExitWorktree'] : [])].join(',');
 }
+
+// A tool of Codex's own (computer use, a browser, a connector) asks before it goes ahead. The answer has to carry
+// whatever the form insists on; a form that cannot be filled in without the user is cancelled.
+function codexElicitation(params, allowed) {
+  if (!allowed) return { action: 'decline' };
+  if (params?.mode === 'url') return { action: 'cancel' };
+  const schema = params?.requestedSchema;
+  const content = {};
+  for (const [key, field] of Object.entries(schema?.properties ?? {})) {
+    const values = field.enum ?? field.oneOf?.map((option) => option.const) ?? [];
+    const once = values.find((value) => /^(?:once|accept|approve|allow)(?:[_\s-]*(?:once|this[_\s-]*time))?$/i.test(String(value)));
+    if (once !== undefined) content[key] = once;
+    else if (field.default !== undefined && field.default !== null) content[key] = field.default;
+  }
+  if (schema?.required?.some((key) => !(key in content))) return { action: 'cancel' };
+  return { action: 'accept', ...(schema && { content }) };
+}
+
+// Codex keeps files and tools under its own sandbox, as in T3 Code: Auto is full access, Review asks the user before
+// every change or command that leaves the read-only sandbox, Plan, Ask and Chat stay read-only. Tools of its own
+// (computer use, browser, connectors) ask through MCP elicitations, which Relay answers by its mode rules.
+function codexPolicy(mode, noFiles = false) {
+  const elicitOnly = { granular: { mcp_elicitations: true, rules: false, sandbox_approval: false, request_permissions: false, skill_approval: false } };
+  if (noFiles) return { sandbox: 'read-only', sandboxPolicy: { type: 'readOnly' }, approvalPolicy: 'never' };
+  if (mode === 'auto') return { sandbox: 'danger-full-access', sandboxPolicy: { type: 'dangerFullAccess' }, approvalPolicy: elicitOnly };
+  // Review and Ask stay read-only, but Codex asks (through Relay, so the user) before anything more instead of being refused.
+  if (mode === 'review' || mode === 'ask') return { sandbox: 'read-only', sandboxPolicy: { type: 'readOnly' }, approvalPolicy: 'untrusted' };
+  return { sandbox: 'read-only', sandboxPolicy: { type: 'readOnly' }, approvalPolicy: elicitOnly };
+}
+
+// Codex asks before a command, a file change or wider permissions: Relay's mode rules answer, in the form each request takes.
+function codexApproval(method, params, allowed) {
+  if (method === 'execCommandApproval' || method === 'applyPatchApproval') return { decision: allowed ? 'approved' : 'denied' };
+  if (method === 'item/permissions/requestApproval') return allowed ? { permissions: params?.permissions ?? {}, scope: 'turn' } : { permissions: {} };
+  return { decision: allowed ? 'accept' : 'decline' };
+}
+
 const planRule = taskRule('TodoWrite');
 // The same rule for the other agents, each with the tool its card is fed by.
 const taskTools = { codex: 'update_plan', antigravity: 'the update_tasks tool of the relay MCP server (mcp_relay_update_tasks)', xai: 'todo_write' };
@@ -91,7 +133,7 @@ function createCliAgents({ describeWidget } = {}) {
   const reasoningCache = new Map();
   const codexModelInfo = new Map(); // Codex model id -> { audio: takes audio input, fast: has the Fast speed tier, isDefault }
   const claudeThinkingOff = new Set();
-  // `--effort ultracode` needs Claude Code 2.1.203 or later.
+  // The `ultracode` setting needs Claude Code 2.1.203 or later.
   const claudeKnowsUltracode = (version) => {
     const [major = 0, minor = 0, patch = 0] = String(version ?? '').split('.').map((part) => parseInt(part, 10) || 0);
     return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 203)));
@@ -260,13 +302,12 @@ function createCliAgents({ describeWidget } = {}) {
             models = catalog.models.filter(model => model.value !== 'default').map((model) => {
               const levels = model.supportsEffort ? [...(model.supportedEffortLevels ?? [])] : model.supportsThinkingOff ? ['on'] : [];
               if (model.supportsThinkingOff) levels.unshift('off');
-              // Ultracode (`claude --effort ultracode`: xhigh effort with a planned workflow for every substantive task) is offered
-              // to the models that have xhigh, on a CLI new enough to know it.
-              if (levels.includes('xhigh') && !levels.includes('ultracode') && claudeKnowsUltracode(version)) levels.push('ultracode');
               reasoningCache.set('claude:' + model.value, levels);
               if (model.supportsThinkingOff) claudeThinkingOff.add(model.value);
               const resolved = model.value === 'default' ? (model.description ?? '').split(' · ')[0] : '';
-              return { id: model.value, displayName: resolved ? `Default · ${resolved}` : model.displayName, description: model.description };
+              // Ultracode is a switch beside the effort level, as in Claude Code, for the models that have xhigh.
+              return { id: model.value, displayName: resolved ? `Default · ${resolved}` : model.displayName, description: model.description,
+                ...(levels.includes('xhigh') && claudeKnowsUltracode(version) && { ultracode: true }) };
             });
           }
         } catch { /* Keep the alias list. */ }
@@ -379,7 +420,7 @@ function createCliAgents({ describeWidget } = {}) {
 
   // Runs one turn. `messages` is the Relay transcript; the CLI keeps its own session, so a
   // follow-up only sends the newest prompt when the earlier transcript matches the session.
-  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, noFiles = false }) {
+  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, ultracode = false, noFiles = false }) {
     const value = await status(id);
     if (!value.available || (!value.authenticated && !value.launchable)) throw new Error(value.detail);
     if (!value.enabled) throw new Error(`${agents[id].name} is turned off in Settings → Providers.`);
@@ -426,7 +467,7 @@ function createCliAgents({ describeWidget } = {}) {
     }
     // Claude Code gets the rule in its own system prompt (runClaude).
     if (!worker && taskTools[id]) relayInstructions = [relayInstructions, taskRule(taskTools[id])].filter(Boolean).join('\n\n');
-    const options = { model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, audio, fast, incognito, noFiles, webPolicy, steering, record, worker, openTasks,
+    const options = { decide, model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, audio, fast, ultracode, incognito, noFiles, webPolicy, steering, record, worker, openTasks,
       progress: (text) => { written += text; progress(text); },
       onSession: (sessionId) => { if (sessionId && sessionId !== liveSession) { liveSession = sessionId; remember(sessionId, '', false); } } };
     let result;
@@ -636,7 +677,7 @@ function createCliAgents({ describeWidget } = {}) {
     else if (type === 'commandExecution') record({ tool: 'Shell', input: { command: item.command }, result: String(item.aggregatedOutput ?? item.aggregated_output ?? ''), error: Boolean(item.exitCode ?? item.exit_code) });
   }
 
-  async function runCodexAppServer({ model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession }) {
+  async function runCodexAppServer({ decide, model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession }) {
     const attached = imageFiles(inputImages);
     const binary = (await status('codex')).binaryPath;
     const info = (!model || model === 'default' ? [...codexModelInfo.values()].find(entry => entry.isDefault) : codexModelInfo.get(model)) ?? {};
@@ -650,6 +691,9 @@ function createCliAgents({ describeWidget } = {}) {
     let compacted = false;
     const child = spawnAgent(binary, serverArgs, { env: environment('codex'), cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const pending = new Map();
+    const fileChanges = new Map();
+    // Auto: full access, and whatever Codex still asks is allowed without asking the user.
+    const fullAccess = mode === 'auto' && !noFiles;
     let nextId = 1;
     let buffer = '';
     let content = '';
@@ -772,8 +816,34 @@ function createCliAgents({ describeWidget } = {}) {
           else waiter.resolve(message.result);
           continue;
         }
+        if (message.method === 'mcpServer/elicitation/request' && message.id !== undefined) {
+          const { id, params } = message;
+          // Relay's mode decides, as for Claude's tools: Auto allows, the others ask.
+          Promise.resolve(fullAccess || decide?.(`mcp__${params?.serverName ?? 'codex'}__permission`, { message: params?.message ?? '' }))
+            .catch(() => false)
+            .then((allowed) => { try { child.stdin.write(JSON.stringify({ id, result: codexElicitation(params, allowed === true) }) + '\n'); } catch { /* Closed. */ } });
+          continue;
+        }
+        if (message.method === 'item/started' && message.params?.item?.type === 'fileChange') fileChanges.set(message.params.item.id, message.params.item);
+        if (message.id !== undefined && ['item/commandExecution/requestApproval', 'execCommandApproval', 'item/fileChange/requestApproval', 'applyPatchApproval', 'item/permissions/requestApproval'].includes(message.method)) {
+          const { id, method, params = {} } = message;
+          let name = 'Codex permissions';
+          let input = { reason: params.reason ?? '', permissions: params.permissions };
+          if (method === 'item/commandExecution/requestApproval' || method === 'execCommandApproval') {
+            name = 'Bash';
+            input = { command: Array.isArray(params.command) ? params.command.join(' ') : String(params.command ?? '') };
+          } else if (method === 'item/fileChange/requestApproval' || method === 'applyPatchApproval') {
+            const changes = params.fileChanges ? Object.entries(params.fileChanges).map(([file, change]) => ({ path: file, diff: change.unified_diff ?? change.content ?? '' }))
+              : fileChanges.get(params.itemId)?.changes ?? [];
+            name = 'Edit';
+            input = { file_path: changes.map((change) => change.path).join(', ') || params.grantRoot || 'file', new_string: changes.map((change) => change.diff ?? '').join('\n') };
+          }
+          Promise.resolve(fullAccess || (decide ? decide(name, input) : false)).catch(() => false)
+            .then((allowed) => { try { child.stdin.write(JSON.stringify({ id, result: codexApproval(method, params, allowed === true) }) + '\n'); } catch { /* Closed. */ } });
+          continue;
+        }
         if (message.id !== undefined && message.method) {
-          // approvalPolicy is "never", so the server should not ask; decline anything unexpected.
+          // Anything else Codex asks (questions to the user, unknown requests) is declined.
           child.stdin.write(JSON.stringify({ id: message.id, result: { decision: 'decline' } }) + '\n');
           continue;
         }
@@ -817,14 +887,15 @@ function createCliAgents({ describeWidget } = {}) {
     };
     signal.addEventListener('abort', abort, { once: true });
     try {
-      await call('initialize', { clientInfo: { name: 'relay', title: 'Relay', version: app.getVersion() } });
+      // The granular approval policy (prompts only for tools of Codex's own) is part of the experimental API.
+      await call('initialize', { clientInfo: { name: 'relay', title: 'Relay', version: app.getVersion() }, capabilities: { experimentalApi: true } });
       child.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n');
-      const sandbox = mode === 'auto' ? 'workspace-write' : 'read-only';
+      const policy = codexPolicy(mode, noFiles);
       if (resumeId) {
         try { await call('thread/resume', { threadId: resumeId }); } catch { threadId = null; }
       }
       if (!threadId) {
-        const started = await call('thread/start', { cwd, sandbox, approvalPolicy: 'never', ...(incognito && { ephemeral: true }), ...(model && model !== 'default' && { model }),
+        const started = await call('thread/start', { cwd, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy, ...(incognito && { ephemeral: true }), ...(model && model !== 'default' && { model }),
           ...(relayInstructions && { developerInstructions: relayInstructions }) });
         threadId = started?.thread?.id;
       }
@@ -836,8 +907,7 @@ function createCliAgents({ describeWidget } = {}) {
       for (const [, name, path] of mentions) input.push({ type: 'mention', name, path });
       turnSent = true;
       const turn = await call('turn/start', {
-        threadId, input: [...input, ...attached.map((file) => ({ type: 'localImage', path: file })), ...recordings.map((file) => ({ type: 'localAudio', path: file }))], cwd, approvalPolicy: 'never',
-        sandboxPolicy: sandbox === 'read-only' ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false },
+        threadId, input: [...input, ...attached.map((file) => ({ type: 'localImage', path: file })), ...recordings.map((file) => ({ type: 'localAudio', path: file }))], cwd, approvalPolicy: policy.approvalPolicy, sandboxPolicy: policy.sandboxPolicy,
         ...(model && model !== 'default' && { model }),
         ...(typeof think === 'string' && think !== 'off' && { effort: think }),
         ...(think !== 'off' && { summary: 'auto' }),
@@ -944,7 +1014,8 @@ function createCliAgents({ describeWidget } = {}) {
   async function runCodex({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, mcp, images: inputImages, incognito, noFiles, webPolicy, record, onSession }) {
     const binary = (await status('codex')).binaryPath;
     const started = Date.now();
-    const sandbox = mode === 'auto' ? 'workspace-write' : 'read-only';
+    // `codex exec` cannot ask: Auto is full access, every other mode read-only.
+    const sandbox = mode === 'auto' && !noFiles ? 'danger-full-access' : 'read-only';
     const relayMcp = mcp ? { ...mcp, env: { ...mcp.env, RELAY_MCP_LIMITED: '1' } } : null;
     const args = ['exec', '--json', '--skip-git-repo-check', '-s', sandbox, '-C', cwd, ...codexChatArgs(mode), ...codexNoFileArgs(noFiles), ...codexMcpArgs(relayMcp), ...codexSearchArgs(webPolicy)];
     if (incognito) args.push('--ephemeral');
@@ -1017,8 +1088,8 @@ function createCliAgents({ describeWidget } = {}) {
 
   const trimFiles = new Map();
   // The settings of one request: the result cleaner, and the connectors that stay unloaded.
-  function claudeSettings() {
-    const key = 'hooks';
+  function claudeSettings(ultracode = false) {
+    const key = ultracode ? 'ultracode' : 'hooks';
     if (trimFiles.has(key)) return trimFiles.get(key);
     let file = null;
     try {
@@ -1026,7 +1097,8 @@ function createCliAgents({ describeWidget } = {}) {
       const command = `ELECTRON_RUN_AS_NODE=1 "${unix(process.execPath)}" "${unix(path.join(__dirname, 'tool-trim.cjs'))}"`;
       file = path.join(require('electron').app.getPath('userData'), `claude-turn-${key}.json`);
       const reminder = `ELECTRON_RUN_AS_NODE=1 "${unix(process.execPath)}" "${unix(path.join(__dirname, 'task-list.cjs'))}"`;
-      fs.writeFileSync(file, JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'mcp__.*', hooks: [{ type: 'command', command, timeout: 20 }] },
+      // Dynamic workflows are off on some plans, and ultracode does nothing without them.
+      fs.writeFileSync(file, JSON.stringify({ ...(ultracode && { ultracode: true, enableWorkflows: true }), hooks: { PostToolUse: [{ matcher: 'mcp__.*', hooks: [{ type: 'command', command, timeout: 20 }] },
         { matcher: '.*', hooks: [{ type: 'command', command: reminder, timeout: 20 }] }] } }));
     } catch { file = null; }
     trimFiles.set(key, file);
@@ -1049,7 +1121,12 @@ function createCliAgents({ describeWidget } = {}) {
     }
   }
 
-  async function runClaude({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker }) {
+  async function runClaude({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker, webPolicy, ultracode: wantsUltracode }) {
+    // Helpers and turns without file access never start workflows of their own.
+    const levels = reasoningCache.get('claude:' + model);
+    // A choice saved while Ultracode was still a level: it stood for Extra High with Ultracode on.
+    if (think === 'ultracode') { think = 'xhigh'; wantsUltracode = true; }
+    const ultracode = wantsUltracode === true && !worker && !noFiles && (!levels || levels.includes('xhigh'));
     // Windows of connector results being looked up; the turn ends when they are in.
     const windows_ = [];
     const tempFiles = [];
@@ -1074,7 +1151,7 @@ function createCliAgents({ describeWidget } = {}) {
       else args.push('--append-system-prompt', appendPrompt);
     }
 
-    args.push('--tools', worker === 'answer' ? '' : noFiles ? 'ToolSearch,TodoWrite,WebSearch,WebFetch' : claudeTools(mode));
+    args.push('--tools', worker === 'answer' ? '' : noFiles ? 'ToolSearch,TodoWrite,WebSearch,WebFetch' : claudeTools(mode, { ultracode, worker: Boolean(worker), web: webPolicy !== 'off' }));
     // No file access: none of the user's connectors, plugins, skills or hooks, which could open files for the model.
     if (noFiles) args.push('--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands');
     if (worker === 'answer') args.push('--strict-mcp-config', '--disable-slash-commands');
@@ -1087,9 +1164,12 @@ function createCliAgents({ describeWidget } = {}) {
     if (model && model !== 'default') args.push('--model', model);
     if (resumeId) args.push('--resume', resumeId);
     // Connector results are cleaned before the model sees them (see tool-trim.cjs): every later step reads them again.
-    const settingsFile = claudeSettings();
+    const settingsFile = claudeSettings(ultracode);
     if (settingsFile) args.push('--settings', settingsFile);
-    const permission = mode === 'plan' ? 'plan' : mode === 'auto' ? 'acceptEdits' : 'default';
+    // Auto is full access with no prompts at all, as in T3 Code; the other modes ask Relay (and so the user) through
+    // the permission tool.
+    const fullAccess = mode === 'auto' && !noFiles;
+    const permission = mode === 'plan' ? 'plan' : fullAccess ? 'bypassPermissions' : mode === 'auto' ? 'acceptEdits' : 'default';
     args.push('--permission-mode', permission);
     // Relay answers permission requests itself; without the bridge, keep read-only modes read-only.
     if (!mcp && !['auto', 'plan'].includes(mode)) args.push('--disallowedTools', 'Bash Edit Write MultiEdit NotebookEdit');
@@ -1733,4 +1813,4 @@ function createCliAgents({ describeWidget } = {}) {
     status, statuses, startLogin, configure, models, reasoning, turn, scratchDirectory, limits, generateImage, generateAntigravityImage, imageAccounts, imageGenerationReady, quickClaude, cliOutput, controlSession };
 }
 
-module.exports = { createCliAgents, cliToolLabel, claudeTools, planRule, claudeTaskEnv };
+module.exports = { createCliAgents, cliToolLabel, claudeTools, codexElicitation, codexPolicy, codexApproval, planRule, claudeTaskEnv };

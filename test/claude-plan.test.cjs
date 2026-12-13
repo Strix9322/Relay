@@ -1,11 +1,18 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { claudeTools, planRule, claudeTaskEnv } = require('../src/main/cli-agents.cjs');
+const { claudeTools, codexElicitation, codexPolicy, codexApproval, planRule, claudeTaskEnv } = require('../src/main/cli-agents.cjs');
 
 test('every mode gives Claude the task list', () => {
   for (const mode of ['chat', 'plan', 'review', 'auto']) assert.ok(claudeTools(mode).split(',').includes('TodoWrite'), mode);
   assert.ok(!claudeTools('chat').includes('Bash'));
+  // Its own tools, also outside Auto: Relay's permission rules decide each use.
+  assert.ok(claudeTools('plan').split(',').includes('Bash'));
+  assert.ok(claudeTools('chat').split(',').includes('Agent'));
+  assert.ok(!claudeTools('auto', { worker: true }).split(',').includes('Agent'));
   assert.ok(claudeTools('auto').includes('Bash'));
+  // Ultracode needs the tools that run workflows; without it they stay out.
+  assert.ok(claudeTools('chat', { ultracode: true }).split(',').includes('Workflow'));
+  assert.ok(!claudeTools('chat').includes('Workflow'));
 });
 
 test('the rule asks for a list whenever tools are needed', () => {
@@ -47,4 +54,25 @@ test('a list left open is handed to the next reply', () => {
   const list = openList([{ content: 'Check', status: 'in_progress' }, { content: '', status: 'pending' }]);
   assert.deepEqual(list, [{ content: 'Check', status: 'in_progress' }]);
   assert.match(openListNote(list, 'TodoWrite'), /1\. Check \[in_progress\].*TodoWrite/);
+});
+
+test('Codex tool permission requests are answered in the form it asks for', () => {
+  const form = { mode: 'form', requestedSchema: { properties: { choice: { type: 'string', enum: ['always', 'once'] } }, required: ['choice'] } };
+  assert.deepEqual(codexElicitation(form, true), { action: 'accept', content: { choice: 'once' } });
+  assert.deepEqual(codexElicitation(form, false), { action: 'decline' });
+  assert.deepEqual(codexElicitation({ mode: 'url' }, true), { action: 'cancel' });
+  assert.deepEqual(codexElicitation({ mode: 'form', requestedSchema: { properties: { name: { type: 'string' } }, required: ['name'] } }, true), { action: 'cancel' });
+});
+
+test('Codex gets the sandbox of each mode, as in T3 Code', () => {
+  assert.equal(codexPolicy('auto').sandboxPolicy.type, 'dangerFullAccess');
+  assert.equal(codexPolicy('auto').approvalPolicy.granular.mcp_elicitations, true);
+  assert.equal(codexPolicy('review').approvalPolicy, 'untrusted');
+  assert.equal(codexPolicy('ask').approvalPolicy, 'untrusted');
+  for (const mode of ['chat', 'plan', 'ask', 'review']) assert.equal(codexPolicy(mode).sandboxPolicy.type, 'readOnly', mode);
+  assert.equal(codexPolicy('auto', true).approvalPolicy, 'never');
+  assert.deepEqual(codexApproval('item/commandExecution/requestApproval', {}, true), { decision: 'accept' });
+  assert.deepEqual(codexApproval('item/fileChange/requestApproval', {}, false), { decision: 'decline' });
+  assert.deepEqual(codexApproval('applyPatchApproval', {}, true), { decision: 'approved' });
+  assert.deepEqual(codexApproval('item/permissions/requestApproval', { permissions: { network: { enabled: true } } }, true), { permissions: { network: { enabled: true } }, scope: 'turn' });
 });

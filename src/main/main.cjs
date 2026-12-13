@@ -58,6 +58,7 @@ async function createTray() {
       { label: 'Open Relay', click: showWindow },
       { label: 'Quit Relay', click: () => app.quit() },
     ]));
+    tray.on('click', showWindow);
     tray.on('double-click', showWindow);
   } catch (error) {
     tray?.destroy();
@@ -98,13 +99,13 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      backgroundThrottling: true,
+      backgroundThrottling: Boolean(editorFile),
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
   if (!editorFile) primaryWindow = window;
   window.on('close', (event) => {
-    if (quitting || !tray || editorFile) return;
+    if (quitting || isDemoInstance || editorFile) return;
     event.preventDefault();
     window.hide();
   });
@@ -126,6 +127,7 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
   // terminals, office, AI, updater, etc. Keep a finite warning threshold.
   window.webContents.setMaxListeners(16);
   attachHistory(window.webContents, pagePath, { app });
+  require('./mobile.cjs').attachMobile(window, pagePath);
   const getWorkspace = attachWorkspace(window.webContents, pagePath, workspaceRoot);
   window.webContents.ipc.handle('editor:open-window', async (event, file) => {
     if (event.senderFrame?.parent !== null || event.senderFrame.url !== require('node:url').pathToFileURL(pagePath).href) throw new Error('Invalid editor request.');

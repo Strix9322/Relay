@@ -1029,6 +1029,7 @@ function selectConversation(conversation) {
   conversation.unread = false;
   rememberMode(conversation);
   activeTurn = conversation.turn ?? null;
+  renderApprovalDock();
   window.settleTasks?.();
   if (activeTurn) renderTurnReply(activeTurn);
   updateComposer();
@@ -1147,11 +1148,16 @@ function setWorkspaceMode(mode, animate = true) {
   if (!isChat) modeAnimations.push(agentMode.animate([{ opacity: 0 }, { opacity: 1 }], timing));
 }
 
-// The bar grows when the text no longer fits on one line, and goes back to one line when it is empty again.
+// The bar grows when the text no longer fits on one line, and goes back to one line when it fits again. It waits while the
+// model name folds away, which gives the text more room, so the bar does not jump up and back down.
 function syncPromptGrowth() {
   const grown = composer.hasAttribute('data-grown');
-  if (!grown && promptField.value && promptField.scrollHeight > promptField.clientHeight + 2) composer.setAttribute('data-grown', '');
-  else if (grown && !promptField.value) composer.removeAttribute('data-grown');
+  const fits = typeof promptFitsLine === 'function' ? promptFitsLine() : false;
+  const settled = typeof modelLabelSettled === 'function' ? modelLabelSettled() : true;
+  if (!grown && promptField.value && !fits && settled && promptField.scrollHeight > promptField.clientHeight + 2) composer.setAttribute('data-grown', '');
+  else if (grown && (!promptField.value || (fits && settled))) composer.removeAttribute('data-grown');
+  else return;
+  queueFitModelPicker();   // the model name folds away while the text is long
 }
 promptField.addEventListener('input', syncPromptGrowth);
 setInterval(syncPromptGrowth, 250);
@@ -1523,6 +1529,7 @@ function appendMessage(role, content, files = [], savedImages = [], savedMessage
   const row = document.createElement('article');
   row.className = `chat-message ${role}`;
   row.dataset.mode = composer.dataset.mode;
+  if (savedMessage?.fromMobile) row.dataset.fromMobile = 'true';
   const body = document.createElement('div');
   body.className = 'message-body';
   row.append(body);
@@ -1823,11 +1830,8 @@ function resolveApproval(allowed, turn = activeTurn) {
   if (!pending) return;
   const { id, card } = pending;
   turn.approval = null;
-  if (card?.isConnected) {
-    card.dataset.state = allowed ? 'allowed' : 'denied';
-    card.replaceChildren(Object.assign(document.createElement('span'), { className: 'approval-result', textContent: (allowed ? (pending.kind === 'code-mode' ? 'Accepted · ' : 'Allowed · ') : 'Denied · ') + (card.dataset.summary ?? '') }));
-    setTimeout(() => card.remove(), allowed ? 1200 : 2400);
-  }
+  // The request slides back down into the composer once it is answered.
+  if (card?.isConnected && turn === activeTurn) renderApprovalDock();
   aiService.approve(id, allowed);
 }
 
@@ -1917,10 +1921,20 @@ function showApprovalCard(turn, action) {
     line.append(buttons);
     card.append(line);
   }
-  (turn.response?.row ?? chatLog).append(card);
-  syncChatScrollPosition();
-  card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   return card;
+}
+
+// An approval slides up above the composer, like the questions, for the chat that is open; it waits there for a click.
+const approvalDock = document.getElementById('approval-dock');
+function renderApprovalDock() {
+  if (!approvalDock) return;
+  const card = activeTurn?.approval?.card;
+  if (!card) {
+    approvalDock.hidden = true;
+    return;
+  }
+  if (approvalDock.firstChild !== card) approvalDock.replaceChildren(card);
+  approvalDock.hidden = false;
 }
 
 aiService.onApproval((turnId, action) => {
@@ -1931,6 +1945,7 @@ aiService.onApproval((turnId, action) => {
   }
   if (turn.approval) resolveApproval(false, turn);
   turn.approval = { ...action, card: showApprovalCard(turn, action) };
+  if (turn === activeTurn) renderApprovalDock();
   if (turn !== activeTurn && turn.owner) window.showToast(`${turn.owner.title}: waiting for your approval`, { key: 'approval-' + turn.id, kind: 'info', duration: 6000 });
 });
 
@@ -2779,7 +2794,7 @@ async function submitPrompt(options) {
   // Commands (/restart ...) and skills are never a picture.
   const picture = !resume && window.relayImageMode?.active() && !/^[/$]/.test(text) ? { ...window.relayImageMode.state } : null;
   if (picture && !picture.improve) { closeComposerTools(); void window.relayImageMode.submit(text); return; }
-  const parsed = !resume && /^[/$]/.test(text) ? resolveComposerInput(text) : { text };
+  const parsed = !resume && !options?.literalText && /^[/$]/.test(text) ? resolveComposerInput(text) : { text };
   if (!parsed || !model) return;
   if (window.relayCurrentLimitHit?.(provider, model)) {
     window.relayRevealLimitBanner?.();
@@ -2861,6 +2876,7 @@ async function submitPrompt(options) {
     const outgoing = resume ? resumeRequest(resume.message) : await buildMessage(messageText, files);
     if (!resume) {
       outgoing.promptText = typedText;
+      if (options?.fromMobile) outgoing.fromMobile = true;
       if (silent) outgoing.silent = true;
       if (hiddenContext) outgoing.hidden = hiddenContext.slice(0, 16000);
       if (picture) outgoing.hidden = [outgoing.hidden, window.relayImageMode.order(picture)].filter(Boolean).join('\n\n');
@@ -2875,7 +2891,7 @@ async function submitPrompt(options) {
     if (previous && !resume) turn.handoff = appendHandoff(previous, { provider, model });
     followChatBottom = true;
     if (!resume) {
-      turn.user = appendMessage('user', typedText, files);
+      turn.user = appendMessage('user', typedText, files, [], options?.fromMobile ? { fromMobile: true } : undefined);
       if (silent) turn.user.row.dataset.silent = '';
     }
     // The lists sort by the last edit: a chat moves to the top when it is written to, not only when the answer ends.
@@ -2952,7 +2968,7 @@ async function submitPrompt(options) {
     settings.codeSuggest = mode === 'chat' && !owner.incognito && !owner.codeDeclined;
     // Tool results of an attempt that ended without a reply go with this message.
     if (!resume && owner.pendingToolLog?.length) outgoing.toolLog = owner.pendingToolLog;
-    const result = await aiService.chat({ id: turn.id, model, mode: owner.incognito ? 'chat' : mode, provider, messages: [...modelHistory(history), ...(outgoing ? [outgoing] : [])].map((message, index, all) => forModel(index === all.length - 1 ? message : { ...message, audio: undefined })), settings });
+    const result = await aiService.chat({ id: turn.id, model, mode: owner.incognito ? 'chat' : mode, provider, fromMobile: Boolean(options?.fromMobile), messages: [...modelHistory(history), ...(outgoing ? [outgoing] : [])].map((message, index, all) => forModel(index === all.length - 1 ? message : { ...message, audio: undefined })), settings });
     // Code mode was accepted before the model answered: this turn is withdrawn and the same message is sent again in Code.
     if (result.codeRestart && !resume && !turn.stopRequested && shown()) {
       turn.codeRestart = true;
@@ -3035,7 +3051,8 @@ async function submitPrompt(options) {
         window.renderOfficeCards?.(turn.response.row, response.officeDocs);
       }
       if (turn.designs?.size) response.designs = [...turn.designs.values()];
-      response.trajectory = { start: turn.wallStart, end: Date.now(), main: result.trajectory ?? [], steps: turn.steps ?? [] };
+      const thinkingText = turn.activityList?.querySelector('.thinking-text')?.textContent?.trim()?.slice(-20000) || '';
+      response.trajectory = { start: turn.wallStart, end: Date.now(), main: result.trajectory ?? [], steps: turn.steps ?? [], ...(thinkingText ? { thinking: thinkingText } : {}) };
       if (result.toolLog?.length) response.toolLog = result.toolLog;
       // A resumed run is folded into the message it carried on (in place, so the row and the history keep pointing at it).
       if (resume) response = mergeResumed(resume.message, response);

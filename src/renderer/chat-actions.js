@@ -105,6 +105,18 @@ function showImageCost(row, total) {
   price.textContent = 'Image ' + (total === 0 ? '$0' : total < 0.0001 ? '<$0.0001' : '$' + total.toFixed(total < 0.01 ? 4 : 3));
 }
 
+function messageUsageText(usage) {
+  const helpers = usage.sub ?? [];
+  const total = (usage.input ?? 0) + (usage.output ?? 0) + helpers.reduce((sum, entry) => sum + (entry.input ?? 0) + (entry.output ?? 0), 0);
+  // Priced model by model: the main agent at its own rates, each helper at the rates of the model it ran on.
+  const mainCost = messageCost(usage);
+  const helperCosts = helpers.map((entry) => messageCost(entry));
+  const cost = mainCost === null && helperCosts.every((value) => value === null) ? null : (mainCost ?? 0) + helperCosts.reduce((sum, value) => sum + (value ?? 0), 0);
+  const costText = cost === null ? '' : cost === 0 ? 'Free' : money(cost);
+  const tokenText = usage.partial && !total ? 'Usage unavailable' : `${usageFormat.format(total)} tokens`;
+  return { tokenText, costText, helpers, mainCost, helperCosts, cost };
+}
+
 function showMessageUsage(row, usage) {
   decorate(row);
   const bar = row.querySelector(':scope > .message-actions');
@@ -115,14 +127,7 @@ function showMessageUsage(row, usage) {
     meta.className = 'message-usage';
     bar.append(meta);
   }
-  const helpers = usage.sub ?? [];
-  const total = (usage.input ?? 0) + (usage.output ?? 0) + helpers.reduce((sum, entry) => sum + (entry.input ?? 0) + (entry.output ?? 0), 0);
-  // Priced model by model: the main agent at its own rates, each helper at the rates of the model it ran on.
-  const mainCost = messageCost(usage);
-  const helperCosts = helpers.map((entry) => messageCost(entry));
-  const cost = mainCost === null && helperCosts.every((value) => value === null) ? null : (mainCost ?? 0) + helperCosts.reduce((sum, value) => sum + (value ?? 0), 0);
-  const costText = cost === null ? '' : cost === 0 ? 'Free' : money(cost);
-  const tokenText = usage.partial && !total ? 'Usage unavailable' : `${usageFormat.format(total)} tokens`;
+  const { tokenText, costText, helpers, mainCost, helperCosts, cost } = messageUsageText(usage);
   meta.textContent = tokenText + (costText ? ' · ' + costText : '');
   if (usage.at) {
     let when = bar.querySelector('.message-date');
@@ -154,11 +159,22 @@ function decorate(row) {
   const bar = document.createElement('div');
   bar.className = 'message-actions';
   bar.append(actionButton('ph-copy', 'Copy', (button) => copyText(rawMessages.get(body) ?? body.innerText, button)));
-  if (row.classList.contains('user')) bar.append(actionButton('ph-pencil-simple', 'Edit and resend', () => {
-    const rows = [...chatLog.children].filter((item) => item.dataset.mode === row.dataset.mode && item.classList.contains('user'));
-    if (rows.at(-1) === row) editLastMessage();
-    else setChatStatus('Only the latest message can be edited.');
-  }));
+  if (row.classList.contains('user')) {
+    bar.append(actionButton('ph-pencil-simple', 'Edit and resend', () => {
+      const rows = [...chatLog.children].filter((item) => item.dataset.mode === row.dataset.mode && item.classList.contains('user'));
+      if (rows.at(-1) === row) editLastMessage();
+      else setChatStatus('Only the latest message can be edited.');
+    }));
+    if (row.dataset.fromMobile === 'true') {
+      const badge = document.createElement('span');
+      badge.className = 'mobile-origin';
+      badge.title = 'Sent from mobile';
+      badge.setAttribute('aria-label', 'Sent from mobile');
+      badge.style.cssText = 'display:inline-flex;align-items:center;color:var(--text-muted);font-size:14px;padding:0 3px;opacity:.75;';
+      badge.innerHTML = '<i class="ph ph-device-mobile" aria-hidden="true"></i>';
+      bar.prepend(badge);
+    }
+  }
   else bar.append(actionButton('ph-arrows-clockwise', 'Regenerate', () => {
     const rows = [...chatLog.children].filter((item) => item.dataset.mode === row.dataset.mode && item.classList.contains('assistant'));
     if (rows.at(-1) === row) regenerate();
