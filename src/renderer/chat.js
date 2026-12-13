@@ -2862,7 +2862,10 @@ async function submitPrompt(options) {
       return;
     }
     chatLog.hidden = !liveHistory().length;
-    if (!turn.sendNext && !promptField.value.trim()) {
+    // A message from the phone that was taken back (a limit, an error) does not come back into the computer's field: the phone is told instead.
+    if (options?.fromMobile) {
+      window.relayMobileNotice?.('Wiadomość nie została wysłana: ' + (message || 'odpowiedź nie mogła się rozpocząć') + ' Wyślij ją ponownie.');
+    } else if (!turn.sendNext && !promptField.value.trim()) {
       promptField.value = draft;
       if (!replyTarget) setReplyTarget(replyingTo);
       for (const file of files) addAttachment(file);

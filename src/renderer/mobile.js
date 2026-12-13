@@ -11,6 +11,7 @@
   const imageMode=()=>window.relayImageMode?.active()?window.relayImageMode.state:null;
   const context = () => JSON.stringify([imageMode()?.generator,selectedProvider, selectedModel, mode(),controls?.root(),controls?.options().map(o=>o.value)]);
   const error = (message) => bridge.publish({ error: message });
+  window.relayMobileNotice = (message) => error(message);
   const locked = () =>
     bridge.publish({
       locked: true,
@@ -449,9 +450,8 @@
       if (request.context !== context())
         return error('Zmieniono model lub tryb. Sprawdź ustawienia i wyślij ponownie.');
       if (activeTurn) return error('Poczekaj na zakończenie bieżącej odpowiedzi na komputerze.');
-      if (promptField.value) return error('Wyczyść wpisany tekst w polu wiadomości na komputerze.');
-      if (attachedFiles.size || pendingNotes.size) return error('Na komputerze są już niewysłane załączniki w polu wiadomości.');
-      if (hiddenForNext || silentNext || replyTarget) return error('Anuluj aktywną odpowiedź/tryb w polu wiadomości na komputerze.');
+      if (pendingNotes.size) return error('Na komputerze są już niewysłane notatki w polu wiadomości.');
+      if (hiddenForNext || silentNext) return error('Anuluj aktywny tryb w polu wiadomości na komputerze.');
       if (!selectedModel) return error('Wybierz model przed wysłaniem wiadomości.');
       if (window.relayCurrentLimitHit?.(selectedProvider, selectedModel)) return error('Ten model osiągnął limit. Przełącz model lub poczekaj na reset.');
       if (imageMode()) {
@@ -462,9 +462,19 @@
           return error('Tryb obrazu obsługuje tylko PNG/JPEG/WebP do 6 MB.');
         }
       }
+      // What is typed or attached on the computer is not the phone's business: it is kept aside while the phone's message goes out and put back.
+      const kept = { text: promptField.value, files: [...attachedFiles], reply: replyTarget };
+      if (kept.files.length) { attachedFiles.clear(); attachments.replaceChildren(); }
+      if (kept.reply) setReplyTarget();
+      const putBack = () => {
+        promptField.value = kept.text;
+        for (const file of kept.files) addAttachment(file);
+        if (kept.reply) setReplyTarget(kept.reply);
+        updateComposer();
+      };
       if(request.reply){
         const target=findReply(request.reply);
-        if(!target)return error('Odpowiedź nie jest już dostępna.');
+        if(!target){putBack();return error('Odpowiedź nie jest już dostępna.');}
         const text=String(target.content||'');
         setReplyTarget({text:text.slice(0,1600),preview:text.slice(0,160)});
       }
@@ -475,12 +485,14 @@
           files.forEach(addAttachment);
         } catch (e) {
           clearAttachments();
+          putBack();
           return error(e?.message || 'Nieprawidłowy załącznik.');
         }
       }
       promptField.value = request.text;
       if (imageMode()) {
         void window.relayImageMode.submit(request.text).catch(() => error('Nie udało się wygenerować obrazu.'));
+        putBack();
         bridge.publish({ sent: true, session });
         return snapshot();
       }
@@ -497,8 +509,10 @@
         promptField.value = '';
         clearAttachments();
         setReplyTarget();
+        putBack();
         return error('Nie udało się rozpocząć odpowiedzi na komputerze.');
       }
+      putBack();
       pendingText.set(activeTurn, request.text);
       bridge.publish({ sent: true, session });
     }

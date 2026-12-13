@@ -952,6 +952,15 @@ export function Thread({ relay, back, models, usage, notify }) {
   const insets = useSafeAreaInsets();
   const t = useTheme();
   const modelName = shortModelName((chat.imageName || chat.label || '').replace(/\s*\(.*?\)$/, ''));
+  // What the desktop shows next to the model: the reasoning level, and Fast / Ultracode when they are on.
+  const modelOptions = Array.isArray(chat.options) ? chat.options : [];
+  const reasoningOption = modelOptions.find((o) => o.key === 'reasoning');
+  const effortLabel = reasoningOption ? (reasoningOption.choices?.find((c) => c.value === reasoningOption.value)?.label ?? reasoningOption.value) : '';
+  // The same colour for each level as on the desktop: the more thinking, the hotter.
+  const effortColors = { off: '#8b8b93', minimal: '#9aa8b5', low: '#4ade80', medium: '#60a5fa', high: '#fb923c', xhigh: '#ef4444', max: '#f5c542', ultra: '#8b5cf6', persistent: '#2dd4bf' };
+  const effortColor = effortColors[reasoningOption?.value] ?? t.accent;
+  const fastOn = modelOptions.some((o) => o.key === 'codex-fast' && o.value === true);
+  const ultracodeOn = modelOptions.some((o) => o.key === 'claude-ultracode' && o.value === true);
 
   // Track which rows were already present on initial load so history never animates,
   // while newly sent / streaming messages glide in like Relay Desktop.
@@ -1478,12 +1487,12 @@ export function Thread({ relay, back, models, usage, notify }) {
                           ? modelOpen.interpolate({ inputRange: [0, 1], outputRange: [0, labelW] })
                           : shortModel
                             ? 0
-                            : width * 0.32,
+                            : width * 0.5,
                       }}
                     >
                       <View
                         onLayout={(e) => {
-                          const w = Math.ceil(Math.min(e.nativeEvent.layout.width, width * 0.32));
+                          const w = Math.ceil(Math.min(e.nativeEvent.layout.width, width * 0.5));
                           if (w > 0 && w > labelW) setLabelW(w);
                         }}
                         style={[row, { gap: 4 }]}
@@ -1491,6 +1500,21 @@ export function Thread({ relay, back, models, usage, notify }) {
                         <Label size={13} numberOfLines={1} style={{ maxWidth: width * 0.28 }}>
                           {modelName}
                         </Label>
+                        {!!effortLabel && effortLabel !== 'off' && (
+                          <Label size={13} strong color={effortColor} numberOfLines={1}>
+                            {effortLabel}
+                          </Label>
+                        )}
+                        {fastOn && (
+                          <Label size={13} strong color="#58aaff" numberOfLines={1}>
+                            · Fast
+                          </Label>
+                        )}
+                        {ultracodeOn && (
+                          <Label size={13} strong color="#8b5cf6" numberOfLines={1}>
+                            · Ultracode
+                          </Label>
+                        )}
                       </View>
                     </Animated.View>
                   )}
