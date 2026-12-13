@@ -157,7 +157,9 @@ test('mobile: reports device, usage requests, live updates and final transcript 
   assert.deepEqual(await receive(), { alive: true });
   host.publish({ session: 'one', busy: false, rows: [initial.rows[0], { role:'assistant', text:'done' }] });
   assert.equal((await receive()).rows[1].text, 'done');
-  assert.deepEqual(calls.at(-1), { type: 'usage' });
+  // Pairing also asks the desktop to mark the chat as read, so the usage request is one of the calls, not necessarily the last.
+  for (let wait = 0; wait < 40 && !calls.some(call => call.type === 'usage'); wait++) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.deepEqual(calls.filter(call => call.type === 'usage'), [{ type: 'usage' }]);
   assert.ok(events[0].sent > 0);
 });
 

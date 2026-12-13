@@ -94,11 +94,17 @@ function spawnDetachedTunnel(port, onHost, onFail) {
     clearTimeout(giveUp);
   };
 }
+// The address the phone is told to use on the local network. Virtual adapters (VirtualBox host-only 192.168.56.x, VMware, Hyper-V,
+// Docker, VPNs) also have private addresses that a phone on the Wi-Fi cannot reach, so they are left out and the real network comes first.
 function localAddress() {
+  const virtualName = /^(docker|br-|virbr|veth|tun|tap|wg)|vethernet|vmware|virtualbox|vbox|hyper-v|wsl|tailscale|zerotier|npcap|loopback|vpn/i;
+  const virtualRange = /^(192\.168\.(56|99)\.|169\.254\.)/;
+  const rank = (name, ip) => (/wi-?fi|wlan|wireless/i.test(name) ? 0 : 1) * 10 + (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : 2);
   return Object.entries(require('node:os').networkInterfaces())
-    .filter(([name]) => !/^(docker|br-|virbr|veth|tun|tap|wg)/.test(name))
-    .flatMap(([, addresses]) => addresses || [])
-    .find((a) => !a.internal && privateIp(a.address))?.address;
+    .filter(([name]) => !virtualName.test(name))
+    .flatMap(([name, addresses]) => (addresses || []).map((a) => ({ ...a, name })))
+    .filter((a) => !a.internal && a.family === 'IPv4' && privateIp(a.address) && !virtualRange.test(a.address))
+    .sort((x, y) => rank(x.name, x.address) - rank(y.name, y.address))[0]?.address;
 }
 const secret = () => randomBytes(32).toString('hex');
 
