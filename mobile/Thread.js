@@ -42,6 +42,8 @@ import { ComposerInfo, LimitPopover } from './ComposerInfo';
 import { AttachmentTray, FileCard, ImageGallery, UserImages } from './Files';
 import { mathMarkup } from './math';
 import { MathAnswer } from './MathAnswer';
+import { Visual } from './Visual';
+import { ApprovalCard, QuestionCard } from './Asks';
 import { CompactBanner, HandoffDivider, InterruptedDivider, LimitBanner, ScrollLatestPill } from './Notices';
 import {
   AnimatedChevron,
@@ -883,6 +885,9 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
         !!item.text && <Answer text={item.text} live={live} />
       )}
       {imgs.length > 0 && <ImageGallery cards={imgs} fetchPart={fetchPart} />}
+      {(item.visuals || []).map((spec, i) => (
+        <Visual key={i} spec={spec} />
+      ))}
       {others.map((card) => (
         <FileCard key={card.id} card={card} fetchPart={fetchPart} />
       ))}
@@ -985,7 +990,7 @@ function FileChip({ name, size }) {
   );
 }
 
-export function Thread({ relay, back, models, usage, notify }) {
+export function Thread({ relay, multi, back, models, usage, notify }) {
   const { chat, act, quote, fetchPart } = relay;
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -1406,6 +1411,8 @@ export function Thread({ relay, back, models, usage, notify }) {
               Image · {chat.imageName}
             </Label>
           )}
+          <ApprovalCard approval={chat.approval} act={relay.act} />
+          <QuestionCard question={chat.question} act={relay.act} />
           {!!relay.reply && (
             <Enter axis="y" distance={6} duration={200}>
               <Tap onPress={() => relay.quote(null)} style={[row, { padding: 10 }]}>
@@ -1502,7 +1509,7 @@ export function Thread({ relay, back, models, usage, notify }) {
                   }}
                 />
                 <Tap
-                  label={'Choose model · ' + (chat.label || 'Models')}
+                  label={'Choose model · ' + [chat.label || 'Models', effortLabel && effortLabel !== 'off' ? effortLabel : '', fastOn ? 'Fast' : '', ultracodeOn ? 'Ultracode' : ''].filter(Boolean).join(' ')}
                   onPress={() => {
                     if (!relay.pending) models();
                   }}
@@ -1516,49 +1523,7 @@ export function Thread({ relay, back, models, usage, notify }) {
                   ]}
                 >
                   <Mark item={chat} size={18} />
-                  {width >= 350 && (
-                    <Animated.View
-                      style={{
-                        overflow: 'hidden',
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        opacity: modelFade,
-                        marginLeft: modelOpen.interpolate({ inputRange: [0, 1], outputRange: [0, 5] }),
-                        maxWidth: labelW
-                          ? modelOpen.interpolate({ inputRange: [0, 1], outputRange: [0, labelW] })
-                          : shortModel
-                            ? 0
-                            : width * 0.5,
-                      }}
-                    >
-                      <View
-                        onLayout={(e) => {
-                          const w = Math.ceil(Math.min(e.nativeEvent.layout.width, width * 0.5));
-                          if (w > 0 && w > labelW) setLabelW(w);
-                        }}
-                        style={[row, { gap: 4 }]}
-                      >
-                        <Label size={13} numberOfLines={1} style={{ maxWidth: width * 0.28 }}>
-                          {modelName}
-                        </Label>
-                        {!!effortLabel && effortLabel !== 'off' && (
-                          <Label size={13} strong color={effortColor} numberOfLines={1}>
-                            {effortLabel}
-                          </Label>
-                        )}
-                        {fastOn && (
-                          <Label size={13} strong color="#58aaff" numberOfLines={1}>
-                            · Fast
-                          </Label>
-                        )}
-                        {ultracodeOn && (
-                          <Label size={13} strong color="#8b5cf6" numberOfLines={1}>
-                            · Ultracode
-                          </Label>
-                        )}
-                      </View>
-                    </Animated.View>
-                  )}
+                  {/* Only the model's icon: its name, level, Fast and Ultracode are in the label read out by the screen reader. */}
                   <View style={{ marginLeft: 3 }}>
                     <ChevronDown size={13} color={t.muted} />
                   </View>
@@ -1599,7 +1564,7 @@ export function Thread({ relay, back, models, usage, notify }) {
               </View>
             </View>
           </View>
-          <ComposerInfo relay={relay} usage={usage} models={models} onToggleLimits={() => setLimitsOpen((v) => !v)} />
+          <ComposerInfo relay={relay} multi={multi} usage={usage} models={models} onToggleLimits={() => setLimitsOpen((v) => !v)} />
           {inset > 0 && <View style={{ height: inset }} />}
         </View>
       </View>

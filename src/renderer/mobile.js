@@ -152,6 +152,38 @@
       exit: item.exit,
     }));
   }
+  // What the AI is waiting for from the user: permission for a command or a change, or answers to its questions. The phone shows both
+  // and sends the decision back, so a reply never stands still until someone is at the computer.
+  function diffText(diff) {
+    if (!diff) return '';
+    const NL = String.fromCharCode(10);
+    if (!diff.hunks) return ['Before', String(diff.before ?? ''), 'After', String(diff.after ?? '')].join(NL).slice(0, 4000);
+    return diff.hunks.map((hunk) => ['@@ -' + hunk.oldStart + ',' + hunk.oldLines + ' +' + hunk.newStart + ',' + hunk.newLines + ' @@', ...hunk.lines].join(NL)).join(NL).slice(0, 4000);
+  }
+  function approvalState() {
+    const a = activeTurn?.approval;
+    if (!a?.id) return undefined;
+    return {
+      id: String(a.id),
+      title: String(a.title ?? 'Approval needed').slice(0, 160),
+      kind: a.kind === 'code-mode' ? 'code-mode' : 'action',
+      subject: String(a.subject ?? '').slice(0, 300),
+      preview: typeof a.preview === 'string' ? a.preview.slice(0, 4000) : '',
+      diff: diffText(a.diff),
+    };
+  }
+  function questionState() {
+    const q = activeTurn?.question;
+    if (!q?.id || !Array.isArray(q.questions)) return undefined;
+    return {
+      id: String(q.id),
+      questions: q.questions.slice(0, 5).map((item) => ({
+        question: String(item.question ?? '').slice(0, 300),
+        multi: item.multi_select === true,
+        options: (item.options ?? []).slice(0, 8).map((o) => ({ label: String(o.label ?? '').slice(0, 200), description: String(o.description ?? '').slice(0, 300) })),
+      })),
+    };
+  }
   function row(m) {
     const entry = { role: m.role, text: String(m.promptText ?? m.content ?? '').slice(0, 24000) };
     if (m.role === 'assistant' && m.trajectory) {
@@ -163,6 +195,11 @@
         stopped: !!m.interrupted,
         ...(thinkText ? { thinking: true, detail: thinkText } : {}),
       };
+    }
+    // Charts, slides, quizzes, diagrams and simulations the AI drew (show_visual): the phone draws them with the same code.
+    if(m.role==='assistant'&&Array.isArray(m.visuals)&&m.visuals.length){
+      const specs=m.visuals.filter(v=>v&&typeof v==='object'&&JSON.stringify(v).length<=400000).slice(0,8);
+      if(specs.length)entry.visuals=specs;
     }
     if(controls){
       entry.key=mobileFiles.key(m);
@@ -301,12 +338,15 @@
       context: context(),
       busy: Boolean(activeTurn),
       turn: activeTurn?.id,
+      approval: approvalState(),
+      question: questionState(),
       rows,
     });
   }
   async function handle(request) {
     if (privateView()) return locked();
-    const { type, session, model, provider } = request;
+    const { type, model, provider } = request;
+    let { session } = request;
     if (type === 'read') {
       lastRead = Date.now();
       return snapshot();
@@ -387,6 +427,20 @@
       publishSessions();
       return snapshot();
     }
+    // A chat opened with "+" on the phone does not exist here yet: it is made now, with the first message.
+    if (type === 'send' && session === '__new__') {
+      if (activeTurn) return error('Poczekaj na zakończenie bieżącej odpowiedzi na komputerze.');
+      const previous = currentConversation;
+      if (typeof window !== 'undefined' && typeof window.relayTabs?.open === 'function') {
+        window.relayTabs.open('code');
+      } else {
+        const target = { title: defaultTitle, updatedAt: Date.now(), mode: 'code' };
+        selectConversation(target);
+      }
+      if (currentConversation === previous) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
+      session = id(currentConversation);
+      request = { ...request, session, context: context() };
+    }
     if (session !== id(currentConversation)) return error('Zmieniono sesję na komputerze. Spróbuj ponownie.');
     if(type==='download'||type==='thumbnail'){
       const owner=currentConversation,root=currentProject();
@@ -444,6 +498,28 @@
       chooseModel(model, provider);
     } else if (type === 'stop') {
       if (activeTurn && request.turn === activeTurn.id) stopActiveTurn();
+    } else if (type === 'approve') {
+      const pending = activeTurn?.approval;
+      if (!pending || String(pending.id) !== request.id) return error('Nic nie czeka teraz na zatwierdzenie.');
+      if (pending.kind === 'code-mode' && request.allowed) activeTurn.continueInCode = true;
+      resolveApproval(request.allowed === true, activeTurn);
+    } else if (type === 'answer') {
+      const turn = activeTurn;
+      const pending = turn?.question;
+      if (!pending || String(pending.id) !== request.id) return error('Nic nie czeka teraz na odpowiedź.');
+      if (request.skipped) resolveQuestion(turn, true);
+      else {
+        // Only answers that exist (an option of the question, or free text) are taken over.
+        pending.questions.forEach((item, index) => {
+          const given = request.answers?.[item.question];
+          if (given === undefined) return;
+          const labels = new Set((item.options ?? []).map((o) => o.label));
+          const values = (Array.isArray(given) ? given : [given]).map(String);
+          pending.selections[index] = new Set(values.filter((value) => labels.has(value)));
+          pending.custom[index] = values.filter((value) => !labels.has(value)).join(', ');
+        });
+        resolveQuestion(turn, false);
+      }
     } else if (type === 'resume') {
       if (activeTurn || typeof resumeInterrupted !== 'function' || !resumeInterrupted()) {
         return error('Nie można teraz wznowić odpowiedzi.');

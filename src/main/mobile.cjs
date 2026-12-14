@@ -295,7 +295,7 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
         } catch(e){ invalid(e.message); }
         return;
       }
-      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'rename', 'model', 'send', 'stop'].includes(type))
+      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'rename', 'model', 'send', 'stop', 'approve', 'answer'].includes(type))
         return invalid();
       if (Date.now() < next.get(type))
         return socket.writeFrame(JSON.stringify({ error: 'Spróbuj ponownie za chwilę.' }));
@@ -346,6 +346,26 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
       } else if (type === 'stop') {
         if (!field(msg.turn)) return invalid();
         action.turn = msg.turn;
+      } else if (type === 'approve') {
+        // The user's decision on a command or a change the AI asked permission for.
+        if (!field(msg.id) || typeof msg.allowed !== 'boolean') return invalid();
+        Object.assign(action, { id: msg.id, allowed: msg.allowed });
+      } else if (type === 'answer') {
+        // The user's answers to the questions the AI asked (or "skip").
+        if (!field(msg.id)) return invalid();
+        action.id = msg.id;
+        if (msg.skipped === true) action.skipped = true;
+        else {
+          const entries = Object.entries(msg.answers && typeof msg.answers === 'object' && !Array.isArray(msg.answers) ? msg.answers : {});
+          if (!entries.length || entries.length > 5) return invalid();
+          const answers = {};
+          for (const [question, value] of entries) {
+            const list = Array.isArray(value) ? value : [value];
+            if (!field(question) || list.length > 8 || list.some((item) => !(typeof item === 'string' && item.length > 0 && item.length <= 512))) return invalid();
+            answers[question] = value;
+          }
+          action.answers = answers;
+        }
       }
       onRequest(action);
     });
@@ -569,7 +589,8 @@ function attachMobile(parent, pagePath) {
   let deadSince = 0;
   const watch = setInterval(() => {
     if (!trusted()) return;
-    if (link && link.server.listening) { deadSince = 0; return; }
+    // A WebSocketServer has no 'listening' flag: it is up while it has an address.
+    if (link && link.server.address()) { deadSince = 0; return; }
     if (link) {
       deadSince ||= Date.now();
       if (Date.now() - deadSince < 20000) return;

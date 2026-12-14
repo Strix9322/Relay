@@ -313,6 +313,13 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
 
   function open(item) {
     if (!chat) return;
+    // "+": an empty thread on the phone. The computer is told about it when the first message is sent.
+    if (!item) {
+      relay.startFresh();
+      wait(null);
+      return go('Thread');
+    }
+    relay.endFresh();
     if (item?.id === chat.session) {
       wait(null);
       return go('Thread');
@@ -361,6 +368,7 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
               go('Usage');
             }}
             relay={relay}
+            multi={multi}
             back={() => {
               setReturnToThread(false);
               go('Chats');

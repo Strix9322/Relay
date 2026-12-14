@@ -173,3 +173,30 @@ test('mobile: all desktop themes have a corresponding mobile palette', () => {
     assert.notEqual(palette.bg, palette.text);
   }
 });
+
+test('mobile: approvals and answers to the AI\'s questions are accepted only in their exact shape', { timeout: 5000 }, async t => {
+  const calls = [];
+  const host = mobileServer(req => calls.push(req), () => {}, null, undefined, () => {});
+  t.after(() => host.close());
+  await once(host.server, 'listening');
+  const ws = new WebSocket('ws://127.0.0.1:' + host.server.address().port + '/mobile');
+  await once(ws, 'open');
+  const receive = async () => JSON.parse((await once(ws, 'message'))[0]);
+  ws.send(JSON.stringify({ ticket: host.ticket, device: 'Phone' }));
+  await receive();
+  host.publish({ session: 's1', context: 'c', rows: [] });
+  await receive();
+  const send = async message => { ws.send(JSON.stringify({ session: 's1', ...message })); await new Promise(resolve => setTimeout(resolve, 200)); };
+  await send({ type: 'approve', id: 'a1', allowed: true });
+  await send({ type: 'approve', id: 'a1', allowed: 'yes' });
+  await send({ type: 'answer', id: 'q1', answers: { 'Which?': 'One', 'Many?': ['A', 'B'] } });
+  await send({ type: 'answer', id: 'q1', answers: { 'Which?': 5 } });
+  await send({ type: 'answer', id: 'q1', answers: {} });
+  await send({ type: 'answer', id: 'q1', skipped: true });
+  const kinds = calls.filter(call => call.type === 'approve' || call.type === 'answer');
+  assert.deepEqual(kinds, [
+    { type: 'approve', session: 's1', id: 'a1', allowed: true },
+    { type: 'answer', session: 's1', id: 'q1', answers: { 'Which?': 'One', 'Many?': ['A', 'B'] } },
+    { type: 'answer', session: 's1', id: 'q1', skipped: true },
+  ]);
+});

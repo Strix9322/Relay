@@ -8,6 +8,8 @@ import { wire } from './wire';
 const model = Device.modelName || Device.deviceName;
 export const device = model === '2311DRK48G' ? 'POCO X6 Pro' : model || Platform.OS;
 const EMPTY_FILES = [];
+// The id of a chat that does not exist on the computer yet.
+const NEW_SESSION = '__new__';
 
 function sameRow(a, b) {
   if (a === b) return true;
@@ -48,7 +50,11 @@ export function useRelay(input) {
   const pairing = input?.pairing || input;
   const hideDeviceName = Boolean(input?.hideDeviceName);
   const onSessionKey = input?.onSessionKey;
-  const [chat, setChat] = useState(null);
+  const [liveChat, setChat] = useState(null);
+  // "New chat" opens an empty thread on the phone only. The computer gets a new session when the first message is sent.
+  const [fresh, setFresh] = useState(false);
+  const freshRef = useRef(false);
+  const freshBase = useRef(null);
   const [status, setStatus] = useState('Connecting…');
   const [transport, setTransport] = useState('');
   const [error, setError] = useState('');
@@ -68,6 +74,19 @@ export function useRelay(input) {
   const hasChat = useRef(false);
   const onKeyRef = useRef(onSessionKey);
   onKeyRef.current = onSessionKey;
+  const chat = useMemo(
+    () => (fresh && liveChat ? { ...liveChat, session: NEW_SESSION, title: 'New session', rows: [], busy: false, turn: undefined, approval: undefined, question: undefined, tasks: undefined, stats: [], live: undefined } : liveChat),
+    [fresh, liveChat],
+  );
+  const startFresh = useCallback(() => {
+    freshBase.current = liveChat?.session ?? null;
+    freshRef.current = true;
+    setFresh(true);
+  }, [liveChat?.session]);
+  const endFresh = useCallback(() => {
+    freshRef.current = false;
+    setFresh(false);
+  }, []);
   const [replies,setReplies]=useState({});
   const reply=replies[chat?.session];
   const quote=useCallback(item=>setReplies(prev=>({...prev,[chat?.session]:item})),[chat?.session]);
@@ -230,6 +249,13 @@ export function useRelay(input) {
               : prev,
           );
         } else if (msg.rows) {
+          if (freshRef.current && msg.session !== freshBase.current) {
+            freshRef.current = false;
+            setFresh(false);
+            setDrafts((prev) => ({ ...prev, [NEW_SESSION]: '' }));
+            setAttachments((prev) => ({ ...prev, [NEW_SESSION]: [] }));
+            setReplies((prev) => ({ ...prev, [NEW_SESSION]: null }));
+          }
           hasChat.current = true;
           attempts = 0;setStatus('');
           setChat(prev=>{
@@ -285,9 +311,10 @@ export function useRelay(input) {
   const act=useCallback((action)=>{
     if (socket.current?.ws.readyState !== 1) return false;
     setError('');
-    socket.current.send({ ...action, session: chat?.session });
+    // Only the first message of a new chat belongs to the chat that does not exist yet; everything else (a model, a setting, a list) is the computer's current one.
+    socket.current.send({ ...action, session: fresh && action.type !== 'send' ? liveChat?.session : chat?.session });
     return true;
-  },[chat?.session]);
+  },[chat?.session, fresh, liveChat?.session]);
   const draft = drafts[chat?.session] || '';
   const files = attachments[chat?.session] || EMPTY_FILES;
   const saveFiles = useCallback(
@@ -356,6 +383,8 @@ export function useRelay(input) {
       pending,
       act,
       submit,
+      startFresh,
+      endFresh,
       draft,
       setDraft,
       dismiss,
@@ -382,6 +411,8 @@ export function useRelay(input) {
       pending,
       act,
       submit,
+      startFresh,
+      endFresh,
       draft,
       setDraft,
       dismiss,
