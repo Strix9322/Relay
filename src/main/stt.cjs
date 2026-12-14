@@ -21,7 +21,7 @@ const MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggm
 const MODEL_SIZE = 190085487;
 const MAX_WAV = 40 * 1024 * 1024;
 
-function attachStt(contents, pagePath) {
+function attachStt(contents, pagePath, cliAgents) {
   const pageUrl = pathToFileURL(pagePath).href;
   const root = () => path.join(app.getPath('userData'), 'whisper');
   const cli = () => process.platform === 'win32' ? path.join(root(), 'bin', 'Release', 'whisper-cli.exe') : path.join(root(), 'bin', 'whisper-cli');
@@ -29,6 +29,8 @@ function attachStt(contents, pagePath) {
   const supported = (process.platform === 'win32' && process.arch === 'x64') || process.platform === 'linux';
   let installing = null;
   let running = null;
+  let nativeRun = null;
+  let claudeVoice = null;
 
   const allow = ({ senderFrame }) => {
     if (senderFrame?.parent !== null || senderFrame.url !== pageUrl) throw new Error('Invalid speech request.');
@@ -122,11 +124,20 @@ function attachStt(contents, pagePath) {
   // Whisper writes marks such as [BLANK_AUDIO] or (music) for silence and noise; they are not words.
   const clean = (text) => text.replace(/\[(?:BLANK_AUDIO|MUZYKA|MUSIC|SILENCE)[^\]]*\]|\((?:music|muzyka|silence|cisza)[^)]*\)|\[[^\]]{0,30}\]/gi, ' ').replace(/\s+/g, ' ').trim();
 
-  async function transcribe(bytes, language) {
-    if (!installed()) throw new Error('The speech recognition is not installed yet.');
+  async function transcribe(bytes, language, engine) {
+    if (nativeRun || running) throw new Error('Speech recognition is already running.');
+    if (!ArrayBuffer.isView(bytes) && !(bytes instanceof ArrayBuffer)) throw new Error('The recording is not valid.');
     const data = Buffer.from(bytes);
     if (data.length < 1000 || data.length > MAX_WAV || data.toString('latin1', 0, 4) !== 'RIFF' || data.toString('latin1', 8, 12) !== 'WAVE') throw new Error('The recording is not valid.');
     const lang = typeof language === 'string' && /^(auto|[a-z]{2})$/.test(language) ? language : 'auto';
+    if (['codex', 'antigravity'].includes(engine?.provider)) {
+      const controller = new AbortController();
+      nativeRun = controller;
+      try {
+        return await cliAgents.dictate(data, engine, lang, AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]));
+      } finally { nativeRun = null; }
+    }
+    if (!installed()) throw new Error('The speech recognition is not installed yet.');
     const base = path.join(os.tmpdir(), 'relay-dictation-' + crypto.randomUUID());
     await fs.writeFile(base + '.wav', data, { mode: 0o600 });
     try {
@@ -156,8 +167,40 @@ function attachStt(contents, pagePath) {
 
   contents.ipc.handle('stt:status', (event) => { allow(event); return status(); });
   contents.ipc.handle('stt:install', async (event) => { allow(event); return install(); });
-  contents.ipc.handle('stt:transcribe', async (event, bytes, language) => { allow(event); return transcribe(bytes, language); });
-  contents.ipc.handle('stt:cancel', (event) => { allow(event); running?.kill(); return true; });
+  contents.ipc.handle('stt:engine', (event, provider, model) => {
+    allow(event);
+    return cliAgents.dictationModel(provider, typeof model === 'string' ? model : '');
+  });
+  contents.ipc.handle('stt:claude-start', async (event, language) => {
+    allow(event);
+    if (nativeRun || running) throw new Error('Speech recognition is already running.');
+    const controller = new AbortController();
+    nativeRun = controller;
+    const lang = typeof language === 'string' && /^[a-z]{2}$/.test(language) ? language : app.getLocale().split('-')[0];
+    try { claudeVoice = await cliAgents.startDictation(lang, controller.signal); }
+    catch (error) { if (nativeRun === controller) nativeRun = null; throw error; }
+  });
+  contents.ipc.handle('stt:claude-stop', async (event) => {
+    allow(event);
+    if (!claudeVoice) return { text: '' };
+    const controller = nativeRun;
+    const voice = claudeVoice;
+    claudeVoice = null;
+    try { return await voice.finish(); }
+    finally { if (nativeRun === controller) nativeRun = null; }
+  });
+  contents.ipc.handle('stt:transcribe', async (event, bytes, language, engine) => { allow(event); return transcribe(bytes, language, engine); });
+  const cancel = () => {
+    running?.kill();
+    nativeRun?.abort();
+    if (claudeVoice) {
+      claudeVoice.close();
+      claudeVoice = null;
+      nativeRun = null;
+    }
+  };
+  contents.ipc.handle('stt:cancel', (event) => { allow(event); cancel(); return true; });
+  contents.once('destroyed', cancel);
   return { clean, status };
 }
 

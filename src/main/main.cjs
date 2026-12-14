@@ -24,7 +24,6 @@ const { attachEditorRunner } = require('./editor-runner.cjs');
 const { attachWhiteboard } = require('./whiteboard-bridge.cjs');
 const { attachVm } = require('./vm.cjs');
 const { attachHistory } = require('./history-store.cjs');
-const { attachStt } = require('./stt.cjs');
 const { attachUi } = require('./ui-control.cjs');
 const { attachComputer } = require('./computer-use.cjs');
 const { attachUpdater } = require('./updater.cjs');
@@ -150,7 +149,6 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
   attachProcesses(window.webContents, pagePath, getWorkspace);
   attachEditorRunner(window.webContents, pagePath, getWorkspace);
   const whiteboard = attachWhiteboard(window.webContents, pagePath);
-  attachStt(window.webContents, pagePath);
   const ui = attachUi(window.webContents, pagePath);
   const vm = attachVm(window.webContents, pagePath);
   if (!editorFile) vmShutdown = vm.shutdown;

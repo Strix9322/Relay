@@ -754,6 +754,7 @@
 :root[data-light] .vm-bar .icon-button { border: 0; background: transparent; color: var(--text-muted); }
 :root[data-light] .vm-bar .icon-button:hover { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] #microphone.recording { color: hsl(0 85% 43%); background: color-mix(in srgb, hsl(0 85% 43%) 14%, transparent); }
+:root[data-light] #microphone.working i { border: 2px solid currentColor; border-top-color: transparent; }
 :root[data-light] .step-tool { color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
 :root[data-light] .step-tool + .step-target { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-light] .vm-bar { border-bottom: 1px solid var(--line); background: transparent; }
@@ -2446,6 +2447,7 @@
 :root[data-palette] .vm-bar .icon-button { border: 0; background: transparent; color: var(--text-muted); }
 :root[data-palette] .vm-bar .icon-button:hover { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] #microphone.recording { color: rgb(255 93 93); background: color-mix(in srgb, rgb(255 93 93) 14%, transparent); }
+:root[data-palette] #microphone.working i { border: 2px solid currentColor; border-top-color: transparent; }
 :root[data-palette] .step-tool { color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
 :root[data-palette] .step-tool + .step-target { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-palette] .vm-bar { border-bottom: 1px solid var(--line); background: transparent; }

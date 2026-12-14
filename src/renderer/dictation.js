@@ -1,5 +1,4 @@
 // The microphone button: click to start speaking, click again to stop; the words are written into the message box.
-// The recognition (Whisper) runs on this computer; the first use downloads it (about 200 MB).
 (() => {
   const button = document.getElementById('microphone');
   const field = document.getElementById('prompt');
@@ -12,6 +11,9 @@
   let chunks = [];
   let cancelled = false;
   let insertResult;
+  let engine;
+  let owner;
+  let ownerMode;
   let limitTimer;
   let tickTimer;
   let startedAt = 0;
@@ -86,41 +88,100 @@
   }
 
   async function begin() {
+    show('working', 'Preparing microphone…');
     try {
-      await ensureInstalled();
+      engine = null;
+      const choice = settingsControls['dictation-engine'].value;
+      const provider = choice === 'harness' ? selectedProvider : choice;
+      if (['codex', 'antigravity', 'claude'].includes(provider) && !owner?.incognito) {
+        engine = await stt.engine(provider, provider === selectedProvider ? selectedModel : '').catch(() => null);
+      }
+      if (cancelled) { show('idle'); return; }
+      if (engine?.provider === 'claude') {
+        try {
+          show('working', 'Opening Claude Code dictation…');
+          await stt.startClaude(settingsControls['dictation-language'].value);
+          if (cancelled) { await stt.cancel(); show('idle'); return; }
+          recording('Claude Code is listening… click to stop (Esc cancels)');
+          return;
+        } catch (error) {
+          if (cancelled) { show('idle'); return; }
+          engine = null;
+          toast(String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') + ' Using local Whisper.', 'info');
+        }
+      }
+      if (!engine) await ensureInstalled();
+      if (cancelled) { show('idle'); return; }
       stream = await navigator.mediaDevices.getUserMedia({ audio: window.relayMicConstraints?.() ?? { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+      if (cancelled) { release(); show('idle'); return; }
     } catch (error) {
       release();
       show('idle');
-      if (!error.quiet) toast(error.name === 'NotAllowedError' || error.name === 'NotFoundError' ? 'No microphone is available, or the system does not allow Relay to use it (check the microphone permission in your system settings).' : String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+      if (!cancelled && !error.quiet) toast(error.name === 'NotAllowedError' || error.name === 'NotFoundError' ? 'No microphone is available, or the system does not allow Relay to use it (check the microphone permission in your system settings).' : String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
       return;
     }
     chunks = [];
-    cancelled = false;
     recorder = new MediaRecorder(stream);
     recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
     recorder.onstop = finish;
     recorder.start(250);
+    recording('Recording… click to stop (Esc cancels)');
+  }
+
+  function recording(title) {
     startedAt = Date.now();
-    show('recording', 'Recording… click to stop (Esc cancels)');
+    show('recording', title);
     tickTimer = setInterval(() => { button.title = 'Recording ' + Math.round((Date.now() - startedAt) / 1000) + ' s… click to stop (Esc cancels)'; }, 1000);
     limitTimer = setTimeout(stop, 5 * 60 * 1000);
   }
 
-  function stop() { if (recorder?.state === 'recording') recorder.stop(); }
+  function stop() {
+    if (engine?.provider === 'claude') void finishClaude();
+    else if (recorder?.state === 'recording') recorder.stop();
+  }
+
+  function deliver(text) {
+    if (cancelled) return;
+    if (!text) { toast('No speech heard.', 'info'); return; }
+    if (!insertResult && (owner !== currentConversation || ownerMode !== composer.dataset.mode)) {
+      const targetDrafts = owner === currentConversation ? drafts : (owner.drafts ??= {});
+      targetDrafts[ownerMode] = [targetDrafts[ownerMode], text].filter(Boolean).join(' ');
+      toast('Transcript saved to the original chat draft.', 'info');
+    } else (insertResult ?? insert)(text);
+  }
+
+  async function finishClaude() {
+    release();
+    show('working', 'Finishing Claude Code dictation…');
+    try { deliver((await stt.stopClaude()).text); }
+    catch (error) { if (!cancelled) toast(String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+    finally { show('idle'); }
+  }
 
   async function finish() {
     const blob = new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' });
     release();
     if (cancelled) { show('idle'); return; }
-    show('working', 'Recognising speech…');
+    show('working', engine ? 'Transcribing with ' + (engine.provider === 'codex' ? 'Codex' : 'Antigravity') + '…' : 'Recognising speech…');
     try {
       const { bytes, peak, seconds } = await toWav(blob);
+      if (cancelled) return;
       if (seconds < 0.4 || peak < 0.01) { toast('No speech heard.', 'info'); return; }
-      const { text } = await stt.transcribe(bytes, (() => { try { return JSON.parse(localStorage.getItem('relay.settings.v1'))?.['dictation-language'] || 'auto'; } catch { return 'auto'; } })());
-      if (text) (insertResult ?? insert)(text); else toast('No speech heard.', 'info');
+      if (engine && owner?.incognito) {
+        engine = null;
+        await ensureInstalled();
+        if (cancelled) return;
+      }
+      const language = settingsControls['dictation-language'].value;
+      const { text } = await stt.transcribe(bytes, language, engine).catch(async (error) => {
+        if (!engine || cancelled || !(await stt.status()).installed || cancelled) throw error;
+        show('working', 'Recognising speech locally…');
+        toast('Harness transcription failed. Using local Whisper for this recording.', 'info');
+        return stt.transcribe(bytes, language);
+      });
+      deliver(text);
     } catch (error) {
-      toast('Speech recognition failed: ' + String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+      if (!cancelled) toast('Speech recognition failed: ' + String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     } finally {
       show('idle');
     }
@@ -128,6 +189,9 @@
 
   function toggle(target) {
     if (state === 'idle') {
+      cancelled = false;
+      owner = currentConversation;
+      ownerMode = composer.dataset.mode;
       insertResult = target;
       void begin();
     } else if (state === 'recording') stop();
@@ -135,7 +199,15 @@
   window.relayDictation = { toggle, state: () => state };
   button.addEventListener('click', () => toggle());
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && state === 'recording') { cancelled = true; stop(); event.stopPropagation(); }
+    if (event.key !== 'Escape' || state === 'idle') return;
+    cancelled = true;
+    if (state === 'recording' && engine?.provider === 'claude') {
+      release();
+      show('working', 'Cancelling dictation…');
+      void stt.cancel().catch(() => {}).finally(() => show('idle'));
+    } else if (state === 'recording') stop();
+    else void stt.cancel().catch(() => {});
+    event.stopPropagation();
   }, true);
   stt.onProgress?.((value) => { if (state === 'working') button.title = (value.stage || 'Downloading…') + ' ' + (value.percent ?? 0) + '%'; });
 

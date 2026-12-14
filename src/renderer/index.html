@@ -114,7 +114,7 @@
       <div class="titlebar-content">
         <button type="button" id="app-menu" class="icon-button" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" title="Menu"><i class="ph ph-list" aria-hidden="true"></i></button>
         <button type="button" id="tab-overview" class="icon-button" aria-label="All tabs" aria-haspopup="menu" aria-expanded="false" title="All tabs"><i class="ph ph-squares-four" aria-hidden="true"></i></button>
-        <div id="tab-strip" class="tab-strip" role="tablist" aria-label="Open tabs"></div>
+        <div class="tab-strip-frame"><div id="tab-strip" class="tab-strip" role="tablist" aria-label="Open tabs"></div></div>
         <button type="button" id="tab-add" class="icon-button" aria-label="New tab" aria-haspopup="menu" aria-expanded="false" title="New tab (Ctrl+T)"><i class="ph ph-plus" aria-hidden="true"></i></button>
         <span class="titlebar-spacer"></span>
         <!-- The old title-bar controls are still what the rest of the app clicks and reads; the tabs drive them. -->
@@ -871,7 +871,7 @@
 
         <section class="settings-section" data-section="voice" hidden>
           <h3>Voice</h3>
-          <p class="section-intro">Dictation turns speech into text with Whisper, on this computer. Nothing is sent anywhere.</p>
+          <p class="section-intro">Dictation inserts text into the composer. Whisper runs on this computer. Harness recognition sends the recording to the selected service.</p>
           <h4 class="subsection-title">Microphone</h4>
           <div class="settings-card">
             <label class="setting-row"><span>Input device<small id="mic-note">The microphone dictation records from.</small></span><select id="mic-device"><option value="">System default</option></select></label>
@@ -882,7 +882,10 @@
           </div>
           <h4 class="subsection-title">Dictation</h4>
           <div class="settings-card">
-            <label class="setting-row"><span>Dictation language<small>Automatic recognizes the language each time; a fixed one is more accurate.</small></span>
+            <label class="setting-row"><span>Recognition engine<small>Follow the chat’s harness when it accepts recordings. You can also use one recognition engine across all chats. Whisper handles unsupported harnesses and private chats.</small></span>
+              <select id="dictation-engine"><option value="whisper">Whisper (local)</option><option value="harness">Follow the active harness</option><option value="claude">Claude Code in all chats</option><option value="codex">Codex in all chats</option><option value="antigravity">Antigravity in all chats</option></select>
+            </label>
+            <label class="setting-row"><span>Dictation language<small>Automatic detects the spoken language. Claude Code uses the system language in Automatic.</small></span>
               <select id="dictation-language"><option value="auto">Automatic</option><option value="pl">Polish</option><option value="en">English</option><option value="de">German</option><option value="fr">French</option><option value="es">Spanish</option><option value="it">Italian</option><option value="uk">Ukrainian</option><option value="ru">Russian</option><option value="cs">Czech</option><option value="nl">Dutch</option><option value="pt">Portuguese</option></select>
             </label>
             <div class="setting-row"><span>Speech recognition<small id="stt-status">Checking…</small></span><button type="button" id="stt-install" class="action-button" hidden>Download (about 200 MB)</button></div>

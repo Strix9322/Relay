@@ -135,7 +135,7 @@ async function probe({ binary, env, cwd }) {
 // The CLI counts what came from the cache apart; everywhere in Relay the input is the whole of it.
 const inputOf = (usage) => (usage.inputTokens ?? 0) + (usage.cachedReadTokens ?? 0) + (usage.cachedWriteTokens ?? 0);
 
-async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks, helpers }) {
+async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio, resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks, helpers }) {
   signal.throwIfAborted();
   const connection = open(binary, env, cwd);
   let sessionId = resumeId;
@@ -228,6 +228,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resum
   };
   try {
     const info = await connection.start();
+    if (audio && info.agentCapabilities?.promptCapabilities?.audio !== true) throw new Error('This Antigravity version does not accept recordings.');
     const mcpServers = mcp ? [{ name: 'relay', command: mcp.command, args: mcp.args, env: Object.entries(mcp.env).map(([name, value]) => ({ name, value: String(value) })) }] : [];
     if (resumeId) {
       await connection.call(info.agentCapabilities?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId, cwd, mcpServers }, 60000);
@@ -239,7 +240,9 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resum
     onSession?.(sessionId);
     const text = [!resumeId && instructions, prompt].filter(Boolean).join('\n\n');
     let result = await connection.call('session/prompt', { sessionId, prompt: [
-      ...images.map((data) => ({ type: 'image', mimeType: mimeOf(data), data })), { type: 'text', text }] }, 0);
+      ...images.map((data) => ({ type: 'image', mimeType: mimeOf(data), data })),
+      ...(audio ? [{ type: 'audio', mimeType: 'audio/wav', data: audio }] : []),
+      { type: 'text', text }] }, 0);
     signal.throwIfAborted();
     if (!content && Array.isArray(result?.content)) {
       const fallback = textOf(result.content);
@@ -247,7 +250,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resum
     }
     // If Antigravity stopped after thinking or a rejected tool call without emitting text, nudge it once inside the same session
     // so its reasoning is not thrown away.
-    if (!content && result?.stopReason !== 'refusal' && !signal.aborted && sessionId) {
+    if (!audio && !content && result?.stopReason !== 'refusal' && !signal.aborted && sessionId) {
       report({ label: 'Finishing reply…' });
       const nudge = await connection.call('session/prompt', {
         sessionId,

@@ -21,6 +21,7 @@ const { createTextServices } = require('./text-services.cjs');
 const { createProviders, providerCatalog } = require('./providers.cjs');
 const { insertionText } = require('./editor-completion-text.cjs');
 const { createCliAgents } = require('./cli-agents.cjs');
+const { attachStt } = require('./stt.cjs');
 const { createWidgetHost } = require('./widget-host.cjs');
 const widgetPages = require('./widget-pages.cjs');
 const { apps: connectorApps, createAppConnectors } = require('./app-connectors.cjs');
@@ -457,6 +458,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
   // Connector windows (MCP Apps): fetched and run through the user's Claude Code; their pages have their own origin.
   let widgetHost = null;
   const cliAgents = createCliAgents({ describeWidget: (name) => widgetHost.describe(name) });
+  attachStt(contents, pagePath, cliAgents);
   widgetHost = createWidgetHost({ start: cliAgents.controlSession, approve: async ({ server, tool, args }) => {
     const { dialog, BrowserWindow } = require('electron');
     const answer = await dialog.showMessageBox(BrowserWindow.fromWebContents(contents), { type: 'question', buttons: ['Allow', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,

@@ -261,7 +261,10 @@ contextBridge.exposeInMainWorld('relayBoardBridge', {
 contextBridge.exposeInMainWorld('relayStt', {
   status: () => ipcRenderer.invoke('stt:status'),
   install: () => ipcRenderer.invoke('stt:install'),
-  transcribe: (bytes, language) => ipcRenderer.invoke('stt:transcribe', bytes, language),
+  engine: (provider, model) => ipcRenderer.invoke('stt:engine', provider, model),
+  startClaude: (language) => ipcRenderer.invoke('stt:claude-start', language),
+  stopClaude: () => ipcRenderer.invoke('stt:claude-stop'),
+  transcribe: (bytes, language, engine) => ipcRenderer.invoke('stt:transcribe', bytes, language, engine),
   cancel: () => ipcRenderer.invoke('stt:cancel'),
   onProgress: (callback) => ipcRenderer.on('stt:progress', (_event, value) => callback(value)),
 });

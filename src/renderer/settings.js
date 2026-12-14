@@ -9,7 +9,7 @@ composerThinking.hidden = true;
 
 const settingsControls = Object.fromEntries([
   'context-window', 'generation-limit', 'local-light-mode', 'local-compact-live', 'default-code-mode', 'code-web',
-  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'codex-fast', 'claude-ultracode', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'app-transparent', 'show-chat-stats', 'display-name', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
+  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'codex-fast', 'claude-ultracode', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'app-transparent', 'show-chat-stats', 'display-name', 'dictation-engine', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
 ].map((id) => [id, document.getElementById(id)]));
 
 function readLocal(key, fallback) {

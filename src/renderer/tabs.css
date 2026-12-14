@@ -6,7 +6,8 @@
 .titlebar .icon-button#app-menu:hover, .titlebar .icon-button#tab-overview:hover, .titlebar .icon-button#tab-add:hover { color: #fff; }
 #tab-overview { margin-right: 8px; }
 
-.tab-strip { position: relative; display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
+.tab-strip-frame { position: relative; display: flex; flex: 0 1 auto; min-width: 0; height: 100%; overflow: clip; }
+.tab-strip { position: relative; display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
 .tab-strip[data-fade-left] { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 36px); mask-image: linear-gradient(to right, transparent 0, #000 36px); }
 .tab-strip[data-fade-right] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent 100%); }
 .tab-strip[data-fade-left][data-fade-right] { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 36px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 36px, #000 calc(100% - 48px), transparent 100%); }

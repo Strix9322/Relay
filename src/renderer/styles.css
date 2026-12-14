@@ -2278,7 +2278,8 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 
 /* Dictation: the microphone button while recording and while the speech is being recognised */
 #microphone.recording { color: #ff5d5d; background: rgba(255, 93, 93, 0.14); animation: dictation-pulse 1.2s ease-in-out infinite; }
-#microphone.working i { animation: dictation-spin 0.9s linear infinite; }
+#microphone.working i { display: block; width: 16px; height: 16px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: dictation-spin 0.9s linear infinite; }
+#microphone.working i::before { content: none; }
 @keyframes dictation-pulse { 50% { box-shadow: 0 0 0 5px rgba(255, 93, 93, 0.18); } }
 @keyframes dictation-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #microphone.recording, #microphone.working i { animation: none; } }
