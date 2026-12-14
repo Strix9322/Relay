@@ -260,13 +260,6 @@ function priceBucket(info) {
   if (out === 0 && info.prompt === 0) return 'free';
   return out <= 1 ? 'low' : out <= 5 ? 'mid' : out <= 15 ? 'high' : 'premium';
 }
-function repliesText(info) {
-  const cost = typicalReply(info);
-  if (!Number.isFinite(openrouterBalance) || cost === null) return '';
-  if (cost === 0) return 'Free to use';
-  const count = openrouterBalance / cost;
-  return `≈ ${count >= 100 ? Math.round(count).toLocaleString('en') : count.toFixed(count >= 10 ? 0 : 1)} typical replies left with your ${money(openrouterBalance)}`;
-}
 function priceTitle(info) {
   const lines = [];
   if (info.name) lines.push(info.name);
@@ -274,8 +267,6 @@ function priceTitle(info) {
   if (paidByPicture(info)) lines.push('Price: ' + priceText(info));
   else if (Number.isFinite(info.prompt)) lines.push(`Input ${money(perMillion(info.prompt))} · Output ${money(perMillion(info.completion))} per 1M tokens`);
   if (Number.isFinite(info.context)) lines.push(`Context ${info.context >= 1e6 ? (info.context / 1e6).toFixed(info.context % 1e6 ? 1 : 0) + 'M' : Math.round(info.context / 1000) + 'K'} tokens`);
-  const replies = repliesText(info);
-  if (replies) lines.push(replies + ' (a reply ≈ 3K tokens in, 800 out)');
   return lines.join('\n');
 }
 

@@ -1,5 +1,6 @@
 import { File } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
 import { fromByteArray } from 'base64-js';
 import { randomUUID } from 'expo-crypto';
 
@@ -15,11 +16,19 @@ async function readAllBytes(uri) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-export async function pickFiles(current) {
-  const result = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
+// kind 'photo' opens the system picker on pictures only; 'file' on every file type.
+export async function pickFiles(current, kind = 'file') {
+  // Photos come from the system gallery sheet (the Android photo picker slides up from the bottom).
+  const result = kind === 'photo'
+    ? await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 10, quality: 1 })
+    : await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true, type: ['*/*'] });
   if (result.canceled) return current;
   const files = current.concat(
     result.assets.map((a) => {
+      if (kind === 'photo') {
+        const name = a.fileName || a.uri.split('/').pop() || 'photo.jpg';
+        return { uri: a.uri, name, mime: a.mimeType || 'image/jpeg', size: Number.isFinite(a.fileSize) ? a.fileSize : 0 };
+      }
       let size = Number.isFinite(a.size) ? a.size : 0;
       if (!size) {
         try {

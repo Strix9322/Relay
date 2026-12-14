@@ -319,6 +319,8 @@
       else if (!activeTurn.outgoing && pendingText.has(activeTurn))
         rows.push({ role: 'user', text: pendingText.get(activeTurn) });
       rows.push(live(activeTurn));
+      // Messages sent while the answer is being written (not yet part of the history) stand under it.
+      for (const item of activeTurn.queue ?? []) rows.push({ role: 'user', key: 'queued-' + item.token, text: item.typed || item.text, queued: true });
       follow(activeTurn, currentConversation);
     } else {
       const tasks = tasksList();
@@ -373,6 +375,8 @@
     if (JSON.stringify(result).length > 400000) result = failed('The answer is too large for the phone.');
     bridge.publish({ widgetCall: { rid: request.rid, result } });
   }
+  window.relayApp?.deviceName?.().then(name => { window.relayDesktopName = name; }).catch(() => {});
+
   async function handle(request) {
     if (privateView()) return locked();
     const { type, model, provider } = request;
@@ -401,14 +405,21 @@
       bridge.publish({
         sessions: [...new Map(conversations.filter(visible).map((entry) => [id(entry), entry])).values()]
           .sort((a, b) => b.updatedAt - a.updatedAt)
-          .map((entry) => ({
-            id: id(entry),
-            title: entry.title,
-            project: entry.project,
-            ...mark(entry.assignedModel?.model, entry.assignedModel?.provider),
-            state: conversationState(entry),
-            updatedAt: entry.updatedAt,
-          })),
+          .map((entry) => {
+            const origin = conversationDevice(entry);
+            const phone = window.relayPhoneDevice;
+            const deviceState = origin.kind !== 'phone' ? 'online'
+              : phone?.name !== origin.name ? 'offline' : phone.connected ? 'online' : 'waiting';
+            return {
+              id: id(entry),
+              title: entry.title,
+              project: entry.project,
+              originDevice: { ...origin, state: deviceState },
+              ...mark(entry.assignedModel?.model, entry.assignedModel?.provider),
+              state: conversationState(entry),
+              updatedAt: entry.updatedAt,
+            };
+          }),
       });
     if (type === 'sessions') return publishSessions();
     if (type === 'new') {
@@ -560,7 +571,10 @@
     } else if (type === 'send'||type==='regenerate') {
       if (request.context !== context())
         return error('Zmieniono model lub tryb. Sprawdź ustawienia i wyślij ponownie.');
-      if (activeTurn) return error('Poczekaj na zakończenie bieżącej odpowiedzi na komputerze.');
+      // A message sent while the answer is still being written waits in the queue, like one typed on the computer.
+      const queuing = Boolean(activeTurn) && type === 'send';
+      if (activeTurn && !queuing) return error('Poczekaj na zakończenie bieżącej odpowiedzi na komputerze.');
+      if (queuing && (activeTurn.imageRetry || activeTurn.imageFlow || imageMode())) return error('Poczekaj na zakończenie bieżącej odpowiedzi na komputerze.');
       if (pendingNotes.size) return error('Na komputerze są już niewysłane notatki w polu wiadomości.');
       if (hiddenForNext || silentNext) return error('Anuluj aktywny tryb w polu wiadomości na komputerze.');
       if (!selectedModel) return error('Wybierz model przed wysłaniem wiadomości.');
@@ -607,7 +621,7 @@
         bridge.publish({ sent: true, session });
         return snapshot();
       }
-      if (type === 'send') {
+      if (type === 'send' && !queuing) {
         hiddenForNext =
           '[Context: sent from Relay Mobile. Do not mention the phone or mobile unless relevant. ' +
           'Only use file/image sharing tools when you actually want to send a file or image to the user; merely mentioning a file path in text will not attach it.]';
@@ -624,7 +638,7 @@
         return error('Nie udało się rozpocząć odpowiedzi na komputerze.');
       }
       putBack();
-      pendingText.set(activeTurn, request.text);
+      if (!queuing) pendingText.set(activeTurn, request.text);
       bridge.publish({ sent: true, session });
     }
     snapshot();

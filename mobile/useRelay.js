@@ -346,9 +346,9 @@ export function useRelay(input) {
     (list) => setAttachments((prev) => ({ ...prev, [chat?.session]: list })),
     [chat?.session],
   );
-  const attach = useCallback(async () => {
+  const attach = useCallback(async (kind) => {
     try {
-      saveFiles(await pickFiles(files));
+      saveFiles(await pickFiles(files, kind));
     } catch (e) {
       setError(e.message);
     }
@@ -364,7 +364,7 @@ export function useRelay(input) {
   const dismiss = useCallback(() => setError(''), []);
   const submit = useCallback(async () => {
     const text = getDraft().trim();
-    if (pending || (!text && !files.length) || !chat?.model || chat.busy || status) return;
+    if (pending || (!text && !files.length) || !chat?.model || status) return;
     const connection = socket.current;
     if (!chat.session || !chat.context || !connection) return setError('Restart Relay on your computer.');
     setPending(true);

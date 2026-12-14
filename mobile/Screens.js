@@ -76,7 +76,7 @@ export const Chats = React.memo(function Chats({ relay, multi, updater, open, on
   const [updateOpen, setUpdateOpen] = useState(false);
   // One row per chat: a repeated id made the list repeat its rows while scrolling.
   const filtered = React.useMemo(()=>[...new Map((relay.sessions || []).map((s) => [s.id, s])).values()].filter((s) =>
-    [s.title, s.project, s.label].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+    [s.title, s.project, s.originDevice?.name, s.label].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   ).sort((a,b)=>Number(pins.includes(b.id))-Number(pins.includes(a.id))),[relay.sessions,pins,query]);
   const activeDevice = multi?.computers?.find((c) => c.id === multi.activeId);
   const activeRelay = activeDevice ? multi.relays[activeDevice.id] : relay;
@@ -322,6 +322,12 @@ export const Chats = React.memo(function Chats({ relay, multi, updater, open, on
             );
           };
           const hasUnread = item.state === 'done';
+          const origin = item.originDevice;
+          const name = origin?.kind === 'phone' ? origin.name || 'Phone' : activeDevice?.name || origin?.name || 'Relay';
+          const connection = relay.status ? (relay.status.startsWith('Disconnected') ? 'offline' : 'waiting')
+            : origin?.state || 'online';
+          const deviceColor = connection === 'offline' ? t.danger : connection === 'waiting' ? '#e7a54a' : t.success;
+          const deviceStatus = { online: 'Online', waiting: 'Reconnecting', offline: 'Offline' }[connection];
           return (
             <Tap
               onPress={() => open(item)}
@@ -365,9 +371,12 @@ export const Chats = React.memo(function Chats({ relay, multi, updater, open, on
                     {item.title || 'New session'}
                   </Label>
                 </View>
-                <Label muted size={13} numberOfLines={1}>
-                  {[item.project, shortModelName(item.label)].filter(Boolean).join('  ·  ') || activeDevice?.name || 'Relay'}
-                </Label>
+                <View style={[row, { gap: 6 }]} accessible accessibilityLabel={`${name}, ${deviceStatus}${item.label ? ', ' + shortModelName(item.label) : ''}`}>
+                  <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: deviceColor }} />
+                  <Label muted size={13} numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {[name, shortModelName(item.label)].filter(Boolean).join('  ·  ')}
+                  </Label>
+                </View>
               </View>
               <Favorite active={pins.includes(item.id)} press={() => pin(item.id)} />
               {item.state === 'working' ? (
@@ -616,13 +625,7 @@ export const Usage = React.memo(function Usage({ relay, initialTab = 'limits', s
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 110 }}>
-      <Heading title="Usage">
-        <Tap onPress={() => relay.act({ type: 'usage' })} hitSlop={8}>
-          <Label size={14} color={t.accent} strong>
-            Refresh
-          </Label>
-        </Tap>
-      </Heading>
+      <Heading title="Usage" />
       <View style={[pad, { gap: 14 }]}>
         <Segmented
           options={USAGE_TABS.map(([, label]) => label)}
@@ -782,13 +785,7 @@ export const Settings = React.memo(function Settings({ relay, multi, updater, pr
   };
   return (
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 118 }}>
-      <Heading title="Settings">
-        <Tap onPress={() => relay.act({ type: 'settings' })} hitSlop={8}>
-          <Label size={14} color={t.accent} strong>
-            Refresh
-          </Label>
-        </Tap>
-      </Heading>
+      <Heading title="Settings" />
       <SearchBar query={query} set={set} placeholder="Search settings" />
       <View style={[pad, { gap: 18 }]}>
         {!query && (

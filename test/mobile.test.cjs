@@ -80,7 +80,7 @@ test('mobile renderer follows desktop sessions and rejects stale sends and priva
     crypto: require('node:crypto'), conversations: [first, second, hidden], currentConversation: first,
     selectedProvider: 'codex', selectedModel: 'test', incognitoActive: false, activeTurn: null,
     composer: { dataset: { mode: 'code' } }, agentMode: { value: 'review' },
-    hasMessages: () => true, conversationState: () => '', currentHistory: () => [{ role: 'assistant', content: state.currentConversation.title }],
+    hasMessages: () => true, conversationState: () => '', conversationDevice: () => ({ kind: 'desktop', name: 'PC' }), currentHistory: () => [{ role: 'assistant', content: state.currentConversation.title }],
     selectConversation: entry => { state.currentConversation = entry; },
     promptField: { value: '' }, attachedFiles: new Set(), pendingNotes: new Set(), silentNext: false,
     hiddenForNext: '', replyTarget: null, submitPrompt: async () => sent.push(state.promptField.value),

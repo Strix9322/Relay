@@ -180,7 +180,7 @@ export function LimitPopover({ open, onClose, relay, onAll }) {
             </Label>
           )}
 
-          {!!card?.note && !!card?.windows?.length && (
+          {!!card?.note && !!card?.windows?.length && !card.windows.some((w) => /credit/i.test(w.label || '')) && (
             <Label muted size={12.5}>
               {card.note}
             </Label>

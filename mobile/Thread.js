@@ -5,7 +5,9 @@ import {
   Easing,
   FlatList,
   Keyboard,
+  Modal,
   Platform,
+  Pressable,
   ScrollView,
   TextInput,
   View,
@@ -50,6 +52,7 @@ import {
   BlockFade,
   Dots,
   Enter,
+  Glass,
   Fold,
   Label,
   Mark,
@@ -913,12 +916,14 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
 
 const EmptyThread = memo(function EmptyThread({ chat, settings }) {
   return (
-    <Enter axis="y" distance={10} duration={420} style={[fill, { alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
+    <Enter axis="y" distance={10} duration={420} style={{ alignItems: 'center', justifyContent: 'center', gap: 12 }}>
       <View style={[row, { gap: 12, justifyContent: 'center', paddingHorizontal: 16 }]}>
         <Mark item={chat} size={30} />
         <Label strong size={25} style={{ textAlign: 'center', flexShrink: 1 }}>
           {greetingLine(chat, settings)}
         </Label>
+        {/* The same width as the logo and its gap on the other side: the text itself is centred on the screen, the logo sits beside it. */}
+        <View style={{ width: 42 }} />
       </View>
     </Enter>
   );
@@ -1112,6 +1117,20 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
   // Works on both Android 15 edge-to-edge (no window resize) and adjustResize (window shrinks),
   // without measureInWindow/screenY status-bar mismatches.
   const [inset, setInset] = useState(0);
+  const [kbOpen, setKbOpen] = useState(false);
+  const [plusMenu, setPlusMenu] = useState(false);
+  const plusAnim = useRef(new Animated.Value(0)).current;
+  const openPlus = () => {
+    setPlusMenu(true);
+    plusAnim.setValue(0);
+    if (t.motion) Animated.timing(plusAnim, { toValue: 1, duration: 260, easing: Easing.bezier(0.16, 1, 0.3, 1), useNativeDriver: true }).start();
+    else plusAnim.setValue(1);
+  };
+  const closePlus = (after) => {
+    const done = () => { setPlusMenu(false); after?.(); };
+    if (!t.motion) return done();
+    Animated.timing(plusAnim, { toValue: 0, duration: 150, easing: Easing.bezier(0.65, 0, 0.35, 1), useNativeDriver: true }).start(done);
+  };
   const kbHeight = useRef(0);
   const baseH = useRef(0);
   const curH = useRef(0);
@@ -1147,11 +1166,13 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
     const show = (event) => {
       if (t.motion && Platform.OS === 'ios' && event?.duration) Keyboard.scheduleLayoutAnimation(event);
       kbHeight.current = event?.endCoordinates?.height || 0;
+      setKbOpen(kbHeight.current > 0);
       syncInset();
     };
     const hide = (event) => {
       if (t.motion && Platform.OS === 'ios' && event?.duration) Keyboard.scheduleLayoutAnimation(event);
       kbHeight.current = 0;
+      setKbOpen(false);
       setInset(0);
     };
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -1283,7 +1304,6 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
             windowSize={7}
             removeClippedSubviews={false}
             maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 70 }}
-            ListEmptyComponent={<EmptyThread chat={chat} settings={relay.settings} />}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={64}
@@ -1306,6 +1326,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
             }}
           />
         </View>
+        {plusMenu && <Pressable onPress={() => closePlus()} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />}
         <View style={{ flexShrink: 0, backgroundColor: t.bg, paddingHorizontal: 12, paddingTop: 8 }}>
           {!!chat.imageName && (
             <Label color={t.accent} size={13}>
@@ -1340,34 +1361,71 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
           ) : compactText ? (
             <CompactBanner text={compactText} />
           ) : null}
+          {plusMenu && (
+            <Animated.View
+              style={{
+                alignSelf: 'flex-start',
+                marginBottom: 8,
+                width: 178,
+                borderRadius: 16,
+                backgroundColor: t.composer + 'e6',
+                borderWidth: 1,
+                borderColor: t.border,
+                boxShadow: t.glass ? '0px 6px 16px #00000030' : undefined,
+                transformOrigin: 'bottom left',
+                opacity: plusAnim,
+                transform: [
+                  { translateY: plusAnim.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+                  { scale: plusAnim.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1] }) },
+                ],
+              }}
+            >
+              <View style={{ borderRadius: 15, overflow: 'hidden', paddingVertical: 4 }}>
+                {t.glass && (
+                  <LinearGradient pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 25 }} colors={['#ffffff19', '#ffffff00']} />
+                )}
+                {[['photo', 'Photo', ImageIcon], ['file', 'File', FileText]].map(([kind, name, Icon], index) => (
+                  <React.Fragment key={kind}>
+                    {index > 0 && <View style={{ height: 1, marginHorizontal: 12, backgroundColor: t.line }} />}
+                    <Tap label={name} onPress={() => closePlus(() => relay.attach(kind))} style={[row, { height: 44, paddingHorizontal: 14, gap: 12 }]}>
+                      <Icon color={t.text} size={19} strokeWidth={1.8} />
+                      <Label size={15.5}>{name}</Label>
+                    </Tap>
+                  </React.Fragment>
+                ))}
+              </View>
+            </Animated.View>
+          )}
           <View
             style={{
-              borderRadius: 16,
+              borderRadius: 18,
               backgroundColor: t.composer,
               borderWidth: 1,
               borderColor: focused ? t.focus : t.border,
               boxShadow: t.glass ? (focused ? '0px 6px 16px #00000030' : '0px 4px 12px #00000020') : undefined,
             }}
           >
-            <View style={{ borderRadius: 15, overflow: 'hidden' }}>
+            <View style={{ borderRadius: 17, overflow: 'hidden' }}>
               {t.glass && (
                 <LinearGradient
                   pointerEvents="none"
-                  style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 25 }}
+                  style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 28 }}
                   colors={[focused ? '#ffffff24' : '#ffffff19', '#ffffff00']}
                 />
               )}
               <AttachmentTray relay={relay} />
-              <View style={[row, { alignItems: 'flex-end', paddingVertical: 6, paddingHorizontal: 8, gap: 4 }]}>
+              <View style={[row, { alignItems: 'flex-end', paddingVertical: 7, paddingHorizontal: 9, gap: 4 }]}>
                 <Tap
                   label="Attach files"
                   hitSlop={5}
                   onPress={() => {
-                    if (!relay.pending) relay.attach();
+                    if (relay.pending) return;
+                    if (plusMenu) return closePlus();
+                    openPlus();
                   }}
-                  style={{ width: 32, height: 34, alignItems: 'center', justifyContent: 'center' }}
+                  style={{ width: 40, height: 37, alignItems: 'center', justifyContent: 'center' }}
                 >
-                  <Plus color={t.text} size={22} />
+                  <Plus color={t.text} size={30} />
                 </Tap>
                 <TextInput
                   key={threadKey}
@@ -1389,6 +1447,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                     setTimeout(() => {
                       if (Keyboard.isVisible && !Keyboard.isVisible()) {
                         kbHeight.current = 0;
+                        setKbOpen(false);
                         setInset(0);
                       }
                     }, 120);
@@ -1398,14 +1457,14 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                   style={{
                     flex: 1,
                     paddingHorizontal: 3,
-                    paddingTop: 6,
-                    paddingBottom: 6,
-                    minHeight: 34,
-                    maxHeight: 140,
+                    paddingTop: 7,
+                    paddingBottom: 7,
+                    minHeight: 37,
+                    maxHeight: 154,
                     color: t.text,
                     fontFamily: t.fonts ? 'DM' : undefined,
-                    fontSize: 16,
-                    lineHeight: 22,
+                    fontSize: 18,
+                    lineHeight: 24,
                   }}
                 />
                 <Tap
@@ -1416,53 +1475,54 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                   style={[
                     row,
                     {
-                      paddingHorizontal: 5,
-                      height: 34,
+                      paddingHorizontal: 6,
+                      height: 37,
                       gap: 0,
                     },
                   ]}
                 >
-                  <Mark item={chat} size={18} />
+                  <Mark item={chat} size={27} />
                   {/* Only the model's icon: its name, level, Fast and Ultracode are in the label read out by the screen reader. */}
                   <View style={{ marginLeft: 3 }}>
-                    <ChevronDown size={13} color={t.muted} />
+                    <ChevronDown size={16} color={t.muted} />
                   </View>
                 </Tap>
-                <PopScale trigger={chat.busy ? 'busy' : resumable ? 'resume' : 'send'}>
+                <PopScale trigger={chat.busy && !enabled ? 'busy' : resumable ? 'resume' : 'send'}>
                   <Tap
-                    label={chat.busy ? 'Stop' : resumable ? 'Continue' : 'Send'}
+                    label={chat.busy && !enabled ? 'Stop' : resumable ? 'Continue' : 'Send'}
                     haptic="medium"
                     disabled={!!relay.status || (!chat.busy && !enabled && !resumable && !relay.pending)}
                     onPress={() => {
                       if (relay.pending) return;
-                      if (chat.busy) return relay.act({ type: 'stop', turn: chat.turn });
+                      if (chat.busy && !enabled) return relay.act({ type: 'stop', turn: chat.turn });
+                      if (chat.busy) return relay.submit();
                       list.current?.scrollToOffset({ offset: 0, animated: t.motion });
                       if (resumable) return relay.act({ type: 'resume' });
                       relay.submit();
                     }}
                     style={{
-                      backgroundColor: chat.busy ? t.danger : enabled || resumable || relay.pending ? t.sendBg : t.disabled,
-                      width: 34,
-                      height: 34,
-                      borderRadius: 10,
+                      backgroundColor: chat.busy && !enabled ? t.danger : enabled || resumable || relay.pending ? t.sendBg : t.disabled,
+                      width: 37,
+                      height: 37,
+                      borderRadius: 11,
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
                   >
-                    {chat.busy ? (
-                      <Square size={14} fill="#ffffff" color="#ffffff" />
+                    {chat.busy && !enabled ? (
+                      <Square size={15} fill="#ffffff" color="#ffffff" />
                     ) : resumable ? (
-                      <Play size={16} fill={t.sendInk} color={t.sendInk} style={{ marginLeft: 2 }} />
+                      <Play size={18} fill={t.sendInk} color={t.sendInk} style={{ marginLeft: 2 }} />
                     ) : (
-                      <ArrowUp color={enabled || relay.pending ? t.sendInk : t.disabledInk} size={20} strokeWidth={2.5} />
+                      <ArrowUp color={enabled || relay.pending ? t.sendInk : t.disabledInk} size={22} strokeWidth={2.5} />
                     )}
                   </Tap>
                 </PopScale>
               </View>
             </View>
           </View>
-          <ComposerInfo relay={relay} multi={multi} usage={usage} models={models} onToggleLimits={() => setLimitsOpen((v) => !v)} />
-          {inset > 0 && <View style={{ height: inset }} />}
+          {!kbOpen && <ComposerInfo relay={relay} multi={multi} usage={usage} models={models} onToggleLimits={() => setLimitsOpen((v) => !v)} />}
+          {inset > 0 && <View style={{ height: inset + 8 }} />}
         </View>
       </View>
     </View>

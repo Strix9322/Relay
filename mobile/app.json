@@ -2,7 +2,7 @@
   "expo": {
     "name": "Relay",
     "slug": "relay-mobile",
-    "version": "0.1.25",
+    "version": "0.1.26",
     "icon": "./icon.png",
     "backgroundColor": "#000000",
     "userInterfaceStyle": "dark",
@@ -12,7 +12,7 @@
       "backgroundColor": "#000000"
     },
     "android": {
-      "versionCode": 15,
+      "versionCode": 16,
       "backgroundColor": "#000000",
       "adaptiveIcon": {
         "foregroundImage": "./icon.png",
@@ -28,6 +28,14 @@
       "bundleIdentifier": "app.relay.workspace.mobile"
     },
     "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Wybieraj zdjęcia do wysłania w Relay.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-camera",
         {

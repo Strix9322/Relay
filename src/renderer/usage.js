@@ -355,10 +355,6 @@ async function showCreditsRing(provider, version) {
   ringInfo = { provider, info: { windows: [{ label: balance.label ?? 'Credit left', usedPercent: used, resetsAt: null, valueText: text + ' left' }], live: true,
     note: [
       balance.limit != null ? `Key limit: ${new Intl.NumberFormat('en', { style: 'currency', currency: balance.currency || 'USD' }).format(balance.limit)}.` : '',
-      // OpenRouter: what the balance buys with the selected model.
-      provider === 'openrouter' && typeof openrouterInfo !== 'undefined' && openrouterInfo[selectedModel]
-        ? [priceText(openrouterInfo[selectedModel]) && `${modelDisplay(selectedModel, provider).label}: ${priceText(openrouterInfo[selectedModel])} per 1M tokens (in / out).`,
-          (openrouterBalance = balance.amount, repliesText(openrouterInfo[selectedModel]))].filter(Boolean).join(' ') : '',
     ].filter(Boolean).join(' ') || undefined } };
   if (limitPopover.matches(':popover-open')) renderLimitPopover();
   limitRing.hidden = false;
