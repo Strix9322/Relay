@@ -10,6 +10,11 @@ const { findCloudflared } = require('./cloudflared.cjs');
 const TUNNEL_STATE = path.join(os.tmpdir(), 'relay-cloudflare-tunnel.json');
 const TUNNEL_LOG = path.join(os.tmpdir(), 'relay-cloudflare-tunnel.log');
 
+// Why the phone link went away is written here (the temp folder), so a dropped connection can be explained afterwards.
+function mobileLog(text) {
+  try { fs.appendFileSync(path.join(os.tmpdir(), 'relay-mobile.log'), new Date().toISOString() + ' ' + text + String.fromCharCode(10)); } catch { /* no log */ }
+}
+
 // ---- The user's own Cloudflare tunnel (a named tunnel): the same address every time. The token is kept encrypted with the system's key store.
 const STABLE_PORT = 47616;
 const STABLE_HOST = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
@@ -442,6 +447,7 @@ function attachMobile(parent, pagePath) {
     function stop(error, revoke = true) {
       if (stopped) return;
       stopped = true;
+      mobileLog('stop: ' + (error || 'closed') + (revoke ? ' (session forgotten)' : ' (session kept)'));
       keepAwake(false);
       clearTimeout(fallback);
       clearTimeout(timer);
@@ -557,6 +563,25 @@ function attachMobile(parent, pagePath) {
     const saved = readSavedTunnel();
     if (saved?.key) startMobile('tunnel', saved);
   });
+
+  // A paired phone must not depend on nothing having gone wrong: if the server it talks to is gone (closed by an error, a reload of the window),
+  // or has been silent too long to start, it is brought back with the same session, port and address.
+  let deadSince = 0;
+  const watch = setInterval(() => {
+    if (!trusted()) return;
+    if (link && link.server.listening) { deadSince = 0; return; }
+    if (link) {
+      deadSince ||= Date.now();
+      if (Date.now() - deadSince < 20000) return;
+      mobileLog('watchdog: the server is not listening, restarting it');
+      deadSince = 0;
+      close?.(false);
+    }
+    const saved = readSavedTunnel();
+    if (!link && saved?.key) { mobileLog('watchdog: restoring the saved session'); startMobile('tunnel', saved); }
+  }, 15000);
+  watch.unref?.();
+  contents.once('destroyed', () => clearInterval(watch));
 
   contents.ipc.handle('mobile:stable-get', (event) => {
     if (!trusted() || event.senderFrame !== contents.mainFrame) throw new Error('Invalid request.');

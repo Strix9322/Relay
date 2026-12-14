@@ -798,9 +798,7 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
             }}
           >
             {shownFiles.map((name, i) => (
-              <Label key={i} size={13} color={t.accent}>
-                {name}
-              </Label>
+              <FileChip key={i} name={name} size={item.fileInfo?.find((f) => f.name === name)?.size} />
             ))}
             {showText && (
               <Label selectable size={15} style={{ lineHeight: 20.5 }}>
@@ -945,6 +943,47 @@ const MessageList = memo(function MessageList({
     />
   ));
 });
+
+// A file attached to a message, drawn like the desktop's file card: a tile (the language's badge for source files), the name, and what it is.
+const languageBadges = {
+  py: ['PY', '#3776ab'], js: ['JS', '#f7df1e', '#1a1a1a'], mjs: ['JS', '#f7df1e', '#1a1a1a'], cjs: ['JS', '#f7df1e', '#1a1a1a'], jsx: ['JSX', '#149eca'],
+  ts: ['TS', '#3178c6'], tsx: ['TSX', '#3178c6'], html: ['HTML', '#e34f26'], htm: ['HTML', '#e34f26'], css: ['CSS', '#1572b6'], scss: ['SCSS', '#c6538c'],
+  json: ['{ }', '#5b6472'], xml: ['XML', '#e37933'], yml: ['YML', '#cb171e'], yaml: ['YML', '#cb171e'], toml: ['TOML', '#9c4221'], md: ['MD', '#4b5563'],
+  sh: ['SH', '#3f9b32'], bash: ['SH', '#3f9b32'], ps1: ['PS', '#2671be'], sql: ['SQL', '#d98a00'], go: ['GO', '#00a7d0'], rs: ['RS', '#dea584', '#1a1a1a'],
+  c: ['C', '#5a6bb3'], h: ['H', '#5a6bb3'], cpp: ['C++', '#00599c'], cs: ['C#', '#68217a'], java: ['JAVA', '#d1623a'], kt: ['KT', '#7f52ff'],
+  php: ['PHP', '#777bb4'], rb: ['RB', '#cc342d'], swift: ['SWIFT', '#f05138'], lua: ['LUA', '#000080'], r: ['R', '#276dc3'], vue: ['VUE', '#41b883', '#1a1a1a'],
+};
+const fileKinds = [
+  [/\.pdf$/i, 'PDF', '#e5484d'], [/\.(?:docx?|odt|rtf)$/i, 'Document', '#3b82f6'], [/\.(?:xlsx?|csv|tsv|ods)$/i, 'Spreadsheet', '#22a06b'],
+  [/\.(?:pptx?|odp)$/i, 'Presentation', '#f08a24'], [/\.(?:zip|rar|7z|tar|gz)$/i, 'Archive', '#c28a1a'], [/\.(?:txt|md|log)$/i, 'Text', '#3b82f6'],
+  [/\.(?:mp3|wav|m4a|ogg|flac)$/i, 'Audio', '#8b5cf6'], [/\.(?:mp4|mov|webm|mkv|avi)$/i, 'Video', '#8b5cf6'],
+];
+const fileSizeText = (bytes) => (bytes < 1024 ? bytes + ' B' : bytes < 1048576 ? Math.round(bytes / 1024) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB');
+function FileChip({ name, size }) {
+  const t = useTheme();
+  const ext = /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
+  const badge = languageBadges[ext];
+  const kind = fileKinds.find(([pattern]) => pattern.test(name));
+  const color = badge?.[1] ?? kind?.[2] ?? '#6b7280';
+  const label = badge ? 'Code' : kind?.[1] ?? (ext ? ext.toUpperCase().slice(0, 5) : 'File');
+  return (
+    <View style={[row, { gap: 10, paddingVertical: 2 }]}>
+      <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}>
+        <Label strong size={badge && badge[0].length > 3 ? 10 : 12} color={badge?.[2] ?? '#ffffff'} numberOfLines={1}>
+          {badge ? badge[0] : (ext || 'FILE').toUpperCase().slice(0, 4)}
+        </Label>
+      </View>
+      <View style={{ flexShrink: 1 }}>
+        <Label strong size={14} numberOfLines={1}>
+          {name}
+        </Label>
+        <Label muted size={12} numberOfLines={1}>
+          {[label, Number.isFinite(size) ? fileSizeText(size) : ''].filter(Boolean).join(' · ')}
+        </Label>
+      </View>
+    </View>
+  );
+}
 
 export function Thread({ relay, back, models, usage, notify }) {
   const { chat, act, quote, fetchPart } = relay;

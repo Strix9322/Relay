@@ -176,6 +176,8 @@
     if(m.role==='user'){
       const files=[...(m.attachedFiles||[]),...(m.thumbnails||[])].map(f=>f.name).filter(Boolean);
       if(files.length)entry.files=files;
+      const infos=[...(m.attachedFiles||[]),...(m.thumbnails||[])].filter(f=>f&&f.name).map(f=>({name:String(f.name).slice(0,200),...(Number.isFinite(f.size)&&{size:f.size})}));
+      if(infos.length)entry.fileInfo=infos;
       if(m.fromMobile)entry.fromMobile=true;
     }
     return entry;

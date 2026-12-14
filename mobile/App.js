@@ -12,16 +12,20 @@ import {
   StatusBar,
   StyleSheet,
   Switch,
+  TextInput,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as DocumentPicker from 'expo-document-picker';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ChartNoAxesColumn from 'lucide-react-native/icons/chart-no-axes-column';
 import ChevronLeft from 'lucide-react-native/icons/chevron-left';
 import EyeOff from 'lucide-react-native/icons/eye-off';
+import ImageIcon from 'lucide-react-native/icons/image';
+import KeyboardIcon from 'lucide-react-native/icons/keyboard';
 import MessagesSquare from 'lucide-react-native/icons/messages-square';
 import ScanLine from 'lucide-react-native/icons/scan-line';
 import Settings2 from 'lucide-react-native/icons/settings-2';
@@ -39,6 +43,8 @@ function Pair({ connect, hideDeviceName, setHideDeviceName, onCancel }) {
   const [permission, ask] = useCameraPermissions();
   const [scan, setScan] = useState(false);
   const [error, setError] = useState('');
+  const [manual, setManual] = useState(false);
+  const [code, setCode] = useState('');
   const once = useRef(false);
   function scanned({ data }) {
     if (once.current) return;
@@ -64,6 +70,20 @@ function Pair({ connect, hideDeviceName, setHideDeviceName, onCancel }) {
       connect({ host, ticket, lan: local ? lan : null });
     } catch {
       setError('This QR code is not a Relay pairing code.');
+    }
+  }
+  // A picture of the code (a screenshot, a photo) instead of the camera.
+  async function fromImage() {
+    setError('');
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({ type: 'image/*', copyToCacheDirectory: true });
+      if (picked.canceled || !picked.assets?.[0]?.uri) return;
+      const found = await CameraView.scanFromURLAsync(picked.assets[0].uri, ['qr']);
+      const data = found?.[0]?.data;
+      if (!data) return setError('No QR code found in that image.');
+      scanned({ data });
+    } catch {
+      setError('Could not read that image.');
     }
   }
   return (
@@ -134,6 +154,48 @@ function Pair({ connect, hideDeviceName, setHideDeviceName, onCancel }) {
               Scan QR code
             </Label>
           </Tap>
+        )}
+        <View style={[row, { gap: 10 }]}>
+          <Tap
+            onPress={fromImage}
+            style={[row, { gap: 6, paddingVertical: 11, paddingHorizontal: 15, borderRadius: 14, backgroundColor: t.card, borderWidth: 0.6, borderColor: t.line }]}
+          >
+            <ImageIcon color={t.text} size={17} />
+            <Label size={14}>Choose image</Label>
+          </Tap>
+          <Tap
+            onPress={() => {
+              setError('');
+              setManual((value) => !value);
+            }}
+            style={[row, { gap: 6, paddingVertical: 11, paddingHorizontal: 15, borderRadius: 14, backgroundColor: t.card, borderWidth: 0.6, borderColor: t.line }]}
+          >
+            <KeyboardIcon color={t.text} size={17} />
+            <Label size={14}>Enter code</Label>
+          </Tap>
+        </View>
+        {manual && (
+          <View style={{ width: '100%', maxWidth: 340, gap: 10 }}>
+            <TextInput
+              value={code}
+              onChangeText={setCode}
+              placeholder="Paste the code from the QR"
+              placeholderTextColor={t.muted}
+              multiline
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={{ minHeight: 84, maxHeight: 160, padding: 12, borderRadius: 14, borderWidth: 0.6, borderColor: t.line, backgroundColor: t.card, color: t.text, fontSize: 13 }}
+            />
+            <Tap
+              onPress={() => scanned({ data: code.trim() })}
+              disabled={!code.trim()}
+              style={[row, { justifyContent: 'center', paddingVertical: 13, borderRadius: 15, backgroundColor: code.trim() ? t.accent : t.disabled }]}
+            >
+              <Label strong color={t.ink}>
+                Pair
+              </Label>
+            </Tap>
+          </View>
         )}
         {!!error && <Label color={t.danger}>{error}</Label>}
       </Enter>
