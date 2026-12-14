@@ -295,11 +295,11 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
         } catch(e){ invalid(e.message); }
         return;
       }
-      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'rename', 'model', 'send', 'stop', 'approve', 'answer'].includes(type))
+      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'rename', 'model', 'send', 'stop', 'approve', 'answer', 'widget'].includes(type))
         return invalid();
       if (Date.now() < next.get(type))
         return socket.writeFrame(JSON.stringify({ error: 'Spróbuj ponownie za chwilę.' }));
-      next.set(type, Date.now() + (['download','thumbnail'].includes(type)?0:type === 'models' ? 1000 : 150));
+      next.set(type, Date.now() + (['download','thumbnail','widget'].includes(type)?0:type === 'models' ? 1000 : 150));
       if (['settings','folders','read', 'sessions', 'models', 'usage'].includes(type)) return onRequest({ type });
       const field = (value) => typeof value === 'string' && value.length > 0 && value.length <= 512;
       const legacy = type === 'send' && msg.session === undefined && msg.context === undefined;
@@ -350,6 +350,23 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
         // The user's decision on a command or a change the AI asked permission for.
         if (!field(msg.id) || typeof msg.allowed !== 'boolean') return invalid();
         Object.assign(action, { id: msg.id, allowed: msg.allowed });
+      } else if (type === 'widget') {
+        // A connector window on the phone: open it, run a tool it asks for, or carry the user's yes or no to such a call.
+        if (!['open', 'call', 'allow'].includes(msg.op)) return invalid();
+        action.op = msg.op;
+        if (msg.op === 'allow') {
+          if (!field(msg.rid) || typeof msg.allowed !== 'boolean') return invalid();
+          Object.assign(action, { rid: msg.rid, allowed: msg.allowed });
+        } else {
+          if (!field(msg.server) || !field(msg.uri)) return invalid();
+          Object.assign(action, { server: msg.server, uri: msg.uri });
+          if (msg.op === 'call') {
+            if (!field(msg.rid) || !field(msg.name)) return invalid();
+            const args = msg.args && typeof msg.args === 'object' && !Array.isArray(msg.args) ? msg.args : {};
+            if (JSON.stringify(args).length > 100000) return invalid();
+            Object.assign(action, { rid: msg.rid, name: msg.name, args });
+          }
+        }
       } else if (type === 'answer') {
         // The user's answers to the questions the AI asked (or "skip").
         if (!field(msg.id)) return invalid();

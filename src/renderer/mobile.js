@@ -201,6 +201,11 @@
       const specs=m.visuals.filter(v=>v&&typeof v==='object'&&JSON.stringify(v).length<=400000).slice(0,8);
       if(specs.length)entry.visuals=specs;
     }
+    // Connector windows (MCP Apps): the phone fetches each page and runs its tools through the computer.
+    if(m.role==='assistant'&&Array.isArray(m.widgets)&&m.widgets.length){
+      const list=m.widgets.filter(w=>w&&typeof w.server==='string'&&typeof w.uri==='string'&&typeof w.tool==='string'&&typeof w.id==='string').map(w=>window.relayWidgets?.stored?.(w)??w).filter(w=>JSON.stringify(w).length<=250000).slice(0,4);
+      if(list.length)entry.widgets=list.map(w=>({id:w.id,server:w.server,tool:w.tool,uri:w.uri,input:w.input??{},result:w.result??{}}));
+    }
     if(controls){
       entry.key=mobileFiles.key(m);
       const cards=mobileFiles.cards(m);
@@ -306,7 +311,7 @@
         lastModel = { provider: m.provider, model: m.model };
       }
       const r = row(m);
-      if (r.text || r.work || r.files || r.stats || r.cards) rows.push(r);
+      if (r.text || r.work || r.files || r.stats || r.cards || r.visuals || r.widgets) rows.push(r);
     }
     if (activeTurn) {
       if (activeTurn.outgoing && !activeTurn.outgoing.silent && !history.includes(activeTurn.outgoing))
@@ -342,6 +347,31 @@
       question: questionState(),
       rows,
     });
+  }
+  // Connector windows on the phone. A tool that may change data waits for the user's yes on the phone (rid → resolver).
+  const widgetAsks = new Map();
+  async function widgetRequest(request) {
+    const api = window.relayWidgetsApi;
+    const ref = { server: request.server, uri: request.uri };
+    const failed = (text) => ({ isError: true, content: [{ type: 'text', text }] });
+    if (request.op === 'allow') return widgetAsks.get(request.rid)?.(request.allowed === true);
+    if (!api?.page) return bridge.publish({ widget: { ...ref, error: 'Connector windows are not available on the computer.' } });
+    if (request.op === 'open') return bridge.publish({ widget: { ...ref, ...(await api.page(ref).catch((e) => ({ error: String(e?.message ?? e).slice(0, 200) }))) } });
+    let result;
+    try {
+      let allowed = true;
+      if (await api.needsApproval(ref, request.name)) {
+        bridge.publish({ widgetAsk: { rid: request.rid, server: request.server, tool: request.name, args: JSON.stringify(request.args ?? {}).slice(0, 600) } });
+        allowed = await new Promise((resolve) => {
+          const timer = setTimeout(() => resolve(false), 120000);
+          widgetAsks.set(request.rid, (value) => { clearTimeout(timer); resolve(value); });
+        });
+        widgetAsks.delete(request.rid);
+      }
+      result = allowed ? await api.call(ref, request.name, request.args ?? {}, true) : failed('The user did not allow this action.');
+    } catch (e) { result = failed(String(e?.message ?? e).slice(0, 300)); }
+    if (JSON.stringify(result).length > 400000) result = failed('The answer is too large for the phone.');
+    bridge.publish({ widgetCall: { rid: request.rid, result } });
   }
   async function handle(request) {
     if (privateView()) return locked();
@@ -442,6 +472,7 @@
       request = { ...request, session, context: context() };
     }
     if (session !== id(currentConversation)) return error('Zmieniono sesję na komputerze. Spróbuj ponownie.');
+    if (type === 'widget') return widgetRequest(request);
     if(type==='download'||type==='thumbnail'){
       const owner=currentConversation,root=currentProject();
       try{

@@ -71,6 +71,17 @@ test('any other call asks first; no means nothing runs', async () => {
   no.host.close(); yes.host.close();
 });
 
+test('the phone asks the user itself: needsApproval tells which calls need a yes, and approved skips the computer\'s dialog', async () => {
+  const { host, called } = fake({ approve: async () => { throw new Error('asked'); } });
+  assert.equal(await host.needsApproval(widget, 'creative_get_flow_run_status'), false);
+  assert.equal(await host.needsApproval(widget, 'agents_delete'), true);
+  assert.equal(await host.needsApproval(widget, 'model_only'), false);
+  assert.equal(await host.needsApproval({ ...widget, uri: 'ui://other/view' }, 'agents_delete'), false);
+  assert.equal((await host.call(widget, 'agents_delete', {}, true)).isError, undefined);
+  assert.equal(called().length, 1);
+  host.close();
+});
+
 test('a tool of another server, or one hidden from windows, is refused', async () => {
   const { host, called } = fake({ approve: async () => true });
   for (const tool of ['search-designs', 'model_only', 'mcp__claude_ai_Canva__search-designs']) assert.equal((await host.call(widget, tool, {})).isError, true, tool);

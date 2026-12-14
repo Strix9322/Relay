@@ -471,9 +471,22 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     try { return { url: widgetPages.add(await widgetHost.read(widgetRef(widget))) }; }
     catch (error) { return { error: String(error.message).slice(0, 300) }; }
   });
-  contents.ipc.handle('widget:call', async (event, widget, tool, args) => {
+  contents.ipc.handle('widget:call', async (event, widget, tool, args, approved) => {
     if (!trusted(event) || JSON.stringify(args ?? {}).length > 200000) throw new Error('Invalid connector window request.');
-    return widgetHost.call(widgetRef(widget), String(tool), args);
+    return widgetHost.call(widgetRef(widget), String(tool), args, approved === true);
+  });
+  // For the phone: the window's page and its content policy as text, and whether a call needs a yes from the user first.
+  contents.ipc.handle('widget:page', async (event, widget) => {
+    if (!trusted(event)) throw new Error('Invalid connector window request.');
+    try {
+      const page = await widgetHost.read(widgetRef(widget));
+      if (Buffer.byteLength(page.html) > 1500000) return { error: 'This connector window is too large for the phone.' };
+      return { html: page.html, csp: require('./widget-host.cjs').widgetCsp(page.csp) };
+    } catch (error) { return { error: String(error.message).slice(0, 300) }; }
+  });
+  contents.ipc.handle('widget:needs-approval', async (event, widget, tool) => {
+    if (!trusted(event)) throw new Error('Invalid connector window request.');
+    return widgetHost.needsApproval(widgetRef(widget), String(tool));
   });
   contents.ipc.handle('visual:page', (event, html) => {
     if (!trusted(event) || typeof html !== 'string' || html.length > 160000) throw new Error('Invalid visual request.');

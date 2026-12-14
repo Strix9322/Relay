@@ -94,7 +94,9 @@ contextBridge.exposeInMainWorld('relayApp', {
 
 contextBridge.exposeInMainWorld('relayWidgetsApi', {
   open: (widget) => ipcRenderer.invoke('widget:open', widget),
-  call: (widget, tool, args) => ipcRenderer.invoke('widget:call', widget, tool, args),
+  call: (widget, tool, args, approved) => ipcRenderer.invoke('widget:call', widget, tool, args, approved === true),
+  page: (widget) => ipcRenderer.invoke('widget:page', widget),
+  needsApproval: (widget, tool) => ipcRenderer.invoke('widget:needs-approval', widget, tool),
   visualPage: (html) => ipcRenderer.invoke('visual:page', html),
 });
 

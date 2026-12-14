@@ -496,9 +496,13 @@ function createCliAgents({ describeWidget } = {}) {
     } catch (error) {
       // Stopped or failed: the next message resumes this session. A resumed session that did nothing at all is dropped,
       // so a broken one is not tried forever (the new one gets the collected results instead).
-      if (resumeId && !signal.aborted && !written && !used) {
-        for (const [key, value] of sessions) if (value === resumeId) sessions.delete(key);
-        for (const [key, value] of partial) if (value.sessionId === resumeId) partial.delete(key);
+      // A session the provider itself refuses (Antigravity: "INVALID_ARGUMENT (code 400)" after some tool results) fails the same way
+      // on every message that follows, so it is dropped too, whatever it had done before.
+      const refused = !signal.aborted && /INVALID_ARGUMENT|invalid argument/i.test(String(error?.message));
+      if ((resumeId && !signal.aborted && !written && !used) || refused) {
+        const broken = new Set([resumeId, liveSession].filter(Boolean));
+        for (const [key, value] of sessions) if (broken.has(value)) sessions.delete(key);
+        for (const [key, value] of partial) if (broken.has(value.sessionId)) partial.delete(key);
         saveSessions();
       } else remember(liveSession, written, true);
       error.toolLog = toolLog.list();

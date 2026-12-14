@@ -357,11 +357,6 @@ function StatsSheet({ open, onClose, stats }) {
 export function ComposerInfo({relay,multi,usage,models,onToggleLimits}){
  const t=useTheme();
  const {chat,folders}=relay;
- // The computer this phone is linked to, with a dot for the state of the link: green connected, orange (re)connecting, red disconnected.
- const device=multi?.computers?.find(c=>c.id===multi.activeId);
- const link=device?multi.relays?.[device.id]:relay;
- const dot=!link?.status?t.success:link.status.startsWith('Disconnected')?t.danger:'#e7a54a';
- const deviceName=device?.name||'Computer';
  const [open,set]=useState(false);
  const [statsOpen,setStatsOpen]=useState(false);
  const {width,fontScale}=useWindowDimensions();
@@ -371,10 +366,10 @@ export function ComposerInfo({relay,multi,usage,models,onToggleLimits}){
  const size=compact?10.5:11.5;
  return <View style={[row,{height:32,paddingHorizontal:5,gap:compact?4:8}]}>
   <View style={[row,{flex:1,minWidth:0,justifyContent:'flex-start'}]}>
-   <View accessible accessibilityLabel={'Connected device · '+deviceName+' · '+(link?.status||'connected')} style={[...small,{maxWidth:'100%',gap:5}]}>
-    <PulseDot color={dot} active={Boolean(link?.status&&!link.status.startsWith('Disconnected'))} size={7}/>
-    <Label size={size} muted numberOfLines={1} style={{flexShrink:1}}>{deviceName}</Label>
-   </View>
+   <Tap label="Workspace" disabled={relay.pending} onPress={()=>{set(true);relay.act({type:'folders'});}} style={[...small,{maxWidth:'100%',gap:5}]}>
+    <Folder size={13} color={t.muted}/>
+    <Label size={size} muted numberOfLines={1} style={{flexShrink:1}}>{folders?.find(f=>f.selected)?.name||chat.project||'Workspace'}</Label>
+   </Tap>
   </View>
   <Tap label="Conversation statistics" onPress={()=>setStatsOpen(true)} style={[row,{gap:compact?5:9,justifyContent:'center',flexShrink:1}]}>
    {!!turns&&<View style={small}><Gauge size={13} color={t.muted}/><Label numberOfLines={1} muted size={size}>{turns.split(' ').slice(0,compact?1:2).join(' ')}</Label></View>}

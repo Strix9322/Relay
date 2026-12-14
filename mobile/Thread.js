@@ -43,6 +43,7 @@ import { AttachmentTray, FileCard, ImageGallery, UserImages } from './Files';
 import { mathMarkup } from './math';
 import { MathAnswer } from './MathAnswer';
 import { Visual } from './Visual';
+import { Widget } from './Widget';
 import { ApprovalCard, QuestionCard } from './Asks';
 import { CompactBanner, HandoffDivider, InterruptedDivider, LimitBanner, ScrollLatestPill } from './Notices';
 import {
@@ -887,6 +888,9 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
       {imgs.length > 0 && <ImageGallery cards={imgs} fetchPart={fetchPart} />}
       {(item.visuals || []).map((spec, i) => (
         <Visual key={i} spec={spec} />
+      ))}
+      {(item.widgets || []).map((widget) => (
+        <Widget key={widget.id} widget={widget} />
       ))}
       {others.map((card) => (
         <FileCard key={card.id} card={card} fetchPart={fetchPart} />

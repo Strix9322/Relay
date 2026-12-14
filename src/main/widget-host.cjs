@@ -100,14 +100,21 @@ function createWidgetHost({ start, approve, idle = 60000, wait = 2000 }) {
     return page;
   }
 
-  async function call({ server, uri } = {}, name, args = {}) {
+  const isReading = (tool) => !tool.annotations?.destructive && (tool.annotations?.readOnly === true || READING.test(tool.name));
+  // Whether a call needs the user's yes first (the phone asks on its own screen, then calls with approved = true).
+  async function needsApproval({ server, uri } = {}, name) {
+    const entry = await serverNamed(server);
+    const tool = entry?.tools?.find((item) => item.name === name);
+    return Boolean(tool && entry.tools.some((item) => uriOf(item) === uri) && !isReading(tool));
+  }
+
+  async function call({ server, uri } = {}, name, args = {}, approved = false) {
     const entry = await serverNamed(server);
     if (!entry?.tools?.some((tool) => uriOf(tool) === uri)) return refused('Unknown connector window.');
     const tool = entry.tools.find((item) => item.name === name);
     const visibility = tool?._meta?.ui?.visibility;
     if (!tool || (Array.isArray(visibility) && !visibility.includes('app'))) return refused('This window may not use that tool.');
-    const reading = !tool.annotations?.destructive && (tool.annotations?.readOnly === true || READING.test(tool.name));
-    if (!reading && !(await approve({ server, tool: tool.name, args }))) return refused('The user did not allow this action.');
+    if (!approved && !isReading(tool) && !(await approve({ server, tool: tool.name, args }))) return refused('The user did not allow this action.');
     try {
       const answer = await request({ subtype: 'mcp_call', tool: `mcp__${normalName(server)}__${tool.name}`, arguments: args && typeof args === 'object' ? args : {} });
       const content = typeof answer?.content === 'string' ? [{ type: 'text', text: answer.content }] : answer?.content ?? [];
@@ -117,7 +124,7 @@ function createWidgetHost({ start, approve, idle = 60000, wait = 2000 }) {
     }
   }
 
-  return { describe, read, call, close };
+  return { describe, read, call, needsApproval, close };
 }
 
 module.exports = { createWidgetHost, widgetCsp };

@@ -117,19 +117,11 @@ function titleWord(word) {
   return word[0].toUpperCase() + word.slice(1);
 }
 
-// Exact release names for ids that do not carry their version.
-const knownRemoteNames = {
-  'deepseek-flash': 'DeepSeek V4.1 Flash 1017',
-  'deepseek-v4-pro': 'DeepSeek V4 Pro 0813',
-  'deepseek-chat': 'DeepSeek Chat',
-  'deepseek-reasoner': 'DeepSeek Reasoner',
-};
 const brandWords = { deepseek: 'DeepSeek', openai: 'OpenAI', xai: 'xAI', glm: 'GLM', llama: 'Llama', qwen: 'Qwen' };
 
-function prettyRemote(id) {
-  if (knownRemoteNames[id]) return knownRemoteNames[id];
+function prettyRemote(id, keepRelease = false) {
   let name = id.split('/').at(-1).replace(/:free$/, ' (free)').replace(/-latest$/, '');
-  name = name.replace(/-(?:20\d{6}|\d{4}-\d{2}-\d{2}|\d{4})$/, '');
+  name = name.replace(keepRelease ? /-(?:20\d{6}|\d{4}-\d{2}-\d{2})$/ : /-(?:20\d{6}|\d{4}-\d{2}-\d{2}|\d{4})$/, '');
   if (/^claude-/.test(name)) {
     // claude-opus-4-5 → Claude Opus 4.5; claude-3-7-sonnet → Claude Sonnet 3.7
     const parts = name.split('-').slice(1);
@@ -143,6 +135,33 @@ function prettyRemote(id) {
   }
   if (/^o\d/i.test(name)) return name;
   return name.split('-').map(titleWord).join(' ').replace(/(\d) (\d)/g, '$1.$2');
+}
+
+// An API id such as "deepseek-flash" always means the vendor's newest release and does not say which. The public OpenRouter list
+// does (deepseek/deepseek-v4.1-flash-1214), so the name is built from the newest listed release of that line: "DeepSeek V4.1 Flash 1214".
+// Without the list the name is just the id's own words.
+function releaseName(provider, id) {
+  if (provider !== 'deepseek' || typeof referencePrices === 'undefined' || !referencePrices) return null;
+  const isVersion = (part) => /^v?\d+(?:\.\d+)?$/.test(part);
+  const words = id.toLowerCase().split('-').filter((word) => word !== 'deepseek');
+  const version = words.find(isVersion);
+  const variants = /^(?:exp|vision|free|distill|preview|extended|thinking)$/;
+  let best = null;
+  for (const key of referencePrices.keys()) {
+    if (!key.startsWith('deepseek/') || key.includes(':')) continue;
+    const slug = key.slice(9);
+    const parts = slug.split('-');
+    // (A lone digit is the dotted version of the same id, written with a dash.)
+    if (parts[0] !== 'deepseek' || parts.some((part) => /^\d$/.test(part)) || !words.every((word) => parts.includes(word))) continue;
+    if (parts.some((part) => variants.test(part) && !words.includes(part))) continue;
+    const slugVersion = parts.find(isVersion);
+    if (version && slugVersion !== version) continue;
+    const date = /^\d{4}$/.test(parts.at(-1)) ? Number(parts.at(-1)) : 0;
+    const rank = [parseFloat(String(slugVersion ?? '').replace(/^v/, '')) || 0, date, -parts.length];
+    const newer = !best || rank.find((value, i) => value !== best.rank[i]) > best.rank[rank.findIndex((value, i) => value !== best.rank[i])];
+    if (newer) best = { slug, rank };
+  }
+  return best ? prettyRemote(best.slug, true) : null;
 }
 
 // A GGUF file name as a model name: "Qwen3.5-9B-MTP-Q4_K_M.gguf" is "Qwen3.5 9B". Packing details (quantisation,
@@ -281,7 +300,7 @@ function modelDisplay(name, provider = 'local') {
     const detail = openrouterInfo[name];
     return { label: detail?.name || prettyRemote(name), logo: known?.logo ?? null, mono: known?.mono, vendor, monogram: !known && vendor ? vendor : null };
   }
-  return { label: prettyRemote(name), logo: info.logo, mono: info.mono, vendor: '' };
+  return { label: releaseName(provider, name) ?? prettyRemote(name), logo: info.logo, mono: info.mono, vendor: '' };
 }
 
 function providerMark(provider, size = 18) {
@@ -317,7 +336,7 @@ function modelMark(name, provider, size = 16, { byManufacturer = false } = {}) {
   return image;
 }
 
-// The mark in front of a name already says whose model it is, so names are shown short: "4 Neon", "V4.1 Flash 1017", "6 Luna".
+// The mark in front of a name already says whose model it is, so names are shown short: "4 Neon", "V4.1 Flash 1214", "6 Luna".
 function shortModelName(label) {
   const text = String(label ?? '');
   const stripped = text.replace(/^(?:GPT|Gemini|DeepSeek|Claude|Muse)[\s-]+(?=\S)/i, '');

@@ -4,6 +4,7 @@ import * as Device from 'expo-device';
 import { getRandomBytes } from 'expo-crypto';
 import {pickFiles,transfer} from './attachments';
 import { wire } from './wire';
+import { widgetBus } from './Widget';
 
 const model = Device.modelName || Device.deviceName;
 export const device = model === '2311DRK48G' ? 'POCO X6 Pro' : model || Platform.OS;
@@ -20,7 +21,9 @@ function sameRow(a, b) {
     a.key !== b.key ||
     a.stats !== b.stats ||
     a.fromMobile !== b.fromMobile ||
-    a.note !== b.note
+    a.note !== b.note ||
+    (a.widgets?.length || 0) !== (b.widgets?.length || 0) ||
+    (a.visuals?.length || 0) !== (b.visuals?.length || 0)
   )
     return false;
   const aw = a.work, bw = b.work;
@@ -222,6 +225,7 @@ export function useRelay(input) {
           const f=msg.file;
           handle.files.get(f.id+':'+(f.thumb||f.preview?null:f.offset))?.(f);
         }
+        else if(msg.widget||msg.widgetCall||msg.widgetAsk)widgetBus.emit(msg);
         else if(msg.ack)handle.ack?.(msg);
         else if(msg.settings)setSettings(msg.settings);
         else if(msg.folders)setFolders(msg.folders);
@@ -315,6 +319,16 @@ export function useRelay(input) {
     socket.current.send({ ...action, session: fresh && action.type !== 'send' ? liveChat?.session : chat?.session });
     return true;
   },[chat?.session, fresh, liveChat?.session]);
+  // Connector windows talk to the computer through the real (not the draft) session.
+  useEffect(() => {
+    widgetBus.session = liveChat?.session ?? null;
+    widgetBus.send = (message) => {
+      const connection = socket.current;
+      if (!connection || connection.ws.readyState !== 1 || !widgetBus.session) return false;
+      connection.send({ ...message, type: 'widget', session: widgetBus.session });
+      return true;
+    };
+  }, [liveChat?.session]);
   const draft = drafts[chat?.session] || '';
   const files = attachments[chat?.session] || EMPTY_FILES;
   const saveFiles = useCallback(
