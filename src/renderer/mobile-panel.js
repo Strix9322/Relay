@@ -23,6 +23,24 @@
     const action = event.target.closest('[data-mobile]')?.dataset.mobile;
     if (action) api.control(action);
   });
+  // The user's own Cloudflare tunnel: the same address every time. The token is saved encrypted and is never shown again.
+  const stableHost = document.getElementById('mobile-stable-host');
+  const stableToken = document.getElementById('mobile-stable-token');
+  const stableStatus = document.getElementById('mobile-stable-status');
+  const showStable = (config) => {
+    stableHost.value = config.host;
+    stableToken.value = '';
+    stableToken.placeholder = config.hasToken ? 'Token saved. Enter a new one to replace it' : 'Tunnel token';
+    stableStatus.textContent = config.hasToken ? 'Wi-Fi + Cloudflare now uses ' + config.host : '';
+  };
+  api.stableGet?.().then(showStable, () => {});
+  const stableFail = (error) => { stableStatus.textContent = String(error?.message ?? error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); };
+  document.getElementById('mobile-stable-save')?.addEventListener('click', () => {
+    api.stableSet({ host: stableHost.value, token: stableToken.value }).then(showStable, stableFail);
+  });
+  document.getElementById('mobile-stable-clear')?.addEventListener('click', () => {
+    api.stableClear().then(showStable, stableFail);
+  });
   const bytes = (n) =>
     n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
   api.onStatus((state) => {

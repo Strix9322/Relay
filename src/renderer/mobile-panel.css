@@ -22,3 +22,10 @@
 #mobile-qr { justify-self: center; border-radius: 12px; max-width: 100%; height: auto; }
 @keyframes phone-open { from { opacity: 0; transform: translateY(-5px) scale(.96); } }
 @media (prefers-reduced-motion: reduce) { #mobile-panel:popover-open { animation: none; } }
+
+#mobile-stable { margin: 8px 0 0; font-size: 12px; color: var(--text-muted); }
+#mobile-stable summary { cursor: pointer; }
+#mobile-stable p { margin: 6px 0; line-height: 1.4; }
+#mobile-stable input { display: block; width: 100%; box-sizing: border-box; margin: 4px 0; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface-2); color: var(--text); font-size: 12px; }
+#mobile-stable div { display: flex; gap: 6px; margin-top: 4px; }
+#mobile-stable small { display: block; margin-top: 4px; }

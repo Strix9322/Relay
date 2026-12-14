@@ -151,6 +151,15 @@
         <p>Access chats, transfer files and change settings from your phone. Prompts use desktop permissions. Auto can edit files and run commands.</p>
         <button data-mobile="lan"><i class="ph ph-wifi"></i>Wi-Fi only</button>
         <button data-mobile="tunnel"><i class="ph ph-globe"></i>Wi-Fi + Cloudflare</button>
+        <button data-mobile="tailscale"><i class="ph ph-shield-check"></i>Tailscale (fixed address, works anywhere)</button>
+        <details id="mobile-stable">
+          <summary>Fixed Cloudflare address</summary>
+          <p>Use your own Cloudflare tunnel so the address never changes. In Cloudflare, add a public hostname to the tunnel that points to <code>http://127.0.0.1:47616</code>, then enter it here with the tunnel token.</p>
+          <input id="mobile-stable-host" type="text" placeholder="relay.example.com" autocomplete="off" spellcheck="false" aria-label="Tunnel address">
+          <input id="mobile-stable-token" type="password" placeholder="Tunnel token" autocomplete="off" spellcheck="false" aria-label="Tunnel token">
+          <div><button type="button" id="mobile-stable-save">Save</button><button type="button" id="mobile-stable-clear">Remove</button></div>
+          <small id="mobile-stable-status" aria-live="polite"></small>
+        </details>
       </div>
       <img id="mobile-qr" hidden alt="Scan in Relay Mobile" width="228" height="228">
       <p id="mobile-hint" hidden>Scan in Relay Mobile within 2 minutes. Keep this code private.</p>

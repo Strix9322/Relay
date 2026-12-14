@@ -7,6 +7,9 @@ if (process.platform === 'win32') {
   app.commandLine.appendSwitch('disable-features', 'SkiaGraphite,DirectCompositionVideoOverlays,UseDirectCompositionVideoOverlays');
   app.commandLine.appendSwitch('use-angle', 'd3d11');
 }
+// The phone talks to the renderer (it answers the phone's requests), so a covered, minimised or locked window must not be slowed down or put to sleep.
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 const { attachTerminal } = require('./terminal.cjs');
 const { attachAI } = require('./ai.cjs');
 const { attachWorkspace } = require('./workspace.cjs');

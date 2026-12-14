@@ -279,5 +279,8 @@ contextBridge.exposeInMainWorld('relayMobile', {
   listen: callback => { ipcRenderer.on('mobile:request', (_event, request) => callback(request)); },
   publish: state => ipcRenderer.send('mobile:state', state),
   control: action => ipcRenderer.send('mobile:control', action),
+  stableGet: () => ipcRenderer.invoke('mobile:stable-get'),
+  stableSet: config => ipcRenderer.invoke('mobile:stable-set', config),
+  stableClear: () => ipcRenderer.invoke('mobile:stable-clear'),
   onStatus: callback => { ipcRenderer.on('mobile:status', (_event, state) => callback(state)); },
 });

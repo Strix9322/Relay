@@ -10,9 +10,65 @@ const { findCloudflared } = require('./cloudflared.cjs');
 const TUNNEL_STATE = path.join(os.tmpdir(), 'relay-cloudflare-tunnel.json');
 const TUNNEL_LOG = path.join(os.tmpdir(), 'relay-cloudflare-tunnel.log');
 
+// ---- The user's own Cloudflare tunnel (a named tunnel): the same address every time. The token is kept encrypted with the system's key store.
+const STABLE_PORT = 47616;
+const STABLE_HOST = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+function stableFile() {
+  let data;
+  try { data = require('electron').app.getPath('userData'); } catch { data = os.tmpdir(); }
+  return path.join(data, 'mobile-stable-tunnel.json');
+}
+function readStable() {
+  try {
+    const { safeStorage } = require('electron');
+    const raw = JSON.parse(fs.readFileSync(stableFile(), 'utf8'));
+    if (typeof raw?.host !== 'string' || !STABLE_HOST.test(raw.host) || typeof raw?.token !== 'string') return null;
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    const token = safeStorage.decryptString(Buffer.from(raw.token, 'base64'));
+    return /^[A-Za-z0-9_=-]{40,4000}$/.test(token) ? { host: raw.host.toLowerCase(), token } : null;
+  } catch {
+    return null;
+  }
+}
+function writeStable({ host, token }) {
+  const { safeStorage } = require('electron');
+  const cleanHost = String(host ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  const cleanToken = String(token ?? '').trim();
+  if (!STABLE_HOST.test(cleanHost)) throw new Error('Enter the tunnel address, for example relay.example.com.');
+  if (!/^[A-Za-z0-9_=-]{40,4000}$/.test(cleanToken)) throw new Error('That does not look like a Cloudflare tunnel token.');
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('The system key store is not available to keep the token safely.');
+  fs.writeFileSync(stableFile(), JSON.stringify({ host: cleanHost, token: safeStorage.encryptString(cleanToken).toString('base64') }), { mode: 0o600 });
+  return cleanHost;
+}
+function clearStable() {
+  try { fs.unlinkSync(stableFile()); } catch { /* none saved */ }
+}
+
+// Runs the user's named tunnel with its token (given through the environment, never on the command line).
+function spawnStableTunnel(bin, token, onUp, onFail) {
+  const child = spawn(bin, ['tunnel', '--no-autoupdate', 'run'], {
+    env: { ...process.env, TUNNEL_TOKEN: token },
+    stdio: ['ignore', 'ignore', 'pipe'],
+    windowsHide: true,
+  });
+  let up = false;
+  let tail = '';
+  child.stderr.on('data', (chunk) => {
+    tail = (tail + chunk).slice(-4000);
+    if (!up && /Registered tunnel connection/i.test(tail)) { up = true; onUp(); }
+  });
+  child.once('error', () => onFail('cloudflared could not be started.'));
+  child.once('exit', () => { if (!up) onFail(/unauthorized|invalid|token/i.test(tail) ? 'Cloudflare rejected the tunnel token.' : 'The Cloudflare tunnel did not start.'); });
+  const stop = () => { try { child.kill(); } catch { /* gone */ } };
+  process.once('exit', stop);
+  return stop;
+}
+
 function readSavedTunnel() {
   try {
     const raw = JSON.parse(fs.readFileSync(TUNNEL_STATE, 'utf8'));
+    // A session of the user's own tunnel: its address is the saved one and nothing is left running to check.
+    if (raw?.stable === true && typeof raw?.host === 'string' && STABLE_HOST.test(raw.host) && Number.isInteger(raw?.port)) return raw;
     if (
       Number.isInteger(raw?.pid) &&
       raw.pid > 0 &&
@@ -37,6 +93,16 @@ function saveTunnel(info) {
   } catch {
     /* ignore */
   }
+}
+
+// While a phone is linked the computer is kept from sleeping (the screen may still turn off): a sleeping computer drops the phone and the tunnel.
+let wakeId = null;
+function keepAwake(on) {
+  try {
+    const { powerSaveBlocker } = require('electron');
+    if (on && wakeId === null) wakeId = powerSaveBlocker.start('prevent-app-suspension');
+    else if (!on && wakeId !== null) { powerSaveBlocker.stop(wakeId); wakeId = null; }
+  } catch { /* not in the app (tests) */ }
 }
 
 // Finds (or downloads, the first time) cloudflared, then starts the tunnel with it. Returns a function that cancels the wait.
@@ -108,6 +174,13 @@ function launchTunnel(bin, port, onHost, onFail) {
 }
 // The address the phone is told to use on the local network. Virtual adapters (VirtualBox host-only 192.168.56.x, VMware, Hyper-V,
 // Docker, VPNs) also have private addresses that a phone on the Wi-Fi cannot reach, so they are left out and the real network comes first.
+// The address of this computer in the user's Tailscale network (it never changes, and works away from home).
+function tailscaleAddress() {
+  return Object.entries(require('node:os').networkInterfaces())
+    .filter(([name]) => /tailscale/i.test(name))
+    .flatMap(([, addresses]) => addresses || [])
+    .find((a) => !a.internal && a.family === 'IPv4' && privateIp(a.address))?.address;
+}
 function localAddress() {
   const virtualName = /^(docker|br-|virbr|veth|tun|tap|wg)|vethernet|vmware|virtualbox|vbox|hyper-v|wsl|tailscale|zerotier|npcap|loopback|vpn/i;
   const virtualRange = /^(192\.168\.(56|99)\.|169\.254\.)/;
@@ -354,8 +427,10 @@ function attachMobile(parent, pagePath) {
   }
 
   function startMobile(action, restored = null) {
-    if (link || !['lan', 'tunnel'].includes(action)) return;
-    const address = localAddress();
+    if (link || !['lan', 'tunnel', 'tailscale'].includes(action)) return;
+    const address = action === 'tailscale' ? tailscaleAddress() : localAddress();
+    if (action === 'tailscale' && !address)
+      return send({ error: 'Tailscale is not running on this computer. Start it and sign in, then try again.' });
     if (action === 'lan' && !address)
       return send({ error: 'No local network. Connect to Wi-Fi or use Cloudflare.' });
     let cancelTunnelWatch,
@@ -367,6 +442,7 @@ function attachMobile(parent, pagePath) {
     function stop(error, revoke = true) {
       if (stopped) return;
       stopped = true;
+      keepAwake(false);
       clearTimeout(fallback);
       clearTimeout(timer);
       cancelTunnelWatch?.();
@@ -381,9 +457,12 @@ function attachMobile(parent, pagePath) {
     const fail = () => stop('Connection unavailable. Check your network and cloudflared.', false);
     if (!restored) send({ starting: true });
 
-    const saved = action === 'tunnel' ? readSavedTunnel() : null;
+    const stable = action === 'tunnel' ? readStable() : null;
+    // A saved session of the own tunnel only counts while that tunnel is still set up.
+    const saved = action === 'tunnel' ? (readSavedTunnel()?.stable === true && !stable ? null : readSavedTunnel()) : null;
     function startLink(preferredPort, reusedHost, restoreInfo) {
       if (stopped) return;
+      keepAwake(true);
       link = mobileServer(
         (request) => {
           if (!stopped && trusted()) contents.send('mobile:request', request);
@@ -407,6 +486,7 @@ function attachMobile(parent, pagePath) {
       );
       link.server.once('error', (err) => {
         if (stopped) return;
+        if (stable && err?.code === 'EADDRINUSE') return stop('Port ' + STABLE_PORT + ' is used by another program, so the Cloudflare tunnel cannot start.', false);
         if (preferredPort && err?.code === 'EADDRINUSE') {
           try { if (saved?.pid) process.kill(saved.pid); } catch {}
           try { fs.unlinkSync(TUNNEL_STATE); } catch {}
@@ -418,8 +498,21 @@ function attachMobile(parent, pagePath) {
       });
       link.server.once('listening', () => {
         if (stopped) return;
+        if (stable) {
+          // The user's own tunnel: always the same address. It is started with its token and the code shows that address at once.
+          if (!readSavedTunnel()) saveTunnel({ stable: true, host: stable.host, port: STABLE_PORT, pid: 0 });
+          findCloudflared(path.join(require('electron').app.getPath('userData'), 'tools')).then(
+            (bin) => {
+              if (stopped) return;
+              cancelTunnelWatch = spawnStableTunnel(bin, stable.token, () => {}, (why) => { if (!stopped) stop(why, false); });
+            },
+            () => { if (!stopped) stop('cloudflared could not be found or downloaded.', false); },
+          );
+          if (!restoreInfo?.key) setImmediate(() => showCode(stable.host));
+          return;
+        }
         if (restoreInfo?.key) return;
-        if (action === 'lan') return setImmediate(() => showCode());
+        if (action === 'lan' || action === 'tailscale') return setImmediate(() => showCode());
         if (reusedHost) return setImmediate(() => showCode(reusedHost));
         if (address) fallback = setTimeout(() => showCode(), 6000);
         const port = link.server.address().port;
@@ -443,7 +536,7 @@ function attachMobile(parent, pagePath) {
       const lan = link.lan;
       if (!lan && !host) return fail();
       const version = ++qrVersion;
-      const via = host ? (lan ? 'Wi-Fi or Cloudflare' : 'Cloudflare') : 'Wi-Fi only';
+      const via = host ? (lan ? 'Wi-Fi or Cloudflare' : 'Cloudflare') : action === 'tailscale' ? 'Tailscale' : 'Wi-Fi only';
       require('qrcode')
         .toDataURL(JSON.stringify({ host, ticket: link.ticket, lan }), { width: 500 })
         .then((qr) => {
@@ -456,13 +549,31 @@ function attachMobile(parent, pagePath) {
         stop('QR code expired. Start pairing again.', false);
       }, 120000);
     }
-    startLink(saved?.port || 0, saved?.host || null, restored);
+    startLink(stable ? STABLE_PORT : saved?.port || 0, stable ? stable.host : saved?.host || null, restored);
   }
 
   contents.on('did-finish-load', () => {
     if (!trusted() || link) return;
     const saved = readSavedTunnel();
     if (saved?.key) startMobile('tunnel', saved);
+  });
+
+  contents.ipc.handle('mobile:stable-get', (event) => {
+    if (!trusted() || event.senderFrame !== contents.mainFrame) throw new Error('Invalid request.');
+    const config = readStable();
+    return { host: config?.host ?? '', hasToken: Boolean(config) };
+  });
+  contents.ipc.handle('mobile:stable-set', (event, config) => {
+    if (!trusted() || event.senderFrame !== contents.mainFrame) throw new Error('Invalid request.');
+    const host = writeStable(config ?? {});
+    close?.(true);
+    return { host, hasToken: true };
+  });
+  contents.ipc.handle('mobile:stable-clear', (event) => {
+    if (!trusted() || event.senderFrame !== contents.mainFrame) throw new Error('Invalid request.');
+    clearStable();
+    close?.(true);
+    return { host: '', hasToken: false };
   });
 
   contents.ipc.on('mobile:control', (event, action) => {

@@ -152,7 +152,7 @@ export function useRelay(input) {
         retry = setTimeout(() => open(Boolean(lan)), delay);
       }
       const deadline = setTimeout(() => finish(0, 'Serwer nie odpowiada.'), local ? 3500 : 10000);
-      const handle = { ws, send, files: new Map(), stop: () => finish(0), dispose };
+      const handle = { ws, send, files: new Map(), stop: () => finish(0), dispose, seen: () => last };
       socket.current = handle;
       const deviceLabel = hideDeviceName ? 'Phone' : device;
       const login = () => send(session.current ? { key: session.current } : { ticket, device: deviceLabel });
@@ -246,12 +246,24 @@ export function useRelay(input) {
       if (closed || expired || nextState !== 'active') return;
       const conn = socket.current;
       if (conn?.ws?.readyState === 1) {
+        // After the screen was off the socket often looks open but is dead. If the computer does not answer within a moment,
+        // connect again at once instead of waiting for the 20 second silence check.
+        const askedAt = Date.now();
         try {
           conn.send({ type: 'read' });
           conn.send({ type: 'sessions' });
         } catch {
           conn.stop();
+          return;
         }
+        setTimeout(() => {
+          if (closed || expired || socket.current !== conn || conn.seen() >= askedAt) return;
+          attempts = 0;
+          conn.dispose();
+          socket.current = null;
+          if (!hasChat.current) setStatus('Reconnecting…');
+          open(Boolean(pairing.lan));
+        }, 2500);
       } else if (conn?.ws?.readyState === 0) {
         // Already connecting; don't spawn a competing second socket.
         return;

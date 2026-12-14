@@ -35,7 +35,8 @@ function wire(secret, localRandom, server) {
 }
 
 function privateIp(ip) {
-  return typeof ip === 'string' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
+  // 100.64.0.0/10 is the range Tailscale gives its devices.
+  return typeof ip === 'string' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip)
     && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip) && ip.split('.').every(n => Number(n) <= 255 && String(Number(n)) === n);
 }
 module.exports = { wire, privateIp };
