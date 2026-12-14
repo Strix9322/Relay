@@ -125,7 +125,7 @@
       el('span', { class: 'agent-now', title: now, text: [roleLabel[agent.role] ?? agent.role, agent.model && agent.status !== 'queued' ? modelLabel(agent) : '', now].filter(Boolean).join(' \u00b7 ') }));
     main.addEventListener('click', () => { if (expanded.has(agent.id)) expanded.delete(agent.id); else expanded.add(agent.id); render(); });
     const holder = el('div', { class: 'agent-row', 'data-status': agent.status, 'data-id': agent.id }, main);
-    if (running(agent)) {
+    if (running(agent) && !agent.native) {
       const stop = el('button', { type: 'button', class: 'agent-stop', title: 'Stop this subagent', 'aria-label': 'Stop ' + agent.title }, el('i', { class: 'ph-fill ph-stop', 'aria-hidden': 'true' }));
       stop.addEventListener('click', (event) => {
         event.stopPropagation();

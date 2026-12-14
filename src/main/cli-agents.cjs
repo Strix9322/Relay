@@ -12,6 +12,7 @@ const { claudeCatalog } = require('./claude-catalog.cjs');
 const { prepareNote } = require('./session-notes.cjs');
 const antigravityAcp = require('./antigravity-acp.cjs');
 const { taskRule } = require('./task-list.cjs');
+const { nativeSubagents } = require('./native-subagents.cjs');
 const { withLocked, lockedReason, connectorEvent, reportWebSearch, agents, claudeFallbackModels } = require('./cli-helpers.cjs');
 
 // Claude Code's own tools, named in the same "Using <Tool> · <what happened>" style as Relay's tools.
@@ -467,7 +468,9 @@ function createCliAgents({ describeWidget } = {}) {
     }
     // Claude Code gets the rule in its own system prompt (runClaude).
     if (!worker && taskTools[id]) relayInstructions = [relayInstructions, taskRule(taskTools[id])].filter(Boolean).join('\n\n');
-    const options = { decide, model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, audio, fast, ultracode, incognito, noFiles, webPolicy, steering, record, worker, openTasks,
+    let nativeStarted = false;
+    const helpers = nativeSubagents(id, (event) => { nativeStarted = true; report(event); });
+    const options = { decide, model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, audio, fast, ultracode, incognito, noFiles, webPolicy, steering, record, worker, openTasks, helpers,
       progress: (text) => { written += text; progress(text); },
       onSession: (sessionId) => { if (sessionId && sessionId !== liveSession) { liveSession = sessionId; remember(sessionId, '', false); } } };
     let result;
@@ -478,11 +481,12 @@ function createCliAgents({ describeWidget } = {}) {
       try {
         result = await runCodexAppServer(watched);
       } catch (error) {
-        if (signal.aborted || streamed) throw error;
+        if (signal.aborted || streamed || nativeStarted) throw error;
         result = await runCodex({ ...options, prompt: [firstPrompt, relayInstructions].filter(Boolean).join('\n\n') });
       }
     } else if (id === 'xai') {
-      result = await runGrok({ ...options, binary: value.binaryPath, prompt: resumeId || worker ? firstPrompt : taskRule(taskTools.xai) + '\n\n' + firstPrompt, webPolicy, images });
+      const delegate = !worker && mode === 'auto' && /sub-?agent|delegat|delegu|helper|pomocnik/i.test(latest.promptText ?? latest.content ?? '');
+      result = await runGrok({ ...options, delegate, binary: value.binaryPath, prompt: resumeId || worker ? firstPrompt : taskRule(taskTools.xai) + '\n\n' + firstPrompt, webPolicy, images });
     } else if (id === 'antigravity') {
       const entry = value.models.find((item) => item.id === model);
       if (!entry) throw new Error('This model is not in your Antigravity account. Refresh providers and choose another.');
@@ -507,6 +511,8 @@ function createCliAgents({ describeWidget } = {}) {
       } else remember(liveSession, written, true);
       error.toolLog = toolLog.list();
       throw error;
+    } finally {
+      helpers.finish(signal.aborted);
     }
     // After a compaction the instructions may be gone from the context, so the next turn sends them again.
     if (result.sessionId && !incognito) {
@@ -537,7 +543,7 @@ function createCliAgents({ describeWidget } = {}) {
     return null;
   }
 
-  async function runGrok({ binary, model, think, mode, cwd, prompt, resumeId, signal, progress, report, webPolicy, images = [] }) {
+  async function runGrok({ binary, model, think, mode, cwd, prompt, resumeId, signal, progress, report, webPolicy, images = [], helpers, delegate }) {
     signal.throwIfAborted();
     // Relay's mode decides what Grok may do: Auto lets it edit files and run commands (all built-in tools,
     // approved up front); Plan, Ask and Review are read-only, because a headless Grok cannot ask Relay
@@ -545,7 +551,7 @@ function createCliAgents({ describeWidget } = {}) {
     const auto = mode === 'auto';
     const tools = mode === 'chat' ? [] : auto ? null : ['read_file', 'list_dir', 'grep'];
     const web = webPolicy !== 'off' && webPolicy !== 'ask';
-    const args = ['--no-auto-update', '--no-memory', '--no-subagents',
+    const args = ['--no-auto-update', '--no-memory', ...(!delegate ? ['--no-subagents'] : []),
       '--output-format', 'streaming-messages-json', '--include-partial-messages'];
     if (auto) args.push('--always-approve');
     else {
@@ -584,6 +590,8 @@ function createCliAgents({ describeWidget } = {}) {
     const { code, stderr } = await stream(binary, args, {
       env: environment('xai'), cwd, input: stdin, signal,
       onEvent(event) {
+        helpers?.toolEvent(event, cliToolLabel);
+        if (event.parent_tool_use_id) return;
         const delta = event.type === 'stream_event' ? event.event?.delta : null;
         if (delta?.type === 'text_delta' && delta.text) {
           partial = true;
@@ -681,7 +689,7 @@ function createCliAgents({ describeWidget } = {}) {
     else if (type === 'commandExecution') record({ tool: 'Shell', input: { command: item.command }, result: String(item.aggregatedOutput ?? item.aggregated_output ?? ''), error: Boolean(item.exitCode ?? item.exit_code) });
   }
 
-  async function runCodexAppServer({ decide, model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession }) {
+  async function runCodexAppServer({ decide, model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession, helpers }) {
     const attached = imageFiles(inputImages);
     const binary = (await status('codex')).binaryPath;
     const info = (!model || model === 'default' ? [...codexModelInfo.values()].find(entry => entry.isDefault) : codexModelInfo.get(model)) ?? {};
@@ -741,6 +749,7 @@ function createCliAgents({ describeWidget } = {}) {
 
     function onItem(started, item) {
       if (!item) return;
+      if (turnSent) helpers?.codexItem(item, !started);
       if (started && ['reasoning', 'agentMessage', 'imageGeneration'].includes(item.type)) firstOutput ??= Date.now();
       if (started && ['mcpToolCall', 'webSearch', 'fileChange', 'imageGeneration'].includes(item.type)) toolSteps++;
       if (!started) recordCodexItem(record, item);
@@ -1015,7 +1024,7 @@ function createCliAgents({ describeWidget } = {}) {
     return images.sort((a, b) => a.mtime - b.mtime).slice(-8).map(({ mtime, ...image }) => image);
   }
 
-  async function runCodex({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, mcp, images: inputImages, incognito, noFiles, webPolicy, record, onSession }) {
+  async function runCodex({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, mcp, images: inputImages, incognito, noFiles, webPolicy, record, onSession, helpers }) {
     const binary = (await status('codex')).binaryPath;
     const started = Date.now();
     // `codex exec` cannot ask: Auto is full access, every other mode read-only.
@@ -1046,6 +1055,7 @@ function createCliAgents({ describeWidget } = {}) {
         else if (event.type === 'turn.failed' || event.type === 'error') failure = event.error?.message ?? event.message ?? 'Codex reported an error.';
         const item = event.item;
         if (!item) return;
+        helpers?.codexItem(item, event.type === 'item.completed');
         if (item.type === 'web_search' && ['item.started', 'item.completed'].includes(event.type)) {
           reportWebSearch(report, item.query, event.type === 'item.started');
           return;
@@ -1125,7 +1135,7 @@ function createCliAgents({ describeWidget } = {}) {
     }
   }
 
-  async function runClaude({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker, webPolicy, ultracode: wantsUltracode }) {
+  async function runClaude({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker, webPolicy, ultracode: wantsUltracode, helpers }) {
     // Helpers and turns without file access never start workflows of their own.
     const levels = reasoningCache.get('claude:' + model);
     // A choice saved while Ultracode was still a level: it stood for Extra High with Ultracode on.
@@ -1229,7 +1239,8 @@ function createCliAgents({ describeWidget } = {}) {
         };
       },
       onEvent(event) {
-        if (event.session_id) { sessionId = event.session_id; onSession?.(sessionId); }
+        helpers?.toolEvent(event, cliToolLabel);
+        if (event.session_id && !event.parent_tool_use_id) { sessionId = event.session_id; onSession?.(sessionId); }
         if (event.type === 'system' && event.subtype === 'compact_boundary') compacted = true;
         if (event.type === 'system' && event.subtype === 'status' && event.status === 'compacting') report({ compacting: true });
         // The model that really runs (an alias such as "haiku" becomes e.g. claude-haiku-5-5): the page shows the exact one.

@@ -135,7 +135,7 @@ async function probe({ binary, env, cwd }) {
 // The CLI counts what came from the cache apart; everywhere in Relay the input is the whole of it.
 const inputOf = (usage) => (usage.inputTokens ?? 0) + (usage.cachedReadTokens ?? 0) + (usage.cachedWriteTokens ?? 0);
 
-async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks }) {
+async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks, helpers }) {
   signal.throwIfAborted();
   const connection = open(binary, env, cwd);
   let sessionId = resumeId;
@@ -181,6 +181,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], resum
       const known = tools.get(update.toolCallId);
       const call = { ...known, ...Object.fromEntries(Object.entries(update).filter(([, value]) => value !== undefined && value !== null)) };
       tools.set(update.toolCallId, call);
+      helpers?.antigravityCall(update.toolCallId, call);
       const ended = ['completed', 'failed'].includes(call.status);
       const { name, input } = permissionFor(call);
       if (suppressText && !/update_tasks/i.test(String(name ?? '') + ' ' + String(call.title ?? '')) && !plumbingStep(name, input)) nudgeDidWork = true;
