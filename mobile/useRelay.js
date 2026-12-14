@@ -65,7 +65,18 @@ export function useRelay(input) {
   const [models, setModels] = useState(null);
   const [usage, setUsage] = useState(null);
   const [limits, setLimits] = useState(null);
-  const [drafts, setDrafts] = useState({});
+  const drafts = useRef(new Map()).current;
+  const draftListeners = useRef(new Set()).current;
+  const subscribeDraft = useCallback((listener) => {
+    draftListeners.add(listener);
+    return () => draftListeners.delete(listener);
+  }, [draftListeners]);
+  const writeDraft = useCallback((sessionId, value) => {
+    if (!sessionId || (drafts.get(sessionId) || '') === value) return;
+    if (value) drafts.set(sessionId, value);
+    else drafts.delete(sessionId);
+    for (const listener of draftListeners) listener();
+  }, [drafts, draftListeners]);
   const [pending, setPending] = useState(false);
   const [settings,setSettings]=useState(null);
   const [folders,setFolders]=useState(null);
@@ -234,7 +245,7 @@ export function useRelay(input) {
           setReplies(prev=>({...prev,[msg.session]:null}));
           setAttachments(prev=>({...prev,[msg.session]:[]}));
           setPending(false);
-          setDrafts((prev) => ({ ...prev, [msg.session]: '' }));
+          writeDraft(msg.session, '');
         } else if (msg.error) {
           handle.cancel?.(msg.error);
           if (msg.locked) {
@@ -256,7 +267,7 @@ export function useRelay(input) {
           if (freshRef.current && msg.session !== freshBase.current) {
             freshRef.current = false;
             setFresh(false);
-            setDrafts((prev) => ({ ...prev, [NEW_SESSION]: '' }));
+            writeDraft(NEW_SESSION, '');
             setAttachments((prev) => ({ ...prev, [NEW_SESSION]: [] }));
             setReplies((prev) => ({ ...prev, [NEW_SESSION]: null }));
           }
@@ -329,7 +340,7 @@ export function useRelay(input) {
       return true;
     };
   }, [liveChat?.session]);
-  const draft = drafts[chat?.session] || '';
+  const getDraft = useCallback(() => drafts.get(chat?.session) || '', [drafts, chat?.session]);
   const files = attachments[chat?.session] || EMPTY_FILES;
   const saveFiles = useCallback(
     (list) => setAttachments((prev) => ({ ...prev, [chat?.session]: list })),
@@ -347,12 +358,13 @@ export function useRelay(input) {
     [files, saveFiles],
   );
   const setDraft = useCallback(
-    (value) => setDrafts((prev) => ({ ...prev, [chat?.session]: value })),
-    [chat?.session],
+    (value) => writeDraft(chat?.session, value),
+    [writeDraft, chat?.session],
   );
   const dismiss = useCallback(() => setError(''), []);
   const submit = useCallback(async () => {
-    if (pending || (!draft.trim() && !files.length) || !chat?.model || chat.busy || status) return;
+    const text = getDraft().trim();
+    if (pending || (!text && !files.length) || !chat?.model || chat.busy || status) return;
     const connection = socket.current;
     if (!chat.session || !chat.context || !connection) return setError('Restart Relay on your computer.');
     setPending(true);
@@ -365,7 +377,7 @@ export function useRelay(input) {
         if (Object.keys(imgs).length) setLocalImages((prev) => ({ ...prev, ...imgs }));
       }
       const upload = files.length ? await transfer(connection, chat, files, setProgress) : undefined;
-      if (socket.current !== connection || !act({ type: 'send', text: draft.trim(), context: chat.context, upload, reply: reply?.key }))
+      if (socket.current !== connection || !act({ type: 'send', text, context: chat.context, upload, reply: reply?.key }))
         throw Error('Disconnected');
     } catch (e) {
       setPending(false);
@@ -373,7 +385,7 @@ export function useRelay(input) {
     } finally {
       setProgress(null);
     }
-  }, [pending, draft, files, chat, status, act, reply?.key]);
+  }, [pending, getDraft, files, chat, status, act, reply?.key]);
   return useMemo(
     () => ({
       chat,
@@ -399,7 +411,8 @@ export function useRelay(input) {
       submit,
       startFresh,
       endFresh,
-      draft,
+      getDraft,
+      subscribeDraft,
       setDraft,
       dismiss,
     }),
@@ -427,7 +440,8 @@ export function useRelay(input) {
       submit,
       startFresh,
       endFresh,
-      draft,
+      getDraft,
+      subscribeDraft,
       setDraft,
       dismiss,
     ],

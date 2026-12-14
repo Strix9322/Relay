@@ -1,15 +1,14 @@
-import React, { memo, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   Animated,
   Easing,
+  FlatList,
   Keyboard,
-  LayoutAnimation,
   Platform,
   ScrollView,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -63,7 +62,6 @@ import {
   fill,
   haptic,
   row,
-  shortModelName,
   useTheme,
 } from './ui';
 
@@ -913,44 +911,17 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
   );
 });
 
-const MessageList = memo(function MessageList({
-  rows,
-  chat,
-  settings,
-  act,
-  quote,
-  fetchPart,
-  localImages,
-  notify,
-  baseCount,
-}) {
-  if (rows.length === 0) {
-    return (
-      <Enter axis="y" distance={10} duration={420} style={[fill, { alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
-        <View style={[row, { gap: 12, justifyContent: 'center', paddingHorizontal: 16 }]}>
-          <Mark item={chat} size={30} />
-          <Label strong size={25} style={{ textAlign: 'center', flexShrink: 1 }}>
-            {greetingLine(chat, settings)}
-          </Label>
-        </View>
-      </Enter>
-    );
-  }
-  return rows.map((item, index) => (
-    <Message
-      key={item.key || index + '-' + item.role}
-      item={item}
-      act={act}
-      quote={quote}
-      fetchPart={fetchPart}
-      localImages={localImages}
-      notify={notify}
-      live={index >= baseCount}
-      regenerate={
-        index === rows.length - 1 && !chat.busy && !chat.imageModel && item.role === 'assistant' && chat.context
-      }
-    />
-  ));
+const EmptyThread = memo(function EmptyThread({ chat, settings }) {
+  return (
+    <Enter axis="y" distance={10} duration={420} style={[fill, { alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
+      <View style={[row, { gap: 12, justifyContent: 'center', paddingHorizontal: 16 }]}>
+        <Mark item={chat} size={30} />
+        <Label strong size={25} style={{ textAlign: 'center', flexShrink: 1 }}>
+          {greetingLine(chat, settings)}
+        </Label>
+      </View>
+    </Enter>
+  );
 });
 
 // A file attached to a message, drawn like the desktop's file card: a tile (the language's badge for source files), the name, and what it is.
@@ -996,10 +967,8 @@ function FileChip({ name, size }) {
 
 export function Thread({ relay, multi, back, models, usage, notify }) {
   const { chat, act, quote, fetchPart } = relay;
-  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const t = useTheme();
-  const modelName = shortModelName((chat.imageName || chat.label || '').replace(/\s*\(.*?\)$/, ''));
   // What the desktop shows next to the model: the reasoning level, and Fast / Ultracode when they are on.
   const modelOptions = Array.isArray(chat.options) ? chat.options : [];
   const reasoningOption = modelOptions.find((o) => o.key === 'reasoning');
@@ -1012,10 +981,11 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
 
   // Track which rows were already present on initial load so history never animates,
   // while newly sent / streaming messages glide in like Relay Desktop.
-  const seenSession = useRef(chat.session);
+  const threadKey = multi.activeId + ':' + chat.session;
+  const seenSession = useRef(threadKey);
   const baseCount = useRef(chat.rows.length);
-  if (seenSession.current !== chat.session) {
-    seenSession.current = chat.session;
+  if (seenSession.current !== threadKey) {
+    seenSession.current = threadKey;
     baseCount.current = chat.rows.length;
   } else if (chat.rows.length < baseCount.current) {
     baseCount.current = chat.rows.length;
@@ -1120,45 +1090,24 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
   const compactText = compactStart ? 'Compacting for ' + duration(compactNow - compactStart) : '';
 
   const list = useRef(null);
-  const follow = useRef(true);
-  const dragging = useRef(false);
-  const smooth = useRef(false);
   const [focused, focus] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
   const [limitsOpen, setLimitsOpen] = useState(false);
-  const [multilineInput, setMultilineInput] = useState(false);
-  const roomChars = Math.max(12, Math.floor((width - 210) / 8.5));
-  const shortModel = multilineInput || relay.draft.length >= roomChars || relay.draft.includes('\n');
-  const [labelW, setLabelW] = useState(0);
-  const modelOpen = useRef(new Animated.Value(shortModel ? 0 : 1)).current;
-  const modelFade = useRef(new Animated.Value(shortModel ? 0 : 1)).current;
-  useEffect(() => {
-    const dur = t.motion ? 360 : 0;
-    const fadeDur = t.motion ? 200 : 0;
-    const run = Animated.parallel([
-      Animated.timing(modelOpen, {
-        toValue: shortModel ? 0 : 1,
-        duration: dur,
-        easing: Easing.bezier(0.22, 1, 0.36, 1),
-        useNativeDriver: false,
-      }),
-      Animated.timing(modelFade, {
-        toValue: shortModel ? 0 : 1,
-        duration: fadeDur,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: false,
-      }),
-    ]);
-    run.start();
-    return () => run.stop();
-  }, [shortModel, t.motion]);
-  useEffect(() => {
-    setLabelW(0);
-  }, [modelName, width]);
-  useEffect(() => {
-    if (!relay.draft) setMultilineInput(false);
-  }, [relay.draft]);
-
+  const draftState = useSyncExternalStore(relay.subscribeDraft, () => {
+    const text = relay.getDraft();
+    return text.trim() ? 'text' : text ? 'whitespace' : 'empty';
+  });
+  const inputRef = useRef(null);
+  // Keep the native text buffer in charge while the keyboard is composing. Only a
+  // session switch or an acknowledged send changes the field from outside.
+  const initialDraft = React.useMemo(() => relay.getDraft(), [relay.getDraft]);
+  const lastTyped = useRef(initialDraft);
+  useLayoutEffect(() => { lastTyped.current = initialDraft; }, [relay.getDraft, initialDraft]);
+  useLayoutEffect(() => {
+    if (draftState !== 'empty' || relay.getDraft() || !lastTyped.current) return;
+    lastTyped.current = '';
+    inputRef.current?.clear();
+  }, [draftState, relay.getDraft]);
   // Coordinate-independent keyboard overlap compensation:
   // Works on both Android 15 edge-to-edge (no window resize) and adjustResize (window shrinks),
   // without measureInWindow/screenY status-bar mismatches.
@@ -1195,28 +1144,15 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
   }
 
   useEffect(() => {
-    let hideTimer = null;
-    const show = (e) => {
-      if (hideTimer) {
-        clearTimeout(hideTimer);
-        hideTimer = null;
-      }
-      const h = e?.endCoordinates?.height || 0;
-      kbHeight.current = h;
+    const show = (event) => {
+      if (t.motion && Platform.OS === 'ios' && event?.duration) Keyboard.scheduleLayoutAnimation(event);
+      kbHeight.current = event?.endCoordinates?.height || 0;
       syncInset();
-      if (follow.current) {
-        requestAnimationFrame(() => list.current?.scrollToEnd({ animated: t.motion }));
-      }
     };
-    const hide = () => {
+    const hide = (event) => {
+      if (t.motion && Platform.OS === 'ios' && event?.duration) Keyboard.scheduleLayoutAnimation(event);
       kbHeight.current = 0;
       setInset(0);
-      if (follow.current) {
-        requestAnimationFrame(() => list.current?.scrollToEnd({ animated: t.motion }));
-        hideTimer = setTimeout(() => {
-          if (follow.current) list.current?.scrollToEnd({ animated: t.motion });
-        }, 90);
-      }
     };
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
@@ -1224,56 +1160,36 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
     const m = Keyboard.metrics?.();
     if (m?.height) show({ endCoordinates: m });
     return () => {
-      if (hideTimer) clearTimeout(hideTimer);
       listeners.forEach((l) => l.remove());
     };
   }, [t.motion]);
 
-  const enabled = !relay.status && chat.model && (relay.draft.trim() || relay.files.length > 0) && !relay.pending;
+  const hasText = draftState === 'text';
+  const enabled = !relay.status && chat.model && (hasText || relay.files.length > 0) && !relay.pending;
   const resumable =
     !relay.status &&
     !chat.busy &&
     !relay.pending &&
     Boolean(chat.model) &&
-    !relay.draft.trim() &&
+    !hasText &&
     relay.files.length === 0 &&
     lastRow?.role === 'assistant' &&
     Boolean(lastRow.work?.stopped) &&
     !lastRow.work?.start;
-  useEffect(() => {
-    follow.current = true;
-    dragging.current = false;
-    setAtBottom(true);
-  }, [chat.session]);
-
-  const prevRowCount = useRef(rows.length);
-  useEffect(() => {
-    const grew = rows.length > prevRowCount.current;
-    prevRowCount.current = rows.length;
-    if (!grew) return;
-    const newest = rows[rows.length - 1];
-    if (follow.current || newest?.role === 'user') {
-      follow.current = true;
-      setAtBottom(true);
-      const go = () => list.current?.scrollToEnd({ animated: t.motion });
-      requestAnimationFrame(go);
-      const timer = setTimeout(go, 140);
-      return () => clearTimeout(timer);
-    }
-  }, [rows.length, t.motion]);
-
-  function bottom() {
-    if (!follow.current) return;
-    const animated = smooth.current && t.motion;
-    smooth.current = false;
-    list.current?.scrollToEnd({ animated });
-  }
-
-  function updateBottom(e) {
-    const near = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 70;
-    setAtBottom(near);
-    return near;
-  }
+  useEffect(() => setAtBottom(true), [chat.session, multi.activeId]);
+  const newestFirst = React.useMemo(() => rows.toReversed(), [rows]);
+  const renderMessage = useCallback(({ item, index }) => (
+    <Message
+      item={item}
+      act={act}
+      quote={quote}
+      fetchPart={fetchPart}
+      localImages={relay.localImages}
+      notify={notify}
+      live={rows.length - 1 - index >= baseCount.current}
+      regenerate={index === 0 && !chat.busy && !chat.imageModel && item.role === 'assistant' && chat.context}
+    />
+  ), [act, quote, fetchPart, relay.localImages, notify, rows.length, chat.busy, chat.imageModel, chat.context]);
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
@@ -1354,58 +1270,39 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
       </View>
       <View style={fill}>
         <View style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-          <ScrollView
-            key={chat.session}
+          <FlatList
+            key={threadKey}
             ref={list}
             style={fill}
+            inverted
+            data={newestFirst}
+            renderItem={renderMessage}
+            keyExtractor={(item, index) => String(item.key ?? (rows.length - 1 - index) + '-' + item.role)}
+            initialNumToRender={8}
+            maxToRenderPerBatch={6}
+            windowSize={7}
+            removeClippedSubviews={false}
+            maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 70 }}
+            ListEmptyComponent={<EmptyThread chat={chat} settings={relay.settings} />}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={64}
             contentContainerStyle={{
               paddingHorizontal: 17,
-              paddingTop: 20,
-              paddingBottom: 16,
+              paddingTop: 16,
+              paddingBottom: 20,
               gap: 23,
               flexGrow: 1,
+              justifyContent: 'flex-end',
             }}
-            onScrollBeginDrag={() => {
-              dragging.current = true;
-              follow.current = false;
-            }}
-            onScroll={({ nativeEvent: e }) => {
-              const near = updateBottom(e);
-              if (dragging.current) follow.current = near;
-            }}
-            onScrollEndDrag={({ nativeEvent: e }) => {
-              follow.current = updateBottom(e);
-              dragging.current = false;
-            }}
-            onMomentumScrollEnd={({ nativeEvent: e }) => {
-              const near = updateBottom(e);
-              if (!follow.current) follow.current = near;
-            }}
-            onContentSizeChange={bottom}
-            onLayout={bottom}
-          >
-            <MessageList
-              rows={rows}
-              chat={chat}
-              settings={relay.settings}
-              act={act}
-              quote={quote}
-              fetchPart={fetchPart}
-              localImages={relay.localImages}
-              notify={notify}
-              baseCount={baseCount.current}
-            />
-          </ScrollView>
+            onScroll={({ nativeEvent }) => setAtBottom(nativeEvent.contentOffset.y < 70)}
+          />
           <ScrollLatestPill
             visible={!atBottom && rows.length > 0}
             busy={chat.busy}
             onPress={() => {
-              follow.current = true;
               setAtBottom(true);
-              list.current?.scrollToEnd({ animated: t.motion });
+              list.current?.scrollToOffset({ offset: 0, animated: t.motion });
             }}
           />
         </View>
@@ -1473,18 +1370,17 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                   <Plus color={t.text} size={22} />
                 </Tap>
                 <TextInput
+                  key={threadKey}
+                  ref={inputRef}
                   underlineColorAndroid="transparent"
                   cursorColor={t.text}
                   selectionColor={t.accent + '55'}
                   multiline
                   maxLength={4000}
-                  value={relay.draft}
-                  onChangeText={relay.setDraft}
-                  onContentSizeChange={(e) => {
-                    const h = e?.nativeEvent?.contentSize?.height || 0;
-                    // Once the text needs a second line the model stays folded until the box is emptied: folding it widens the box,
-                    // and without this the text fit again, the model came back, the text wrapped again, and the bar jumped up and down.
-                    if (h > 36) setMultilineInput(true);
+                  defaultValue={initialDraft}
+                  onChangeText={(text) => {
+                    lastTyped.current = text;
+                    relay.setDraft(text);
                   }}
                   editable={!relay.pending}
                   onFocus={() => focus(true)}
@@ -1532,7 +1428,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                     <ChevronDown size={13} color={t.muted} />
                   </View>
                 </Tap>
-                <PopScale trigger={chat.busy ? 'busy' : resumable ? 'resume' : enabled ? 'ready' : 'idle'}>
+                <PopScale trigger={chat.busy ? 'busy' : resumable ? 'resume' : 'send'}>
                   <Tap
                     label={chat.busy ? 'Stop' : resumable ? 'Continue' : 'Send'}
                     haptic="medium"
@@ -1540,10 +1436,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                     onPress={() => {
                       if (relay.pending) return;
                       if (chat.busy) return relay.act({ type: 'stop', turn: chat.turn });
-                      follow.current = true;
-                      dragging.current = false;
-                      smooth.current = true;
-                      list.current?.scrollToEnd({ animated: t.motion });
+                      list.current?.scrollToOffset({ offset: 0, animated: t.motion });
                       if (resumable) return relay.act({ type: 'resume' });
                       relay.submit();
                     }}

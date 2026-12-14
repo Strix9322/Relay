@@ -421,6 +421,7 @@
         selectConversation(target);
         if (currentConversation !== target) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
       }
+      currentConversation.originDevice = { kind: 'phone', name: request.device || 'Phone' };
       return snapshot();
     }
     if (type === 'select') {
@@ -468,6 +469,7 @@
         selectConversation(target);
       }
       if (currentConversation === previous) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
+      currentConversation.originDevice = { kind: 'phone', name: request.device || 'Phone' };
       session = id(currentConversation);
       request = { ...request, session, context: context() };
     }

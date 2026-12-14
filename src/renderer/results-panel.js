@@ -57,6 +57,7 @@ function artifactRow(item) {
   button.className = 'artifact';
   if (item.src) {
     const thumb = document.createElement('img');
+    if (item.kind === 'attachment') thumb.className = 'artifact-attachment-preview';
     thumb.src = item.src;
     thumb.alt = '';
     button.append(thumb);

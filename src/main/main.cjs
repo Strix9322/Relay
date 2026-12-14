@@ -191,6 +191,10 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
     if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href) return '';
     return userDisplayName();
   });
+  window.webContents.ipc.handle('app:device-name', (event) => {
+    if (event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== require('node:url').pathToFileURL(pagePath).href) return '';
+    return require('node:os').hostname();
+  });
   // Relay opens maximized (the size above is what the window returns to when it is restored).
   if (!editorFile) window.once('ready-to-show', () => { window.maximize(); window.show(); });
   const loadWindow = async () => {

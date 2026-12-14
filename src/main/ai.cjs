@@ -1200,6 +1200,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     const webPolicy = mode === 'chat' ? undefined : settings?.webPolicy;
     const latestPrompt = messages.at(-1).promptText ?? '';
     const earlierUserPrompts = messages.slice(0, -1).filter(message => message.role === 'user').map(message => message.promptText ?? '');
+    const helperPrompt = /^\s*(?:this one|ten|tego|ten model)[.!\s]*$/iu.test(latestPrompt)
+      ? earlierUserPrompts.at(-1) ?? latestPrompt : latestPrompt;
+    const emberHelper = delegationRequest.test(helperPrompt) && /\b(?:muse[\s-]+ember\p{L}*|ember\s+1\.1)\b/iu.test(helperPrompt);
     // Also the hidden note of a request written from inside the editor (right-click, Ask AI).
     const photoAllowed = photoRequested([latestPrompt, ...earlierUserPrompts, messages.at(-1).hidden, /working in the Photo Editor/.test(messages.at(-1).content ?? '') ? 'working in the Photo Editor' : '']);
     const turnComputer = !incognito && computer && settings?.plain !== true && ['chat', 'auto', 'review'].includes(mode) && computerRequested(latestPrompt, earlierUserPrompts) ? computer : undefined;
@@ -1260,6 +1263,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     }
     // What the main agent is told it can choose from (its own provider's models with their thinking levels).
     async function modelMenuText() {
+      if (emberHelper) return '\nThe user selected Muse Ember on OpenRouter for this delegation. Call delegate_subagents with provider openrouter and model meta/muse-ember-1.1:free. Relay will validate that model before launching.';
       try {
         const own = (await modelsOf(provider)).slice(0, 10);
         const lines = await Promise.all(own.map(async (name) => { const levels = await levelsOf(provider, name); return name + (levels.length ? ' (effort: ' + levels.join(', ') + ')' : ''); }));
@@ -1296,6 +1300,19 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     let openrouterConsent = null;   // the user's answer to "run subagents through OpenRouter?" (asked once per turn)
     // The target of one assignment: { provider, model, think, stream, note }. Anything not allowed falls back to the main agent's model.
     async function resolveTarget(task, base) {
+      if (emberHelper || /(?:^|\b)muse[\s-]+ember\b|\bember\s+1\.1\b/i.test(task.model ?? '')) {
+        const target = 'openrouter';
+        const available = await modelsOf(target);
+        const requested = /\bmeta\/muse-ember(?:-\d+(?:\.\d+)*)?(?::[a-z0-9-]+)?/i.exec(emberHelper ? helperPrompt : task.model ?? '')?.[0]?.toLowerCase();
+        const name = requested ? available.find(model => model.toLowerCase() === requested)
+          : available.find(model => model === 'meta/muse-ember-1.1:free') ?? available.find(model => model === 'meta/muse-ember');
+        if (!name) throw new Error('Muse Ember is unavailable on OpenRouter. The assignment was skipped.');
+        if (base.provider !== target && live.commandMode !== 'auto') {
+          openrouterConsent ??= approve(id, { title: 'Approve OpenRouter subagents', subject: 'openrouter.ai', preview: 'Run the requested Muse Ember model through OpenRouter?' }, signal);
+          if (!(await openrouterConsent)) throw new Error('OpenRouter was not approved.');
+        }
+        return { provider: target, model: name, think: task.effort, stream: await providers.connect(target, name) };
+      }
       if (!task.model && !task.effort && !task.provider) return base;
       let target = task.provider && knownProviders().includes(task.provider) ? task.provider : base.provider;
       const notes = [];

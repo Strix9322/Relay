@@ -353,6 +353,13 @@ function conversationState(conversation) {
   return conversation.unread ? 'done' : '';
 }
 
+function conversationDevice(entry) {
+  if (entry.originDevice) return entry.originDevice;
+  const first = (entry.messages?.length ? entry.messages : entry.chatMessages)?.find(message => message.role === 'user');
+  if (first?.fromMobile) return { kind: 'phone', name: 'Phone' };
+  return { kind: 'desktop', name: window.relayDesktopName };
+}
+
 // The open folder is known a moment after start; until then a new chat must not jump from "No folder" to its project.
 let lastProject = '';
 try { lastProject = localStorage.getItem('relay-last-project') || ''; } catch { /* storage unavailable */ }
@@ -783,6 +790,7 @@ function serializeConversationEntry(entry, active, sources) {
         webEvidence: message.webEvidence,
         usage: message.usage,
         provider: message.provider,
+        fromMobile: message.fromMobile,
         model: message.model,
         compact: message.compact, compactNote: message.compactNote, note: message.note,
       };
@@ -802,6 +810,7 @@ function serializeConversationEntry(entry, active, sources) {
     assignedModel: entry.assignedModel,
     edited: entry.edited, changedFiles: entry.changedFiles, changesBase: entry.changesBase,
     title: savedTitle, project: entry.project, updatedAt: entry.updatedAt, boardId: entry.boardId, todos: entry.todos, codeDeclined: entry.codeDeclined,
+    originDevice: conversationDevice(entry),
     subagents: entry.agents ? [...entry.agents.values()].slice(-600) : entry.subagents,
     ...(entry.subagentStats && { subagentStats: entry.subagentStats }),
     mode: savedMode,

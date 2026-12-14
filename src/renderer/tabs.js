@@ -1368,6 +1368,11 @@
   }
   const fullDate = (stamp) => (Number.isFinite(stamp) ? new Date(stamp).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' }) : '');
 
+  window.relayApp?.deviceName?.().then(name => {
+    window.relayDesktopName = name;
+    if (home) renderHome();
+  }).catch(() => {});
+
   function renderHome() {
     queueMicrotask(() => requestAnimationFrame(centreHomeMain));
     setTimeout(centreHomeMain, 200);
@@ -1603,7 +1608,7 @@
     const shown = combined
       .filter((entry) => !homeProject || entry.project === homeProject)
       .filter((entry) => !tabbed || (homeProjectTab === 'design3d' ? entry.isDesign3d === true : !entry.isDesign3d))
-      .filter((entry) => `${entry.title} ${entry.project ?? ''} ${entry.isDesign3d ? '3d design model' : ''} ${entry.isPcb ? 'pcb design board schematic' : ''}`.toLowerCase().includes(filter))
+      .filter((entry) => `${entry.title} ${entry.project ?? ''} ${conversationDevice(entry).name ?? ''} ${entry.isDesign3d ? '3d design model' : ''} ${entry.isPcb ? 'pcb design board schematic' : ''}`.toLowerCase().includes(filter))
       .toSorted(homeView_.sort === 'name'
         ? (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' })
         : homeView_.sort === 'oldest' ? (a, b) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0)
@@ -1649,7 +1654,21 @@
           : null;
       const where = document.createElement('span');
       where.className = 'home-where';
-      where.textContent = entry.project ?? '';
+      if (isSpecial) where.textContent = entry.project ?? '';
+      else {
+        const device = conversationDevice(entry);
+        const phone = window.relayPhoneDevice;
+        const isPhone = device.kind === 'phone';
+        const name = device.name || window.relayDesktopName || 'Desktop';
+        const state = !isPhone ? 'online'
+          : phone?.name !== name ? 'offline' : phone.connected ? 'online' : 'waiting';
+        const label = { online: 'Online', waiting: 'Waiting for phone', offline: 'Offline' }[state];
+        where.classList.add('home-device');
+        where.dataset.state = state;
+        where.textContent = name;
+        where.title = name + ' · ' + label;
+        where.setAttribute('aria-label', where.title);
+      }
       const when = document.createElement('time');
       when.className = 'home-date';
       when.textContent = shortDate(entry.updatedAt);
@@ -1728,6 +1747,7 @@
   $('tab-overview').addEventListener('click', () => setHome(!home));
   homeSearch.addEventListener('input', renderHome);
   window.addEventListener('relay:sessions-changed', () => { if (home) renderHome(); });
+  window.addEventListener('relay:device-status', () => { if (home) renderHome(); });
   window.addEventListener('relay:open-connectors', () => {
     setHome(true); // opens on the sessions list
     homeSection = 'connectors'; homeProject = null; homeProjectTab = 'sessions';

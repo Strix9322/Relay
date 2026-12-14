@@ -14,7 +14,10 @@
   panel.addEventListener('toggle', () => {
     const open = panel.matches(':popover-open');
     button.setAttribute('aria-expanded', String(open));
-    if (open) place();
+    if (open) {
+      place();
+      api.control('status');
+    }
   });
   window.addEventListener('resize', () => {
     if (panel.matches(':popover-open')) place();
@@ -45,8 +48,14 @@
     n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
   api.onStatus((state) => {
     if (state.toggle) return button.click();
+    const previous = window.relayPhoneDevice;
+    const connected = Boolean(state.connected);
+    if (state.device !== previous?.name || connected !== Boolean(previous?.connected)) {
+      window.relayPhoneDevice = state.device ? { name: state.device, connected } : null;
+      window.dispatchEvent(new Event('relay:device-status'));
+    }
     const active = Boolean(state.device);
-    if (active && !paired && panel.matches(':popover-open')) panel.hidePopover();
+    if (active && state.connected && !paired && panel.matches(':popover-open')) panel.hidePopover();
     paired = active;
     button.dataset.state = state.connected
       ? 'online'

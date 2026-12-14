@@ -211,13 +211,14 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
   // even across reconnects. Never infer a new destination from the active tab.
   let initialTarget,
     device = restored?.device || 'Phone',
-    since = restored?.since,
+    since = restored?.since || Date.now(),
     sent = 0,
     received = 0,
     messages = 0;
   function report() {
     onStatus({ device, since, sent, received, messages, connected: !!phone, local: phone?.local });
   }
+  if (restored?.key) server.once('listening', report);
   const expires = Date.now() + 120000;
   const lan = address && new WebSocketServer({ host: address, port: restored?.lanPort || 0, path: '/mobile', maxPayload: 65536 });
   const shared = restored?.shared || randomBytes(32).toString('base64');
@@ -437,7 +438,9 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
 function attachMobile(parent, pagePath) {
   const contents = parent.webContents;
   const trusted = () => !contents.isDestroyed() && contents.getURL() === pathToFileURL(pagePath).href;
+  let panelState = { idle: true };
   const send = (state) => {
+    if (!state.toggle) panelState = state;
     if (trusted()) contents.send('mobile:status', state);
   };
   let close, link;
@@ -498,7 +501,7 @@ function attachMobile(parent, pagePath) {
     }
     close = (revoke = true) => stop(null, revoke);
     const fail = () => stop('Connection unavailable. Check your network and cloudflared.', false);
-    if (!restored) send({ starting: true });
+    send({ starting: true });
 
     const stable = action === 'tunnel' ? readStable() : null;
     // A saved session of the own tunnel only counts while that tunnel is still set up.
@@ -508,7 +511,7 @@ function attachMobile(parent, pagePath) {
       keepAwake(true);
       link = mobileServer(
         (request) => {
-          if (!stopped && trusted()) contents.send('mobile:request', request);
+          if (!stopped && trusted()) contents.send('mobile:request', { ...request, device: panelState.device || 'Phone' });
         },
         (_local, sessionInfo) => {
           paired = true;
@@ -642,6 +645,7 @@ function attachMobile(parent, pagePath) {
   contents.ipc.on('mobile:control', (event, action) => {
     if (!trusted() || event.senderFrame !== contents.mainFrame) return;
     if (action === 'stop') return close?.(true);
+    if (action === 'status' || link) return send(panelState);
     startMobile(action);
   });
 }

@@ -223,7 +223,7 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
     if (index < 0) return;
     const transition = Animated.timing(tab, {
       toValue: index,
-      duration: t.motion ? 310 : 0,
+      duration: t.motion ? 210 : 0,
       easing: Easing.bezier(0.22, 0.85, 0.25, 1),
       useNativeDriver: true,
     });
@@ -269,8 +269,11 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
   }, [multi.activeId, screen]);
 
   function go(next) {
-    Keyboard.dismiss();
-    if (next === 'Chats') act?.({ type: 'sessions' });
+    if (Keyboard.isVisible()) Keyboard.dismiss();
+    if (next === 'Chats') {
+      wait(null);
+      if (!relay?.sessions) act?.({ type: 'sessions' });
+    }
     if (next === 'Usage') act?.({ type: 'usage' });
     if (next === 'Settings') act?.({ type: 'settings' });
     if (next === 'Models') act?.({ type: 'models' });
@@ -279,15 +282,22 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
   }
   useEffect(() => {
     if (!waiting) return;
-    if (error || !chat) return wait(null);
-    if (waiting.id === chat.session || (!waiting.id && waiting.previous !== chat.session)) {
+    if (error && error !== waiting.previousError) {
       wait(null);
-      navigate('Thread');
-      return;
+      navigate('Chats');
+    } else if (waiting.id === chat?.session) {
+      wait(null);
     }
-    const timer = setTimeout(() => wait(null), 4000);
+  }, [waiting, chat?.session, error]);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => {
+      wait(null);
+      navigate('Chats');
+      notify('Relay Desktop did not open the chat in time.', { kind: 'error' });
+    }, 5000);
     return () => clearTimeout(timer);
-  }, [waiting, chat, error]);
+  }, [waiting, notify]);
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       if (screen === 'Chats') return false;
@@ -324,8 +334,9 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
       wait(null);
       return go('Thread');
     }
-    if (act(item ? { type: 'select', target: item.id } : { type: 'new' })) {
-      wait({ id: item?.id, previous: chat.session, at: Date.now() });
+    if (act({ type: 'select', target: item.id })) {
+      wait({ id: item.id, title: item.title, previousError: error });
+      go('Thread');
     }
   }
 
@@ -360,8 +371,18 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
     <View style={fill}>
       <ToastHost items={toasts} dismiss={dismissToast} />
       {screen === 'Thread' ? (
-        <Enter key="thread" style={fill}>
-          <Thread
+        <Enter key="thread" style={fill} distance={14} duration={200}>
+          {waiting && waiting.id !== chat.session ? (
+            <View style={fill}>
+              <View style={[row, { height: 68, paddingHorizontal: 16, gap: 12, borderBottomWidth: 0.6, borderColor: t.line }]}>
+                <Tap label="All chats" hitSlop={12} onPress={() => go('Chats')}>
+                  <ChevronLeft color={t.text} size={24} />
+                </Tap>
+                <Label strong style={fill} numberOfLines={1}>{waiting.title || 'Chat'}</Label>
+              </View>
+              <Label muted style={{ alignSelf: 'center', marginTop: 24 }}>Opening chat…</Label>
+            </View>
+          ) : <Thread
             usage={(ut) => {
               if (typeof ut === 'string') setUsageTab(ut);
               setReturnToThread(true);
@@ -375,14 +396,14 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
             }}
             models={() => go('Models')}
             notify={notify}
-          />
+          />}
         </Enter>
       ) : screen === 'Models' ? (
         <Enter key="models" style={fill} axis="y" distance={70}>
           <Models relay={relay} back={() => go('Thread')} notify={notify} />
         </Enter>
-      ) : (
-        <View style={fill}>
+      ) : null}
+      <View style={[fill, index < 0 && { display: 'none' }]}>
           <Animated.View
             style={{
               flex: 1,
@@ -466,8 +487,7 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
               })}
             </Glass>
           </View>
-        </View>
-      )}
+      </View>
     </View>
   );
 });
@@ -497,7 +517,7 @@ function dedupeComputers(list) {
 }
 
 // Headless connection runner: keeps each paired computer connected simultaneously.
-function ComputerLink({ computer, onState, onSessionKey, onUnmount }) {
+const ComputerLink = React.memo(function ComputerLink({ computer, onState, onSessionKey, onUnmount }) {
   const relay = useRelay({
     pairing: computer.pairing,
     hideDeviceName: computer.hideDeviceName,
@@ -522,12 +542,11 @@ function ComputerLink({ computer, onState, onSessionKey, onUnmount }) {
     relay.localImages,
     relay.progress,
     relay.pending,
-    relay.draft,
     relay.reply,
   ]);
   useEffect(() => () => onUnmount(computer.id), [computer.id]);
   return null;
-}
+});
 
 export default function App() {
   const [computers, setComputers] = useState([]);
