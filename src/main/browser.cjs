@@ -133,8 +133,42 @@ function attachBrowser(window, pagePath) {
     } else view.setVisible(false);
   }
 
+  const AUDIBLE_HOLD_MS = 2500;
+  const audibleHold = new Map();
+  function clearAudibleHold(id) {
+    const entry = audibleHold.get(id);
+    if (!entry) return;
+    if (entry.timer) clearTimeout(entry.timer);
+    audibleHold.delete(id);
+  }
+  function isTabAudible(id, item) {
+    if (!item || item.webContents.isDestroyed() || item.webContents.isAudioMuted()) {
+      clearAudibleHold(id);
+      return false;
+    }
+    if (item.webContents.isCurrentlyAudible()) {
+      const prev = audibleHold.get(id);
+      if (prev?.timer) clearTimeout(prev.timer);
+      audibleHold.set(id, { active: true, timer: null });
+      return true;
+    }
+    const entry = audibleHold.get(id);
+    if (!entry) return false;
+    if (entry.active) {
+      entry.active = false;
+      entry.timer = setTimeout(() => {
+        audibleHold.delete(id);
+        state();
+      }, AUDIBLE_HOLD_MS);
+    }
+    return true;
+  }
+
   function state() {
     const page = view?.webContents;
+    for (const id of [...audibleHold.keys()]) {
+      if (!tabs.has(id)) clearAudibleHold(id);
+    }
     if (sessionId !== visibleSessionId || contents.isDestroyed()) return;
     syncView();
     contents.send('browser:state', {
@@ -147,7 +181,7 @@ function attachBrowser(window, pagePath) {
       tabs: [...tabs].map(([id, item]) => {
         const live = item && browserUrl(item.webContents.getURL());
         return {
-          id, private: privateTabs.has(id), muted: Boolean(item && !item.webContents.isDestroyed() && item.webContents.isAudioMuted()), audible: Boolean(item && !item.webContents.isDestroyed() && item.webContents.isCurrentlyAudible()), url: live || pending.get(id)?.url || '',
+          id, private: privateTabs.has(id), muted: Boolean(item && !item.webContents.isDestroyed() && item.webContents.isAudioMuted()), audible: isTabAudible(id, item), url: live || pending.get(id)?.url || '',
           title: live ? item.webContents.getTitle() || 'Loading…' : pending.get(id) ? pending.get(id).title || pending.get(id).url : 'New tab',
         };
       }),

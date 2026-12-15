@@ -1257,7 +1257,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                   flex: 1,
                   color: t.text,
                   fontSize: 18,
-                  fontFamily: t.fonts ? 'DMSemi' : undefined,
+                  fontFamily: t.fonts ? 'InterSemi' : undefined,
                   paddingVertical: 2,
                   paddingHorizontal: 8,
                   borderRadius: 8,
@@ -1469,7 +1469,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                     minHeight: 37,
                     maxHeight: 154,
                     color: t.text,
-                    fontFamily: t.fonts ? 'DM' : undefined,
+                    fontFamily: t.fonts ? 'Inter' : undefined,
                     fontSize: 18,
                     lineHeight: 24,
                   }}

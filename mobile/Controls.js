@@ -213,7 +213,7 @@ function Field({ item, relay, type, first }) {
               borderColor: t.line,
               color: t.text,
               maxHeight: 145,
-              fontFamily: t.fonts ? 'DM' : undefined,
+              fontFamily: t.fonts ? 'Inter' : undefined,
             }}
           />
           {draft !== null && draft !== value && (
@@ -311,7 +311,7 @@ export function EffortText({ value, children, size = 15, strong, color, shineCol
       style={[
         {
           fontSize: size,
-          fontFamily: t.fonts ? (strong ? 'DMSemi' : 'DM') : undefined,
+          fontFamily: t.fonts ? (strong ? 'InterSemi' : 'Inter') : undefined,
           fontWeight: !t.fonts && strong ? '600' : undefined,
         },
         style,

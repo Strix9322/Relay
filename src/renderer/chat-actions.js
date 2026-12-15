@@ -31,6 +31,7 @@ function rewindLastTurn() {
     for (const row of rows.slice(rows.indexOf(userRow))) row.remove();
   }
   chatLog.hidden = !history.length;
+  renderTurnStats();
   saveConversations();
   return text;
 }

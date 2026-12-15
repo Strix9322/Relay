@@ -229,6 +229,16 @@ browserBridge.onState(({ url, back, forward, loading, error, tabs, activeTab, de
   const signature = JSON.stringify([activeTab, tabs]);
   if (browserTabs.dataset.state === signature) return;
   browserTabs.dataset.state = signature;
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const tabSoundState = (browserTabs._soundState ??= new Map());
+  const tabSoundExit = (browserTabs._soundExit ??= new Map());
+  const tabSoundEnter = (browserTabs._soundEnter ??= new Map());
+  const now = Date.now();
+  const liveIds = new Set(tabs.map((page) => page.id));
+  for (const id of [...tabSoundState.keys()]) if (!liveIds.has(id)) tabSoundState.delete(id);
+  for (const id of [...tabSoundExit.keys()]) if (!liveIds.has(id)) tabSoundExit.delete(id);
+  for (const id of [...tabSoundEnter.keys()]) if (!liveIds.has(id)) tabSoundEnter.delete(id);
+  const soundSvg = '<svg class="tab-sound-icon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.2h2.7L9.5 5v10l-3.8-3.2H3z"/><path class="wave w1" d="M12.6 7.4a3.6 3.6 0 0 1 0 5.2"/><path class="wave w2" d="M15 5.2a6.6 6.6 0 0 1 0 9.6"/></svg>';
   browserTabs.replaceChildren(...tabs.map((page) => {
     const { id, title, private: hidden } = page;
     const tab = document.createElement('div');
@@ -243,18 +253,47 @@ browserBridge.onState(({ url, back, forward, loading, error, tabs, activeTab, de
     if (id === activeTab) select.setAttribute('aria-current', 'true');
     select.addEventListener('click', () => void browserBridge.tabs({ action: 'select', id }).catch(showBrowserError));
     // A page that makes sound (or is muted) shows a speaker next to its name; a click mutes or unmutes it.
+    const nextSound = page.muted ? 'muted' : page.audible ? 'playing' : '';
+    const prevSound = tabSoundState.get(id) || '';
+    tabSoundState.set(id, nextSound);
     let speaker = null;
-    if (page.audible || page.muted) {
+    if (nextSound) {
+      tabSoundExit.delete(id);
+      if (!prevSound && !reducedMotion) tabSoundEnter.set(id, now);
+      const enterAt = tabSoundEnter.get(id);
       speaker = document.createElement('button');
       speaker.type = 'button';
       speaker.className = 'tab-sound';
-      speaker.dataset.state = page.muted ? 'muted' : 'playing';
+      speaker.dataset.state = nextSound;
+      if (enterAt && now - enterAt < 240) {
+        speaker.dataset.anim = 'in';
+        if (now - enterAt > 0) speaker.style.animationDelay = `-${now - enterAt}ms`;
+        speaker.addEventListener('animationend', () => { tabSoundEnter.delete(id); delete speaker.dataset.anim; speaker.style.animationDelay = ''; }, { once: true });
+      } else {
+        tabSoundEnter.delete(id);
+      }
       speaker.title = page.muted ? 'Unmute tab' : 'Mute tab';
       speaker.setAttribute('aria-label', speaker.title);
-      speaker.innerHTML = page.muted
-        ? '<i class="ph ph-speaker-slash" aria-hidden="true"></i>'
-        : '<svg class="tab-sound-icon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.2h2.7L9.5 5v10l-3.8-3.2H3z"/><path class="wave w1" d="M12.6 7.4a3.6 3.6 0 0 1 0 5.2"/><path class="wave w2" d="M15 5.2a6.6 6.6 0 0 1 0 9.6"/></svg>';
+      speaker.innerHTML = page.muted ? '<i class="ph ph-speaker-slash" aria-hidden="true"></i>' : soundSvg;
       speaker.addEventListener('click', (event) => { event.stopPropagation(); void browserBridge.tabs({ action: 'mute', id }).catch(showBrowserError); });
+    } else if (!reducedMotion) {
+      tabSoundEnter.delete(id);
+      if (prevSound) tabSoundExit.set(id, { state: prevSound, at: now });
+      const exiting = tabSoundExit.get(id);
+      if (exiting && now - exiting.at < 220) {
+        speaker = document.createElement('button');
+        speaker.type = 'button';
+        speaker.className = 'tab-sound';
+        speaker.dataset.state = exiting.state;
+        speaker.dataset.anim = 'out';
+        speaker.tabIndex = -1;
+        speaker.setAttribute('aria-hidden', 'true');
+        if (now - exiting.at > 0) speaker.style.animationDelay = `-${now - exiting.at}ms`;
+        speaker.innerHTML = exiting.state === 'muted' ? '<i class="ph ph-speaker-slash" aria-hidden="true"></i>' : soundSvg;
+        speaker.addEventListener('animationend', () => { tabSoundExit.delete(id); speaker.remove(); }, { once: true });
+      } else {
+        tabSoundExit.delete(id);
+      }
     }
     const close = document.createElement('button');
     close.type = 'button';

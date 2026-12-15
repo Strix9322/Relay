@@ -874,7 +874,18 @@
     render();
   }
   document.addEventListener('relay:conversation', () => { if (!applying) followConversation(); });
-  document.addEventListener('relay:browser-audio', () => render());
+  let prevBrowserAudible = Boolean(window.relayBrowserAudible);
+  let browserSoundAnim = null; // { dir: 'in' | 'out', at: number }
+  document.addEventListener('relay:browser-audio', () => {
+    const next = Boolean(window.relayBrowserAudible);
+    if (next !== prevBrowserAudible) {
+      prevBrowserAudible = next;
+      browserSoundAnim = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        ? null
+        : { dir: next ? 'in' : 'out', at: Date.now() };
+    }
+    render();
+  });
   composer.addEventListener('workspace-mode', () => {
     if (applying) return;
     const { main } = model.layout();
@@ -1935,13 +1946,34 @@
     title.textContent = labelOf(tab);
     element.title = labelOf(tab);
     element.append(icon(iconOf(tab), 'tab-icon'), title);
-    if (tab.kind === 'browser' && tab.id === loaded.browser && window.relayBrowserAudible) {
-      const sound = document.createElement('span');
-      sound.className = 'tab-sound';
-      sound.dataset.state = 'playing';
-      sound.title = 'Playing sound';
-      sound.innerHTML = '<svg class="tab-sound-icon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.2h2.7L9.5 5v10l-3.8-3.2H3z"/><path class="wave w1" d="M12.6 7.4a3.6 3.6 0 0 1 0 5.2"/><path class="wave w2" d="M15 5.2a6.6 6.6 0 0 1 0 9.6"/></svg>';
-      element.append(sound);
+    if (tab.kind === 'browser' && tab.id === loaded.browser) {
+      const now = Date.now();
+      const audible = Boolean(window.relayBrowserAudible);
+      const exiting = !audible && browserSoundAnim?.dir === 'out' && now - browserSoundAnim.at < 220;
+      if (audible || exiting) {
+        const sound = document.createElement('span');
+        sound.className = 'tab-sound';
+        sound.dataset.state = 'playing';
+        sound.title = 'Playing sound';
+        sound.innerHTML = '<svg class="tab-sound-icon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.2h2.7L9.5 5v10l-3.8-3.2H3z"/><path class="wave w1" d="M12.6 7.4a3.6 3.6 0 0 1 0 5.2"/><path class="wave w2" d="M15 5.2a6.6 6.6 0 0 1 0 9.6"/></svg>';
+        if (audible && browserSoundAnim?.dir === 'in' && now - browserSoundAnim.at < 240) {
+          sound.dataset.anim = 'in';
+          const elapsed = now - browserSoundAnim.at;
+          if (elapsed > 0) sound.style.animationDelay = `-${elapsed}ms`;
+          sound.addEventListener('animationend', () => { browserSoundAnim = null; delete sound.dataset.anim; sound.style.animationDelay = ''; }, { once: true });
+        } else if (exiting) {
+          sound.dataset.anim = 'out';
+          sound.setAttribute('aria-hidden', 'true');
+          const elapsed = now - browserSoundAnim.at;
+          if (elapsed > 0) sound.style.animationDelay = `-${elapsed}ms`;
+          sound.addEventListener('animationend', () => { browserSoundAnim = null; sound.remove(); }, { once: true });
+        } else if (browserSoundAnim) {
+          browserSoundAnim = null;
+        }
+        element.append(sound);
+      } else if (browserSoundAnim) {
+        browserSoundAnim = null;
+      }
     }
     if (busyOf(tab)) { const busy = document.createElement('span'); busy.className = 'tab-busy'; busy.title = 'Working'; element.append(busy); }
     else if (unreadOf(tab)) { const dot = document.createElement('span'); dot.className = 'tab-unread'; dot.title = 'New reply'; element.append(dot); }

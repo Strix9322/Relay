@@ -28,7 +28,7 @@ export function Label({ size = 15, strong, muted, color, style, ...props }) {
         {
           color: color || (muted ? t.muted : t.text),
           fontSize: size,
-          fontFamily: t.fonts ? (strong ? 'DMSemi' : 'DM') : undefined,
+          fontFamily: t.fonts ? (strong ? 'InterSemi' : 'Inter') : undefined,
           fontWeight: !t.fonts && strong ? '600' : undefined,
         },
         style,

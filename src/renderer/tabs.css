@@ -416,13 +416,33 @@ body[data-solo] .office-panel { grid-column: 2 / -1; width: auto; border-left: 0
 @media (max-width: 760px) { .home-main { width: auto; justify-self: stretch; } }
 
 /* A page that plays sound: a speaker right next to the name whose sound waves pulse while it is audible. */
-.tab-sound { display: inline-flex; align-items: center; flex: none; margin-left: 1px; padding: 0 2px; border: 0; background: transparent; color: var(--accent, #6ea8fe); font-size: 14px; line-height: 1; cursor: pointer; }
+.tab-sound { display: inline-flex; align-items: center; justify-content: center; flex: none; margin-left: 1px; padding: 0 2px; border: 0; background: transparent; color: var(--accent, #6ea8fe); font-size: 14px; line-height: 1; cursor: pointer; overflow: hidden; transform-origin: center; }
 .tab-sound[data-state='muted'] { color: var(--muted, #8a8a8a); }
-.tab-sound-icon { display: block; overflow: visible; }
+.tab-sound[data-anim='in'] { animation: tab-sound-in 240ms cubic-bezier(.22, 1, .36, 1) both; }
+.tab-sound[data-anim='out'] { animation: tab-sound-out 220ms cubic-bezier(.4, 0, .2, 1) both; pointer-events: none; }
+.tab > .tab-sound[data-anim='in'] { animation-name: tab-sound-in-strip; }
+.tab > .tab-sound[data-anim='out'] { animation-name: tab-sound-out-strip; }
+@keyframes tab-sound-in {
+  from { max-width: 0; opacity: 0; margin-left: 0; padding: 0; transform: scale(.55); }
+  to { max-width: 22px; opacity: 1; margin-left: 1px; padding: 0 2px; transform: scale(1); }
+}
+@keyframes tab-sound-out {
+  from { max-width: 22px; opacity: 1; margin-left: 1px; padding: 0 2px; transform: scale(1); }
+  to { max-width: 0; opacity: 0; margin-left: 0; padding: 0; transform: scale(.55); }
+}
+@keyframes tab-sound-in-strip {
+  from { max-width: 0; opacity: 0; margin-left: -7px; padding: 0; transform: scale(.55); }
+  to { max-width: 22px; opacity: 1; margin-left: 1px; padding: 0 2px; transform: scale(1); }
+}
+@keyframes tab-sound-out-strip {
+  from { max-width: 22px; opacity: 1; margin-left: 1px; padding: 0 2px; transform: scale(1); }
+  to { max-width: 0; opacity: 0; margin-left: -7px; padding: 0; transform: scale(.55); }
+}
+.tab-sound-icon { display: block; overflow: visible; flex: none; }
 .tab-sound-icon .wave { transform-origin: 9.5px 10px; animation: tab-sound-wave 1.15s ease-in-out infinite; }
 .tab-sound-icon .wave.w2 { animation-delay: .22s; }
 @keyframes tab-sound-wave { 0%, 100% { opacity: .22; transform: scale(.9); } 45% { opacity: 1; transform: scale(1.04); } }
-@media (prefers-reduced-motion: reduce) { .tab-sound-icon .wave { animation: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tab-sound-icon .wave { animation: none; opacity: 1; } .tab-sound[data-anim] { animation: none; } }
 
 /* ----- Several chats side by side (chat-grid.js) ----- */
 .workspace { position: relative; }

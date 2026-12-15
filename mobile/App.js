@@ -569,8 +569,8 @@ export default function App() {
   const updater = useUpdater();
   const [reduced, reduce] = useState(false);
   const [fonts] = useFonts({
-    DM: require('@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf'),
-    DMSemi: require('@expo-google-fonts/dm-sans/600SemiBold/DMSans_600SemiBold.ttf'),
+    Inter: require('./fonts/Inter-Regular.ttf'),
+    InterSemi: require('./fonts/Inter-SemiBold.ttf'),
   });
 
   useEffect(() => {

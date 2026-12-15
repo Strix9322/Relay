@@ -424,7 +424,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       used++;
       const send = (action) => { if (!contents.isDestroyed()) contents.send('ai:tool', turnId, action); };
       const progressId = 'relay-image-' + used + '-' + Date.now();
-      let generatorId = setup.forced ? setup.defaultGenerator : options.generator ?? setup.defaultGenerator;
+      let generatorId = setup.forced
+        ? setup.defaultGenerator
+        : imageGenerators.resolveGenerator(setup.generators, options.generator)?.id ?? options.generator ?? setup.defaultGenerator;
       // Editing a picture needs a generator that accepts one; switch to the first that does.
       if (!setup.forced && options.references?.length && !imageGenerators.supportsReferences(generatorId)) {
         generatorId = setup.generators.find((item) => imageGenerators.supportsReferences(item.id))?.id ?? generatorId;

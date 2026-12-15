@@ -95,10 +95,31 @@ function createImageGenerators({ cliAgents, providers }) {
   // Which generators can take a picture as input (edit, restyle, polish a sketch).
   const supportsReferences = (id) => id === 'codex' || id === 'antigravity' || id.startsWith('gemini:') || id.startsWith('openrouter:') || /^openai:gpt-image/i.test(id);
 
+  // Accept an exact id, a human name ("ChatGPT Images", "Nano Banana"), or "Name (id)" copied from the prompt.
+  function resolveGenerator(items, generatorId) {
+    if (!generatorId) return null;
+    const raw = String(generatorId).trim();
+    const exact = items.find((entry) => entry.id === raw);
+    if (exact) return exact;
+    const lower = raw.toLowerCase();
+    const inParens = raw.match(/\(([^()]+)\)\s*$/)?.[1]?.trim().toLowerCase();
+    return items.find((entry) => {
+      const id = entry.id.toLowerCase();
+      const name = (entry.name || '').toLowerCase();
+      return id === lower || name === lower || (inParens && (id === inParens || name === inParens));
+    }) ?? null;
+  }
+
   async function generate(generatorId, options) {
-    const items = generatorId === 'codex' ? (await codexOnly())?.generators ?? [] : await list();
-    const item = items.find((entry) => entry.id === generatorId);
-    if (!item) throw new Error(`The image generator "${generatorId}" is not available. Available: ${items.map((entry) => entry.id).join(', ') || 'none'}.`);
+    const raw = String(generatorId || '').trim();
+    const wantsCodex = raw === 'codex' || /\(codex\)\s*$/i.test(raw) || /^chatgpt\s+images$/i.test(raw);
+    const items = wantsCodex ? (await codexOnly())?.generators ?? [] : await list();
+    const item = resolveGenerator(items, raw);
+    if (!item) {
+      const preview = items.slice(0, 6).map((entry) => entry.id).join(', ');
+      const extra = items.length > 6 ? `, … (+${items.length - 6} more)` : '';
+      throw new Error(`The image generator "${generatorId}" is not available. Available: ${preview || 'none'}${extra}.`);
+    }
     if (options.references?.length && !supportsReferences(item.id)) throw new Error(`${item.name} cannot edit a picture. Choose a Gemini, OpenAI gpt-image, OpenRouter or ChatGPT Images generator.`);
     if (item.id === 'codex') return { ...(await cliAgents.generateImage(options)), generator: item };
     if (item.id === 'antigravity') return { ...(await cliAgents.generateAntigravityImage(options)), generator: item };
@@ -109,7 +130,7 @@ function createImageGenerators({ cliAgents, providers }) {
     return { ...image, name: `${provider}-${Date.now()}.${extension}`, generator: item };
   }
 
-  return { list, listAll, codexOnly, pickDefault, generate, supportsReferences, invalidate: () => { cache = null; } };
+  return { list, listAll, codexOnly, pickDefault, resolveGenerator, generate, supportsReferences, invalidate: () => { cache = null; } };
 }
 
 module.exports = { imageActivityLabel, createImageGenerators, requestsChatGptImage, codexImageRequest };

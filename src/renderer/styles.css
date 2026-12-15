@@ -2435,8 +2435,8 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .chat-message .message-body:empty { display: none; }
 
 /* Links in messages */
-.formatted-message a[href] { color: var(--link, #6ea8fe); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
-.formatted-message a[href]:hover { text-decoration-color: currentColor; }
+.formatted-message a[href] { color: var(--link, #6ea8fe); text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
+.formatted-message a[href]:hover { filter: brightness(1.15); }
 .formatted-message a[href]:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 3px; }
 
 /* ---------- File viewer panel and the file cards under a message ---------- */

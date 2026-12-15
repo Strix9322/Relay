@@ -34,7 +34,7 @@ function SearchBar({ query, set, placeholder }) {
         placeholderTextColor={t.muted}
         autoCorrect={false}
         autoCapitalize="none"
-        style={{ flex: 1, color: t.text, fontSize: 15, height: 45, fontFamily: t.fonts ? 'DM' : undefined }}
+        style={{ flex: 1, color: t.text, fontSize: 15, height: 45, fontFamily: t.fonts ? 'Inter' : undefined }}
       />
       {!!query && (
         <Tap label="Clear search" hitSlop={9} onPress={() => set('')}>
@@ -903,7 +903,7 @@ export const Settings = React.memo(function Settings({ relay, multi, updater, pr
                               borderColor: t.accent + '66',
                               color: t.text,
                               fontSize: 14,
-                              fontFamily: t.fonts ? 'DM' : undefined,
+                              fontFamily: t.fonts ? 'Inter' : undefined,
                             }}
                           />
                           <Tap
