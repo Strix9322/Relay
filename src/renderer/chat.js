@@ -3154,6 +3154,7 @@ async function submitPrompt(options) {
     } else if (turn.continueInCode && !turn.stopRequested) setTimeout(() => { void window.relayCodeSuggest.proceed(owner); }, 0);
     if (turn.wroteFiles) window.noteChatChanges?.(turn, true);
     if (owner.turn === turn) owner.turn = null;
+    document.dispatchEvent(new CustomEvent('relay:turn-finished', { detail: { conversation: owner, reply: turn.reply, stopped: Boolean(turn.stopRequested), error: Boolean(result?.error) } }));
     if (!turn.stopRequested && turn.reply) setTimeout(() => compactBetweenMessages(owner), 0);
     if (shown()) {
       activeTurn = null;

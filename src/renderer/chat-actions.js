@@ -401,8 +401,14 @@ function renderTurnStats() {
     item.dataset.drop = '1';
     groupB.append(item);
   }
-  // With the statistics switched off (Settings > Appearance) only the context left remains here; the mode sits beside it.
-  turnStats.replaceChildren(...(settingsControls['show-chat-stats']?.checked === false ? [] : [groupA, groupB]));
+  // With the statistics switched off (Settings > Appearance) nothing is shown here, the context left included.
+  if (settingsControls['show-chat-stats']?.checked === false) {
+    turnStats.replaceChildren();
+    turnStats.hidden = true;
+    syncContextPanel();
+    return;
+  }
+  turnStats.replaceChildren(groupA, groupB);
   const windowSize = last.contextWindow ?? knownContextWindow(last.provider, last.model);
   const promptTokens = last.contextTokens || (last.cached > last.input ? last.input + last.cached : last.input) || 0;
   if (windowSize && promptTokens) {

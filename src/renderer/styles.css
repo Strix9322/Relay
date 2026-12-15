@@ -1,13 +1,13 @@
 /* DM Sans (SIL Open Font License, see fonts/DM-Sans-LICENSE.txt), bundled so it works offline. */
-@font-face { font-family: 'DM Sans Variable'; font-style: normal; font-display: swap; font-weight: 100 1000; src: url(fonts/dm-sans-latin-ext-wght-normal.woff2) format('woff2-variations'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-@font-face { font-family: 'DM Sans Variable'; font-style: normal; font-display: swap; font-weight: 100 1000; src: url(fonts/dm-sans-latin-wght-normal.woff2) format('woff2-variations'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Inter Variable'; font-style: normal; font-display: swap; font-weight: 100 1000; src: url(fonts/inter-latin-ext-wght-normal.woff2) format('woff2-variations'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Inter Variable'; font-style: normal; font-display: swap; font-weight: 100 1000; src: url(fonts/inter-latin-wght-normal.woff2) format('woff2-variations'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 :root {
   color-scheme: dark;
   --titlebar: 44px;
   --frame-gap: 7px;
   --workspace-bg: #0d0d0d;
-  font: 400 14px/1.5 'DM Sans Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  font: 400 14px/1.5 'Inter Variable', 'DM Sans Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   color: #fff;
   background: #000;
 }
@@ -353,7 +353,7 @@ main:has(.chat-log:not([hidden])) {
 .workspace[data-resizing] * { cursor: inherit !important; user-select: none; }
 
 .composer {
-  width: min(100%, 825px);
+  width: min(100%, 743px);
   border: 1px solid #383838;
   border-radius: 14px;
   background: #111;
@@ -1051,7 +1051,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 
 /* Conversation status line */
 main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { grid-template-rows: minmax(56px, 1fr) auto auto; row-gap: 6px; }
-.turn-stats { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px 22px; width: min(100%, 825px); color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.turn-stats { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px 22px; width: min(100%, 743px); color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .stat-group { display: inline-flex; align-items: center; gap: 6px; }
 .stat-group .stat + .stat::before { content: '·'; margin-right: 6px; color: #666; }
 .stat { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -2628,7 +2628,7 @@ main:has(.composer[data-mode='code']):has(.chat-log:not([hidden])), main:has(.ch
 }
 .chat-tabs > button[role='tab'] { align-self: stretch; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .chat-tabs > button[role='tab']:hover { color: #fff; }
-.chat-tabs > button[role='tab'][aria-selected='true'] { color: var(--link, #6ea8fe); border-bottom-color: var(--link, #6ea8fe); }
+.chat-tabs > button[role='tab'][aria-selected='true'] { color: var(--text, #fff); font-weight: 700; border-bottom-color: transparent; }
 .chat-tools-bar { margin-left: auto; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .chat-tools-bar[hidden] { display: none; }
 .chat-tool-btn { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 16px; cursor: pointer; flex: none; }
@@ -3316,3 +3316,71 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { padding-botto
 main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) { padding-bottom: 0; }
 /* Without the stats line the composer keeps the same place: its margin equals the 4px gap plus the 23px stats row. */
 main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) .composer { margin-bottom: 27px; }
+
+/* Voice mode button: only shown for the Claude, Codex and Antigravity harnesses (see voice-mode.js). */
+#voice-mode[hidden] { display: none; }
+#voice-mode.active { color: var(--accent); }
+#voice-mode[data-phase='listening'] i { animation: activity-pulse 1.2s ease-in-out infinite; }
+@keyframes activity-pulse { 50% { opacity: .35; } }
+
+/* Terracotta: the dark look of the Claude desktop app (colours measured from it). Body and title bar #191919, sidebar #1f1f1f,
+   lines #303030, input box #303030 with a #404040 edge, text #f0f0f0, secondary text #9c9c9c, accent Claude's clay orange. */
+:root[data-theme='terracotta'] {
+  --surface-1: #252525;
+  --surface-2: #303030;
+  --surface-3: #3b3b3b;
+  --surface-hover: #3b3b3b;
+  --line: #303030;
+  --line-strong: #404040;
+  --text-muted: #9c9c9c;
+  --accent: #d97757;
+  --accent-ink: #ffffff;
+  --workspace-bg: #191919;
+  background: #191919;
+  color: #f0f0f0;
+}
+[data-theme='terracotta'] body, [data-theme='terracotta'] .titlebar, [data-theme='terracotta'] #home-view, [data-theme='terracotta'] #setup-view,
+[data-theme='terracotta'] :is(.board-bar, .vm-panel, .viewer-panel, .browser-panel, .terminal-panel) { background: #191919; }
+[data-theme='terracotta'] .titlebar { border-bottom-color: #303030; }
+[data-theme='terracotta'] .home-del { background: #191919; }
+[data-theme='terracotta'] :is(.home-badge[data-unread], .home-badge[data-busy])::after { box-shadow: 0 0 0 2px #191919; }
+[data-theme='terracotta'] .sidebar { background: #1f1f1f; border-right-color: #303030; }
+[data-theme='terracotta'] .chat-link[aria-current='true'] { background: #404040; border-color: transparent; }
+[data-theme='terracotta'] .chat-link:hover { background: #2a2a2a; }
+[data-theme='terracotta'] .chat-link-meta { color: #9c9c9c; }
+[data-theme='terracotta'] .workspace-modes { background: #2a2a2a; }
+[data-theme='terracotta'] .workspace-modes button[aria-pressed='true'] { background: #555555; }
+[data-theme='terracotta'] .composer { border-color: #404040; background: #303030; }
+[data-theme='terracotta'] .composer:focus-within { border-color: #404040; }
+[data-theme='terracotta'] textarea::placeholder { color: #9c9c9c; }
+[data-theme='terracotta'] .chat-message.user, [data-theme='terracotta'] .chat-message.user:has(.message-images, .message-files) .message-body { border-color: transparent; background: #252525; }
+[data-theme='terracotta'] .work-status { border-bottom-color: #404040; }
+[data-theme='terracotta'] #send-message:enabled { background: #d97757; color: #ffffff; }
+[data-theme='terracotta'] #send-message:hover:enabled { background: #e0896c; }
+[data-theme='terracotta'] .send:disabled { background: #404040; color: #9c9c9c; }
+[data-theme='terracotta'] .model-picker:hover:enabled, [data-theme='terracotta'] .icon-button:hover:enabled { background: #3b3b3b; }
+[data-theme='terracotta'] .modal, [data-theme='terracotta'] .model-menu { background: #252525; border-color: #404040; }
+[data-theme='terracotta'] .settings-nav, [data-theme='terracotta'] .model-rail, [data-theme='terracotta'] .model-footer { background: #1f1f1f; }
+[data-theme='terracotta'] :is(.settings-card, .provider-list, .provider-detail, .ollama-models, .shortcut-list, .memory-list li, .settings-text) { background: #2a2a2a; }
+[data-theme='terracotta'] .provider-row:hover, [data-theme='terracotta'] .provider-row[aria-current='true'] { background: #303030; }
+[data-theme='terracotta'] .formatted-message pre, [data-theme='terracotta'] .command-output { background: #252525; }
+[data-theme='terracotta'] .formatted-message :not(pre) > code { background: #2a2a2a; }
+[data-theme='terracotta'] .message-files .file-card { background: #2a2a2a; border-color: #404040; }
+[data-theme='terracotta'] .link-button { color: #e0896c; }
+[data-theme='terracotta'] .agent-mode { background: transparent; }
+[data-theme='terracotta'] ::selection { background: #d9775755; }
+/* The text under the input box is pure white, as asked. */
+[data-theme='terracotta'] :is(.turn-stats, .turn-stats *, .composer-status, .workspace-picker, .workspace-picker *, .agent-mode) { color: #ffffff; opacity: 1; }
+[data-theme='terracotta'] .stat-group .stat + .stat::before { color: #ffffff; }
+[data-theme='terracotta'] .composer, [data-theme='terracotta'] .composer:focus-within { --raised: none; --raised-focus: none; box-shadow: none; background-image: none; }
+/* Like Claude: a flat input box that does not change when it is clicked. */
+[data-theme='terracotta'] .composer, [data-theme='terracotta'] .composer:focus-within { background: #303030; border-color: #404040; outline: none; transition: none; }
+/* Menus, dialogs, notifications and cards: flat #303030 panels with a #404040 edge and a soft shadow, as in the Claude app. */
+:root[data-theme='terracotta'] { --glass-edge: #404040; --glass-drop: 0 8px 24px rgb(0 0 0 / 35%); }
+:root[data-theme='terracotta'][data-flat]:root .composer { background: #303030; background-image: none; box-shadow: none; }
+[data-theme='terracotta'] :is(.action-button, .link-button.boxed) { background: #3b3b3b; border-color: transparent; color: #f0f0f0; }
+[data-theme='terracotta'] .action-button:hover:enabled { background: #4f4f4f; }
+[data-theme='terracotta'] .action-button.primary { background: #d97757; color: #ffffff; }
+[data-theme='terracotta'] .action-button.primary:hover:enabled { background: #e0896c; }
+[data-theme='terracotta'] input:not([type=checkbox]):not([type=radio]):not([type=range]), [data-theme='terracotta'] select, [data-theme='terracotta'] textarea:not(#prompt) { background-color: #2a2a2a; border-color: #404040; }
+[data-theme='terracotta'] ::-webkit-scrollbar-thumb { background: #4d4d4d; }

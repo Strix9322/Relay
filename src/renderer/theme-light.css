@@ -856,7 +856,7 @@
 :root[data-light] main:has(.composer[data-mode='code']):has(.chat-log:not([hidden])), :root[data-light] main:has(.chat-tools-bar:not([hidden])) { --chat-tabs-offset: calc(var(--panel-header-height) + 10px); }
 :root[data-light] .chat-tabs > button[role='tab'] { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); }
 :root[data-light] .chat-tabs > button[role='tab']:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
-:root[data-light] .chat-tabs > button[role='tab'][aria-selected='true'] { color: var(--link, hsl(216 85% 43%)); border-bottom-color: var(--link, hsl(216 85% 43%)); }
+:root[data-light] .chat-tabs > button[role='tab'][aria-selected='true'] { color: var(--text, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper))); border-bottom-color: transparent; }
 :root[data-light] .chat-tool-btn { border: 0; background: transparent; color: var(--text-muted); }
 :root[data-light] .chat-tool-btn:hover { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] .chat-tool-btn[aria-pressed='true'] { background: var(--surface-2); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -1100,6 +1100,7 @@
 :root[data-light] .effort-max { --effort: hsl(44 85% 31%); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); }
 :root[data-light] .model-fast, :root[data-light] .fast-enabled .reasoning-fast:not(.reasoning-ultracode) span { --effort: hsl(211 85% 43%); --shine: hsl(203 85% 43%); }
 :root[data-light] .activity-steps .thinking-text:empty::before { color: var(--text-muted); }
+:root[data-light] #voice-mode.active { color: var(--accent); }
 /* tabs.css */
 :root[data-light] .titlebar .icon-button#app-menu, :root[data-light] .titlebar .icon-button#tab-overview, :root[data-light] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-light] .titlebar .icon-button#app-menu:hover, :root[data-light] .titlebar .icon-button#tab-overview:hover, :root[data-light] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -2552,7 +2553,7 @@
 :root[data-palette] main:has(.composer[data-mode='code']):has(.chat-log:not([hidden])), :root[data-palette] main:has(.chat-tools-bar:not([hidden])) { --chat-tabs-offset: calc(var(--panel-header-height) + 10px); }
 :root[data-palette] .chat-tabs > button[role='tab'] { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); }
 :root[data-palette] .chat-tabs > button[role='tab']:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
-:root[data-palette] .chat-tabs > button[role='tab'][aria-selected='true'] { color: var(--link, rgb(110 168 254)); border-bottom-color: var(--link, rgb(110 168 254)); }
+:root[data-palette] .chat-tabs > button[role='tab'][aria-selected='true'] { color: var(--text, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper))); border-bottom-color: transparent; }
 :root[data-palette] .chat-tool-btn { border: 0; background: transparent; color: var(--text-muted); }
 :root[data-palette] .chat-tool-btn:hover { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] .chat-tool-btn[aria-pressed='true'] { background: var(--surface-2); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -2796,6 +2797,7 @@
 :root[data-palette] .effort-max { --effort: rgb(245 197 66); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); }
 :root[data-palette] .model-fast, :root[data-palette] .fast-enabled .reasoning-fast:not(.reasoning-ultracode) span { --effort: rgb(88 170 255); --shine: rgb(211 238 255); }
 :root[data-palette] .activity-steps .thinking-text:empty::before { color: var(--text-muted); }
+:root[data-palette] #voice-mode.active { color: var(--accent); }
 /* tabs.css, dark palettes */
 :root[data-palette] .titlebar .icon-button#app-menu, :root[data-palette] .titlebar .icon-button#tab-overview, :root[data-palette] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-palette] .titlebar .icon-button#app-menu:hover, :root[data-palette] .titlebar .icon-button#tab-overview:hover, :root[data-palette] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }

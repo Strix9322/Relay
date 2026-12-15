@@ -49,17 +49,19 @@ for (const [id, field] of Object.entries(settingsControls)) {
 
 // Theme
 function applyTheme(theme) {
-  document.documentElement.dataset.theme = ['graphite', 'violet', 'carbon', 'slate', 'whiteout', 'dune', 'mocha', 'latte', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula'].includes(theme) ? theme : 'relay';
+  document.documentElement.dataset.theme = ['graphite', 'violet', 'carbon', 'slate', 'whiteout', 'dune', 'mocha', 'latte', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula', 'terracotta'].includes(theme) ? theme : 'relay';
   document.documentElement.toggleAttribute('data-light', ['whiteout', 'dune', 'latte'].includes(theme));
   document.documentElement.toggleAttribute('data-palette', ['mocha', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula'].includes(theme));
   window.relayApp?.setTheme(document.documentElement.dataset.theme);
+  if (settingsControls['app-transparent']) applyTransparent(settingsControls['app-transparent'].checked);
   window.dispatchEvent(new Event('relay:theme'));
 }
 applyTheme(settingsControls['app-theme'].value);
 settingsControls['app-theme'].addEventListener('change', () => applyTheme(settingsControls['app-theme'].value));
 
+// Terracotta copies the flat look of the Claude app, so it never has the glass.
 function applyTransparent(enabled) {
-  document.documentElement.toggleAttribute('data-flat', !enabled);
+  document.documentElement.toggleAttribute('data-flat', !enabled || document.documentElement.dataset.theme === 'terracotta');
 }
 applyTransparent(settingsControls['app-transparent'].checked);
 settingsControls['app-transparent'].addEventListener('change', () => applyTransparent(settingsControls['app-transparent'].checked));

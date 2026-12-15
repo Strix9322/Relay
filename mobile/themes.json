@@ -328,5 +328,27 @@
     "ink": "#282a36",
     "danger": "#ff6b7a",
     "success": "#4ade80"
+  },
+  "terracotta": {
+    "composer": "#303030",
+    "border": "#404040",
+    "focus": "#5a5a5a",
+    "disabled": "#404040",
+    "disabledInk": "#9c9c9c",
+    "sendBg": "#d97757",
+    "sendInk": "#ffffff",
+    "name": "Terracotta",
+    "light": false,
+    "bg": "#191919",
+    "surface": "#252525",
+    "card": "#2a2a2a",
+    "bubble": "#303030",
+    "line": "#404040",
+    "text": "#f0f0f0",
+    "muted": "#9c9c9c",
+    "accent": "#d97757",
+    "ink": "#ffffff",
+    "danger": "#ff6b7a",
+    "success": "#4ade80"
   }
 }
