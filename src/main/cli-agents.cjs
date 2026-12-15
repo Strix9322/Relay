@@ -1857,7 +1857,7 @@ function createCliAgents({ describeWidget } = {}) {
       const harness = await status('antigravity');
       const entry = harness.models.find(model => model.id === target.model);
       result = await antigravityAcp.run({ ...options, binary: harness.binaryPath, env: environment('antigravity'),
-        modelId: antigravityAcp.variantOf(entry, 'low'), mode: 'plan', instructions, audio: data, decide: () => false, toolLabel: cliToolLabel });
+        modelId: antigravityAcp.variantOf(entry, 'low'), mode: 'plan', instructions, audio: [{ ext: 'wav', data }], decide: () => false, toolLabel: cliToolLabel });
     }
     signal.throwIfAborted();
     const transcript = result.content.trim();

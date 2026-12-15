@@ -702,6 +702,9 @@
 :root[data-light] .board-swatch-custom::-webkit-color-swatch { border: 0; }
 :root[data-light] .board-swatch-custom[data-active='true'] { background: var(--swatch); border-color: var(--surface-1); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] .board-stage.dropping::after { border: 2px dashed hsl(218 85% 43%); background: color-mix(in srgb, hsl(218 85% 43%) 10.2%, transparent); color: hsl(216 71% 36.5%); }
+:root[data-light] :is(.activity-state.ph-brain, #thinking-trigger > .ph-brain) { --thinking-icon: url('../../logos/lucide/brain.svg'); }
+:root[data-light] :is(.activity-state.ph-brain, .activity-caret, .work-caret, .thinking-block > summary > .ph-caret-down,
+    #thinking-trigger > :is(.ph-brain, .ph-caret-down))::before { background: currentColor; }
 :root[data-light] .thinking-block > summary { color: var(--text-muted); }
 :root[data-light] .thinking-block > summary:hover { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-light] .thinking-text { border-left: 2px solid var(--line-strong); color: color-mix(in srgb, var(--tone-ink) 69.1%, var(--tone-paper)); }
@@ -2395,6 +2398,9 @@
 :root[data-palette] .board-swatch-custom::-webkit-color-swatch { border: 0; }
 :root[data-palette] .board-swatch-custom[data-active='true'] { background: var(--swatch); border-color: var(--surface-1); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] .board-stage.dropping::after { border: 2px dashed rgb(76 141 255); background: color-mix(in srgb, rgb(76 141 255) 10.2%, transparent); color: rgb(27 79 159); }
+:root[data-palette] :is(.activity-state.ph-brain, #thinking-trigger > .ph-brain) { --thinking-icon: url('../../logos/lucide/brain.svg'); }
+:root[data-palette] :is(.activity-state.ph-brain, .activity-caret, .work-caret, .thinking-block > summary > .ph-caret-down,
+    #thinking-trigger > :is(.ph-brain, .ph-caret-down))::before { background: currentColor; }
 :root[data-palette] .thinking-block > summary { color: var(--text-muted); }
 :root[data-palette] .thinking-block > summary:hover { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-palette] .thinking-text { border-left: 2px solid var(--line-strong); color: color-mix(in srgb, var(--tone-ink) 69.1%, var(--tone-paper)); }

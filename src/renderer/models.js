@@ -101,7 +101,7 @@ const legacyFlashLevel = (provider, model) => provider === 'antigravity'
 const sameModel = (a, b) => a.provider === b.provider && a.model === b.model;
 let favorites = [];
 for (const entry of readStore('relay.favorites.v1', [])) {
-  if (!entry?.provider || !entry?.model) continue;
+  if (!entry?.provider || !entry?.model || entry.provider === 'groq') continue;
   const model = legacyFlashLevel(entry.provider, entry.model) ? 'gemini-3.8-flash' : entry.model;
   const favorite = { ...entry, model };
   if (!favorites.some(item => sameModel(item, favorite))) favorites.push(favorite);
@@ -289,7 +289,7 @@ function modelDisplay(name, provider = 'local') {
     const vendor = name.includes('/') ? name.split('/')[0].replace(/^~/, '') : '';
     const known = logoFor(vendor, name);
     const detail = openrouterInfo[name];
-    return { label: detail?.name || prettyRemote(name), logo: known?.logo ?? null, mono: known?.mono, vendor, monogram: !known && vendor ? vendor : null };
+    return { label: detail?.name || prettyRemote(name, vendor === 'deepseek'), logo: known?.logo ?? null, mono: known?.mono, vendor, monogram: !known && vendor ? vendor : null };
   }
   return { label: releaseName(provider, name) ?? prettyRemote(name), logo: info.logo, mono: info.mono, vendor: '' };
 }
@@ -327,10 +327,10 @@ function modelMark(name, provider, size = 16, { byManufacturer = false } = {}) {
   return image;
 }
 
-// The mark in front of a name already says whose model it is, so names are shown short: "4 Neon", "V4.1 Flash 1214", "6 Luna".
+// The model mark lets a few familiar names stay compact in the picker.
 function shortModelName(label) {
   const text = String(label ?? '');
-  const stripped = text.replace(/^(?:GPT|Gemini|DeepSeek|Claude|Muse)[\s-]+(?=\S)/i, '');
+  const stripped = text.replace(/^(?:GPT|Gemini|Claude|Muse)[\s-]+(?=\S)/i, '');
   return stripped === text ? text : stripped.replace(/(?<=[\d.])-(?=[A-Za-z])/g, ' ');
 }
 
@@ -440,6 +440,18 @@ const queueFitModelPicker = () => { if (!fitQueued) { fitQueued = true; requestA
   modelPicker.addEventListener('transitionend', (event) => { if (event.propertyName === 'width') queueFitModelPicker(); });
   // Decided in the same frame as the keystroke, before the prompt could wrap to a second line.
   document.getElementById('prompt')?.addEventListener('input', fitModelPicker);
+  // The prompt is also emptied or filled from code (after a send, on a draft, on a chat switch), which fires no input event: the name
+  // must unfold again then, not stay folded until the window is resized.
+  const promptField = document.getElementById('prompt');
+  const valueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+  if (promptField && valueSetter?.set) {
+    Object.defineProperty(promptField, 'value', {
+      configurable: true,
+      enumerable: valueSetter.enumerable,
+      get() { return valueSetter.get.call(this); },
+      set(next) { valueSetter.set.call(this, next); queueFitModelPicker(); },
+    });
+  }
 }
 
 function supportsFast() {
@@ -558,6 +570,7 @@ async function loadCatalog(provider, force = false) {
         // or a slow answer would leave "Loading models…" on screen.
         void providersApi.modelInfo('openrouter').catch(() => ({})).then((info) => {
           openrouterInfo = info;
+          if (selectedProvider === 'openrouter') updatePickerLabel();
           if (modelMenu.matches(':popover-open')) void renderModelList();
         });
         void refreshOpenrouterBalance();

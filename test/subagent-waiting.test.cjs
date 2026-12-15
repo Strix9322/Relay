@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createDelegator, createSubagentScheduler, createSubagentTurn, namedHelperModel } = require('../src/main/subagents.cjs');
+const { subagentLimitFor, createDelegator, createSubagentScheduler, createSubagentTurn, namedHelperModel } = require('../src/main/subagents.cjs');
 
 const task = (title) => ({ role: 'research', title, brief: 'about ' + title });
 function setup(inLoop = true) {
@@ -62,4 +62,25 @@ test('a model named by its own word is recognised', () => {
   assert.equal(namedHelperModel('uzyj hydrogenow, juz mozesz', candidates, base).model, 'gemini-4-hydrogen');
   assert.equal(namedHelperModel('uzyj 5 subagentow deepseek flash', candidates, base), null);
   assert.equal(namedHelperModel('use sonnet helpers', candidates, base), null, 'two models share the word');
+});
+
+test('identical assignments in one call are separate helpers, and a repeated call does not start them again', async () => {
+  const runs = [];
+  const reply = new AbortController();
+  const helpers = createSubagentTurn({ schedule: createSubagentScheduler(), signal: reply.signal, emit() {},
+    run: async (assigned) => { runs.push(assigned.title); return { content: 'ok', inputTokens: 1 }; } });
+  const delegator = createDelegator({ helpers, signal: reply.signal, inLoop: false });
+  const same = { role: 'research', title: 'pick', brief: 'Choose a number from 1 to 10 and report only it.' };
+  const result = await delegator.delegate({ tasks: Array.from({ length: 6 }, () => ({ ...same })), wait: true });
+  assert.equal(runs.length, 6);
+  assert.equal(result.reports.length, 6);
+  await delegator.delegate({ tasks: Array.from({ length: 6 }, () => ({ ...same })), wait: true });
+  assert.equal(runs.length, 6, 'the same call again is the same helpers');
+});
+
+test('the number of subagents the user named stays for the follow-up messages of the chat', () => {
+  const said = (content) => ({ role: 'user', content });
+  assert.equal(subagentLimitFor([said('use 10 subagents to pick a number'), { role: 'assistant', content: 'ok' }, said('continue')]), 10);
+  assert.equal(subagentLimitFor([said('use 10 subagents'), said('now 3 subagents')]), 3);
+  assert.equal(subagentLimitFor([said('hello'), said('continue')]), 5);
 });

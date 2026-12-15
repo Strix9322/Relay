@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { visualsPage } from './visualsPage';
@@ -28,7 +28,12 @@ export function Visual({ spec }) {
     }),
     [t],
   );
+  const ready = useRef(false);
   const show = () => ref.current?.injectJavaScript(`window.__show(${JSON.stringify(spec)},${JSON.stringify(theme)});true;`);
+  // A visual that changes while the reply is still being written is drawn again in the page that is already open.
+  useEffect(() => {
+    if (ready.current) show();
+  }, [spec, theme]);
   if (!spec || typeof spec !== 'object') return null;
   return (
     <View style={{ width: '100%', height }}>
@@ -54,7 +59,10 @@ export function Visual({ spec }) {
           } catch {
             return;
           }
-          if (message.type === 'ready') show();
+          if (message.type === 'ready') {
+            ready.current = true;
+            show();
+          }
           else if (message.type === 'height' && Number.isFinite(message.height)) setHeight(Math.max(60, Math.min(4000, Math.ceil(message.height))));
         }}
         // The page only ever shows what it was given: nothing in it may load a web page or another app.

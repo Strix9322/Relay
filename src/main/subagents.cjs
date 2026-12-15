@@ -18,10 +18,22 @@ const MAX_SUBAGENTS = 500;
 const DEFAULT_SUBAGENTS = 5;
 const numberWords = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20, thirty: 30, fifty: 50, hundred: 100,
   jeden: 1, dwa: 2, dwóch: 2, trzy: 3, cztery: 4, pięć: 5, sześć: 6, siedem: 7, osiem: 8, dziewięć: 9, dziesięć: 10, dwadzieścia: 20, trzydzieści: 30, pięćdziesiąt: 50, sto: 100 };
-function subagentLimit(userText) {
+function namedSubagentCount(userText) {
   const text = String(userText ?? '').toLowerCase();
   const said = [...(text.match(/\d+/g) ?? []).map(Number), ...(text.match(/[a-ząćęłńóśźż]+/g) ?? []).map((word) => numberWords[word]).filter(Boolean)].filter((n) => n >= 1);
-  return said.length ? Math.min(MAX_SUBAGENTS, Math.max(...said)) : DEFAULT_SUBAGENTS;
+  return said.length ? Math.min(MAX_SUBAGENTS, Math.max(...said)) : null;
+}
+function subagentLimit(userText) {
+  return namedSubagentCount(userText) ?? DEFAULT_SUBAGENTS;
+}
+// The number the user last named in this chat: a follow-up like "continue" keeps the "use 10 subagents" they said before.
+function subagentLimitFor(messages) {
+  const users = (Array.isArray(messages) ? messages : []).filter((message) => message?.role === 'user').slice(-8);
+  for (const message of users.reverse()) {
+    const named = namedSubagentCount(message.promptText || message.content);
+    if (named) return named;
+  }
+  return DEFAULT_SUBAGENTS;
 }
 
 const delegationTool = {
@@ -182,9 +194,16 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
         if (digits && digits[1] !== digits[2]) task.role = 'answer';
       }
       // Text-only samples must stay independent even when each worker receives the exact same prompt.
-      const keys = list.map(task => task.role === 'answer' ? Symbol() : JSON.stringify([
-        task.role, task.provider, task.model, task.brief.replace(/\s+/g, ' ').toLowerCase(),
-      ]));
+      // Identical assignments of ONE call are separate helpers (500 helpers told to pick a number are 500 samples, not one): only a repeat of
+      // an earlier call (the same assignment, same place in the list) is the same helper again. A single assignment sent on its own carries its place in args.slot.
+      const seen = new Map();
+      const keys = list.map((task, i) => {
+        if (task.role === 'answer') return Symbol();
+        const base = JSON.stringify([task.role, task.provider, task.model, task.brief.replace(/\s+/g, ' ').toLowerCase()]);
+        const place = list.length === 1 && Number.isInteger(args.slot) ? args.slot : seen.get(base) ?? 0;
+        seen.set(base, (seen.get(base) ?? 0) + 1);
+        return base + '#' + place;
+      });
       if (new Set([...tasks.keys(), ...keys]).size > MAX_SUBAGENTS) return { error: 'This turn has reached its ' + MAX_SUBAGENTS + '-assignment limit. Use the reports already returned.' };
       return { list, keys };
   }
@@ -254,10 +273,15 @@ function createDelegator({ helpers, signal, inLoop, precheck, started, waiting, 
       const refused = (await precheck?.(args)) || helpers.check(args);
       if (refused) return refused;
       started?.(args.tasks.length);
+      const seen = new Map();
       for (const task of args.tasks) {
         const number = ++count;
         working.set(number, task.title);
-        helpers.delegate({ tasks: [task] })
+        // The same assignment given several times in one call is several helpers: each carries its place among its twins.
+        const twin = JSON.stringify([task.role, task.provider, task.model, task.brief]);
+        const slot = seen.get(twin) ?? 0;
+        seen.set(twin, slot + 1);
+        helpers.delegate({ tasks: [task], slot })
           .then((result) => { for (const report of result.reports ?? []) done.set(report.id, report); }, () => {})
           .finally(() => { working.delete(number); wake(); });
       }
@@ -361,5 +385,5 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
   }
 }
 
-module.exports = { MAX_SUBAGENTS, subagentLimit, activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, namedHelperModel, waitTool,
+module.exports = { MAX_SUBAGENTS, subagentLimit, subagentLimitFor, activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, namedHelperModel, waitTool,
   runToolWorker, workerBuild, workerFiles, workerInstructions, workerWeb };

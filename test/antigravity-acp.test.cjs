@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { groupModels, variantOf, permissionFor } = require('../src/main/antigravity-acp.cjs');
+const { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { groupModels, variantOf, permissionFor, run } = require('../src/main/antigravity-acp.cjs');
 
 test('Antigravity: variants of a model become reasoning levels', () => {
   const models = groupModels([{ modelId: 'gemini-x-high', name: 'Gemini X (High)' }, { modelId: 'gemini-x-xhigh', name: 'Gemini X (XHigh)' }, { modelId: 'gemini-x-low', name: 'Gemini X (Low)' }, { modelId: 'claude-y', name: 'Claude Y (Thinking)' }]);
@@ -40,4 +43,33 @@ test('Antigravity: the cached part belongs to the input', () => {
   const { inputOf } = require('../src/main/antigravity-acp.cjs');
   assert.equal(inputOf({ inputTokens: 143916, cachedReadTokens: 1779200, cachedWriteTokens: 0 }), 1923116);
   assert.equal(inputOf({}), 0);
+});
+
+test('Antigravity sends no audio block for a text turn and one block per recording', async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'relay-acp-audio-'));
+  const server = join(cwd, 'acp');
+  t.after(() => { unlinkSync(server); rmdirSync(cwd); });
+  writeFileSync(server, String.raw`
+    process.chdir(require('node:os').tmpdir());
+    require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+      const { id, method, params } = JSON.parse(line);
+      let result = {};
+      if (method === 'initialize') result = { agentCapabilities: { promptCapabilities: { audio: process.env.ACP_TEST_AUDIO === '1' } } };
+      if (method === 'session/new') result = { sessionId: 'test' };
+      if (method === 'session/prompt') result = { content: [{ type: 'text', text: JSON.stringify(params.prompt) }] };
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
+    });
+  `);
+  const options = { binary: process.execPath, cwd, mode: 'chat', prompt: 'Hello',
+    signal: AbortSignal.timeout(5000), progress() {}, report() {} };
+  const withoutAudio = await run({ ...options, env: { ...process.env, ACP_TEST_AUDIO: '0' }, audio: [] });
+  assert.deepEqual(JSON.parse(withoutAudio.content), [{ type: 'text', text: 'Hello' }]);
+
+  const audio = [{ data: 'YWJj', ext: 'wav' }, { data: 'ZGVm', ext: 'mp3' }];
+  const withAudio = await run({ ...options, env: { ...process.env, ACP_TEST_AUDIO: '1' }, audio });
+  assert.deepEqual(JSON.parse(withAudio.content), [
+    { type: 'audio', mimeType: 'audio/wav', data: 'YWJj' },
+    { type: 'audio', mimeType: 'audio/mpeg', data: 'ZGVm' },
+    { type: 'text', text: 'Hello' },
+  ]);
 });

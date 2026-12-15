@@ -93,7 +93,10 @@
       engine = null;
       const choice = settingsControls['dictation-engine'].value;
       const provider = choice === 'harness' ? selectedProvider : choice;
-      if (['codex', 'antigravity', 'claude'].includes(provider) && !owner?.incognito) {
+      if (choice === 'groq' && !owner?.incognito) {
+        engine = await stt.engine('groq');
+        if (!engine) throw new Error('Add a Groq API key in Settings → Voice first.');
+      } else if (['codex', 'antigravity', 'claude'].includes(provider) && !owner?.incognito) {
         engine = await stt.engine(provider, provider === selectedProvider ? selectedModel : '').catch(() => null);
       }
       if (cancelled) { show('idle'); return; }
@@ -162,7 +165,8 @@
     const blob = new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' });
     release();
     if (cancelled) { show('idle'); return; }
-    show('working', engine ? 'Transcribing with ' + (engine.provider === 'codex' ? 'Codex' : 'Antigravity') + '…' : 'Recognising speech…');
+    const engineName = { codex: 'Codex', antigravity: 'Antigravity', groq: 'Groq Whisper' }[engine?.provider];
+    show('working', engineName ? 'Transcribing with ' + engineName + '…' : 'Recognising speech…');
     try {
       const { bytes, peak, seconds } = await toWav(blob);
       if (cancelled) return;
@@ -176,7 +180,7 @@
       const { text } = await stt.transcribe(bytes, language, engine).catch(async (error) => {
         if (!engine || cancelled || !(await stt.status()).installed || cancelled) throw error;
         show('working', 'Recognising speech locally…');
-        toast('Harness transcription failed. Using local Whisper for this recording.', 'info');
+        toast(engineName + ' transcription failed. Using local Whisper for this recording.', 'info');
         return stt.transcribe(bytes, language);
       });
       deliver(text);

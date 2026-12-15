@@ -38,7 +38,7 @@ describe('Provider catalog coverage & subagent policy', () => {
       'openai', 'anthropic', 'gemini', 'xai_api', 'deepseek', 'qwen', 'moonshot', 'zhipu',
       'tencent', 'minimax', 'bytedance', 'baidu', 'stepfun', 'yi', 'mistral', 'meta',
       'amazon', 'microsoft', 'cohere', 'perplexity', 'nvidia', 'upstage', 'ai21', 'inception',
-      'inflection', 'liquid', 'nous', 'aionlabs', 'groq', 'cerebras', 'sambanova', 'together',
+      'inflection', 'liquid', 'nous', 'aionlabs', 'cerebras', 'sambanova', 'together',
       'fireworks', 'deepinfra', 'huggingface', 'hyperbolic', 'novita', 'siliconflow', 'chutes',
       'baseten', 'openrouter', 'custom',
     ]) {

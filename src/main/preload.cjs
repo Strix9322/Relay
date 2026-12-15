@@ -262,6 +262,7 @@ contextBridge.exposeInMainWorld('relayStt', {
   status: () => ipcRenderer.invoke('stt:status'),
   install: () => ipcRenderer.invoke('stt:install'),
   engine: (provider, model) => ipcRenderer.invoke('stt:engine', provider, model),
+  configureGroq: (key) => ipcRenderer.invoke('stt:groq-key', key),
   startClaude: (language) => ipcRenderer.invoke('stt:claude-start', language),
   stopClaude: () => ipcRenderer.invoke('stt:claude-stop'),
   transcribe: (bytes, language, engine) => ipcRenderer.invoke('stt:transcribe', bytes, language, engine),

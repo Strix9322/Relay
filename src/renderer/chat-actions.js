@@ -70,6 +70,7 @@ function loadReferencePrices(force = false) {
   referencePriceRequest = providersApi.priceList(force).then((list) => {
     if (!list) return;
     referencePrices = indexReferencePrices(list);
+    if (selectedProvider === 'deepseek') updatePickerLabel();
     refreshDisplayedCosts();
   }).catch(() => {}).finally(() => { referencePriceRequest = null; });
 }

@@ -1,6 +1,5 @@
-// Dictation for the microphone button: speech to text with Whisper (OpenAI, MIT licence) through whisper.cpp, which
-// runs on the computer itself, offline. The program and the model are downloaded once, on first use, into the app's
-// data folder; nothing is sent anywhere afterwards.
+// Dictation routes recordings to local Whisper, a CLI harness, or Groq Whisper.
+// Local Whisper downloads its program and model on first use and then works offline.
 const { app } = require('electron');
 const { pathToFileURL } = require('node:url');
 const { spawn, execFile } = require('node:child_process');
@@ -21,7 +20,7 @@ const MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggm
 const MODEL_SIZE = 190085487;
 const MAX_WAV = 40 * 1024 * 1024;
 
-function attachStt(contents, pagePath, cliAgents) {
+function attachStt(contents, pagePath, cliAgents, providers) {
   const pageUrl = pathToFileURL(pagePath).href;
   const root = () => path.join(app.getPath('userData'), 'whisper');
   const cli = () => process.platform === 'win32' ? path.join(root(), 'bin', 'Release', 'whisper-cli.exe') : path.join(root(), 'bin', 'whisper-cli');
@@ -130,11 +129,13 @@ function attachStt(contents, pagePath, cliAgents) {
     const data = Buffer.from(bytes);
     if (data.length < 1000 || data.length > MAX_WAV || data.toString('latin1', 0, 4) !== 'RIFF' || data.toString('latin1', 8, 12) !== 'WAVE') throw new Error('The recording is not valid.');
     const lang = typeof language === 'string' && /^(auto|[a-z]{2})$/.test(language) ? language : 'auto';
-    if (['codex', 'antigravity'].includes(engine?.provider)) {
+    if (['codex', 'antigravity', 'groq'].includes(engine?.provider)) {
       const controller = new AbortController();
       nativeRun = controller;
       try {
-        return await cliAgents.dictate(data, engine, lang, AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]));
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]);
+        if (engine.provider === 'groq') return await providers.transcribeGroq(data, lang, signal);
+        return await cliAgents.dictate(data, engine, lang, signal);
       } finally { nativeRun = null; }
     }
     if (!installed()) throw new Error('The speech recognition is not installed yet.');
@@ -169,7 +170,12 @@ function attachStt(contents, pagePath, cliAgents) {
   contents.ipc.handle('stt:install', async (event) => { allow(event); return install(); });
   contents.ipc.handle('stt:engine', (event, provider, model) => {
     allow(event);
+    if (provider === 'groq') return providers.groqSpeechModel();
     return cliAgents.dictationModel(provider, typeof model === 'string' ? model : '');
+  });
+  contents.ipc.handle('stt:groq-key', (event, key) => {
+    allow(event);
+    return providers.configureGroqSpeech(key);
   });
   contents.ipc.handle('stt:claude-start', async (event, language) => {
     allow(event);

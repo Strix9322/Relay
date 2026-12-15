@@ -26,7 +26,7 @@ const { createWidgetHost } = require('./widget-host.cjs');
 const widgetPages = require('./widget-pages.cjs');
 const { apps: connectorApps, createAppConnectors } = require('./app-connectors.cjs');
 const { readClaudeMemory, readAppMemory, memoryPointer, isMemoryFile } = require('./claude-memory.cjs');
-const { subagentLimit, activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
+const { subagentLimitFor, activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
   runToolWorker, createDelegator, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
 const { normalizeServers, createMcpTurn, tools: mcpToolDefinitions } = require('./mcp-client.cjs');
 const { whiteboardInstructions, whiteboardTool, whiteboardDrawTool } = require('./whiteboard-bridge.cjs');
@@ -458,7 +458,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
   // Connector windows (MCP Apps): fetched and run through the user's Claude Code; their pages have their own origin.
   let widgetHost = null;
   const cliAgents = createCliAgents({ describeWidget: (name) => widgetHost.describe(name) });
-  attachStt(contents, pagePath, cliAgents);
+  attachStt(contents, pagePath, cliAgents, providers);
   widgetHost = createWidgetHost({ start: cliAgents.controlSession, approve: async ({ server, tool, args }) => {
     const { dialog, BrowserWindow } = require('electron');
     const answer = await dialog.showMessageBox(BrowserWindow.fromWebContents(contents), { type: 'question', buttons: ['Allow', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
@@ -1495,7 +1495,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       });
       const delegator = createDelegator({
         helpers: turnHelpers, signal, inLoop: Boolean(stream),
-        limit: () => { const latest = messages.findLast((message) => message.role === 'user'); return subagentLimit(latest?.promptText || latest?.content); },
+        limit: () => subagentLimitFor(messages),
         started: (count) => report({ label: `Using Subagents \u00b7 Creating ${count} Subagent${count === 1 ? '' : 's'}` }),
         waiting: (count) => report({ waitingSubagents: count }),
       });

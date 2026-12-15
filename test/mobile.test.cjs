@@ -200,3 +200,16 @@ test('mobile: approvals and answers to the AI\'s questions are accepted only in 
     { type: 'answer', session: 's1', id: 'q1', skipped: true },
   ]);
 });
+
+test('mobile: Android camera permission is not blocked and image QR uses top-level scanFromURLAsync', () => {
+  const fs = require('node:fs');
+  const appConfig = JSON.parse(fs.readFileSync(require.resolve('../mobile/app.json'), 'utf8'));
+  const pickerPlugin = (appConfig.expo?.plugins ?? []).find((entry) => Array.isArray(entry) && entry[0] === 'expo-image-picker');
+  assert.ok(pickerPlugin, 'expo-image-picker plugin must exist');
+  assert.notEqual(pickerPlugin[1]?.cameraPermission, false);
+  const blocked = appConfig.expo?.android?.blockedPermissions ?? [];
+  assert.equal(blocked.includes('android.permission.CAMERA'), false);
+  const appSource = fs.readFileSync(require.resolve('../mobile/App.js'), 'utf8');
+  assert.match(appSource, /\bscanFromURLAsync\b/);
+  assert.doesNotMatch(appSource, /\bCameraView\.scanFromURLAsync\b/);
+});

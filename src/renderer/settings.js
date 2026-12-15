@@ -166,12 +166,61 @@ navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (settingsD
 settingsDialog.addEventListener('close', stopMicTest);
 const sttStatus = document.getElementById('stt-status');
 const sttInstall = document.getElementById('stt-install');
+const groqVoiceForm = document.getElementById('groq-voice-form');
+const groqVoiceKey = document.getElementById('groq-voice-key');
+const groqVoiceStatus = document.getElementById('groq-voice-status');
+const groqVoiceSave = document.getElementById('groq-voice-save');
+const groqVoiceRemove = document.getElementById('groq-voice-remove');
+let groqVoiceRevision = 0;
+
+function showGroqVoiceKey(configured) {
+  groqVoiceKey.placeholder = configured ? 'Paste a replacement key' : 'Paste API key';
+  groqVoiceStatus.textContent = configured ? 'Key saved.' : 'No key saved.';
+  groqVoiceSave.textContent = configured ? 'Replace' : 'Save';
+  groqVoiceRemove.hidden = !configured;
+}
+
+async function renderGroqVoice() {
+  if (groqVoiceSave.disabled) return;
+  const revision = ++groqVoiceRevision;
+  try {
+    const engine = await window.relayStt.engine('groq');
+    if (revision === groqVoiceRevision) showGroqVoiceKey(Boolean(engine));
+  } catch (error) {
+    if (revision === groqVoiceRevision) groqVoiceStatus.textContent = aiError(error);
+  }
+}
+
+async function configureGroqVoice(key) {
+  if (groqVoiceSave.disabled) return;
+  groqVoiceRevision++;
+  groqVoiceSave.disabled = groqVoiceRemove.disabled = true;
+  groqVoiceStatus.textContent = key ? 'Saving key…' : 'Removing key…';
+  try {
+    showGroqVoiceKey(await window.relayStt.configureGroq(key));
+    groqVoiceKey.value = '';
+  } catch (error) {
+    groqVoiceStatus.textContent = aiError(error);
+  } finally { groqVoiceSave.disabled = groqVoiceRemove.disabled = false; }
+}
+
+groqVoiceForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const key = groqVoiceKey.value.trim();
+  if (key) void configureGroqVoice(key);
+  else groqVoiceStatus.textContent = 'Paste a Groq API key first.';
+});
+groqVoiceRemove.addEventListener('click', () => void configureGroqVoice(''));
+document.getElementById('groq-voice-get-key').addEventListener('click', () => void window.relayApp.openExternal('https://console.groq.com/keys'));
+settingsDialog.addEventListener('close', () => { groqVoiceKey.value = ''; });
+
 async function renderVoiceSection() {
   void renderMicrophones();
+  void renderGroqVoice();
   try {
     const info = await window.relayStt.status();
     sttInstall.hidden = !info.supported || info.installed || info.installing;
-    sttStatus.textContent = !info.supported ? 'Dictation works on Windows (64-bit) only.' : info.installed ? 'Installed. Use the microphone button in the message box.' : info.installing ? 'Downloading…' : 'Not downloaded yet.';
+    sttStatus.textContent = !info.supported ? 'Local Whisper works on Windows (64-bit) and Linux.' : info.installed ? 'Installed. Use the microphone button in the message box.' : info.installing ? 'Downloading…' : 'Not downloaded yet.';
   } catch (error) { sttStatus.textContent = aiError(error); }
 }
 sttInstall.addEventListener('click', async () => {
@@ -471,7 +520,6 @@ const providerBlurbs = {
   liquid: 'Liquid AI — LFM foundation models.',
   nous: 'Nous Research Portal — Hermes & DeepHermes.',
   aionlabs: 'Aion Labs models.',
-  groq: 'Ultra-fast inference on Groq LPUs.',
   cerebras: 'Wafer-scale ultra-fast inference.',
   sambanova: 'Fast open models on SambaNova RDU.',
   together: 'Together AI hosted open-weight models.',

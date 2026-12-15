@@ -184,6 +184,12 @@
       })),
     };
   }
+  // The visuals the phone may be sent: plain objects of a sensible size.
+  function visualSpecs(list) {
+    return Array.isArray(list) ? list.filter((v) => v && typeof v === 'object' && JSON.stringify(v).length <= 400000).slice(0, 8) : [];
+  }
+  // How many visuals of the running reply the phone already has (a live update repeats them only when a new one appears).
+  let sentVisuals = 0;
   function row(m) {
     const entry = { role: m.role, text: String(m.promptText ?? m.content ?? '').slice(0, 24000) };
     if (m.role === 'assistant' && m.trajectory) {
@@ -197,8 +203,8 @@
       };
     }
     // Charts, slides, quizzes, diagrams and simulations the AI drew (show_visual): the phone draws them with the same code.
-    if(m.role==='assistant'&&Array.isArray(m.visuals)&&m.visuals.length){
-      const specs=m.visuals.filter(v=>v&&typeof v==='object'&&JSON.stringify(v).length<=400000).slice(0,8);
+    if(m.role==='assistant'){
+      const specs=visualSpecs(m.visuals);
       if(specs.length)entry.visuals=specs;
     }
     // Connector windows (MCP Apps): the phone fetches each page and runs its tools through the computer.
@@ -232,7 +238,10 @@
       status: t.status === 'completed' ? 'completed' : t.status === 'in_progress' ? 'in_progress' : 'pending',
     }));
   }
-  function live(turn) {
+  function live(turn, full = true) {
+    const shown = visualSpecs(turn.visuals);
+    const withVisuals = shown.length > 0 && (full || shown.length !== sentVisuals);
+    if (full || withVisuals) sentVisuals = shown.length;
     const phase =
       turn.workLabel || turn.activityCurrent?.textContent || (turn.reply ? 'Writing…' : 'Thinking…');
     const tasks = tasksList();
@@ -248,6 +257,8 @@
       ...(turn.resumeMessage && controls ? { key: mobileFiles.key(turn.resumeMessage) } : {}),
       text: String(turn.reply || turn.resumeMessage?.content || '').slice(0, 24000),
       ...(tasks ? { tasks } : {}),
+      // Charts and other visuals appear while the reply is written, as on the computer.
+      ...(withVisuals ? { visuals: shown } : {}),
       work: {
         start: turn.wallStart,
         phase,
@@ -272,7 +283,7 @@
       timer = null;
       if (Date.now() - lastRead > 6000 || privateView() || currentConversation !== owner) return;
       if (turn !== activeTurn) return snapshot();
-      const update = live(turn);
+      const update = live(turn, false);
       const signature = JSON.stringify(update);
       if (signature !== lastLive) {
         bridge.publish({ session: id(owner), turn: turn.id, live: update });

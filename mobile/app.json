@@ -2,7 +2,7 @@
   "expo": {
     "name": "Relay",
     "slug": "relay-mobile",
-    "version": "0.1.28",
+    "version": "0.1.29",
     "icon": "./icon.png",
     "backgroundColor": "#000000",
     "userInterfaceStyle": "dark",
@@ -12,7 +12,7 @@
       "backgroundColor": "#000000"
     },
     "android": {
-      "versionCode": 18,
+      "versionCode": 19,
       "backgroundColor": "#000000",
       "adaptiveIcon": {
         "foregroundImage": "./icon.png",
@@ -32,7 +32,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Wybieraj zdjęcia do wysłania w Relay.",
-          "cameraPermission": false,
+          "cameraPermission": "Zeskanuj kod QR wyświetlony przez Relay na komputerze.",
           "microphonePermission": false
         }
       ],

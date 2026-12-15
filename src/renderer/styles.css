@@ -880,6 +880,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 .provider-key { display: flex; gap: 6px; }
 .provider-key .action-button { flex: none; width: auto; padding: 7px 14px; white-space: nowrap; }
 .provider-key input { min-width: 0; flex: 1; padding: 7px 10px; }
+#groq-voice-form, #groq-voice-form .provider-key { flex-wrap: wrap; }
+#groq-voice-form .provider-key { flex: 1 1 260px; }
+#groq-voice-form input { flex-basis: 110px; }
 .provider-card .modal-note { margin: 0; color: var(--text-muted); }
 .provider-card .modal-note:empty { display: none; }
 .link-button { justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: #c6ff5e; font-size: 12px; }
@@ -1122,14 +1125,14 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 4px;
 /* Collapsed activity: one live line, full list on demand */
 .turn-activity { margin: 0 0 10px; }
 .message-body:not(:empty) + .turn-activity { margin-top: 12px; }
-.activity-steps > summary { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 0; color: #cfcfcf; cursor: pointer; list-style: none; font-size: 13.5px; }
+.activity-steps > summary { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 0; color: #cfcfcf; cursor: pointer; list-style: none; font-size: 13.5px; line-height: 18px; }
 .activity-steps > summary::-webkit-details-marker { display: none; }
 .activity-state { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid #4a4a4a; border-top-color: var(--accent); animation: activity-spin .9s linear infinite; }
 .turn-activity[data-done] .activity-state { animation: none; border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 2px, transparent 2.5px); }
 .activity-current { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-count { flex: none; color: var(--text-muted); font-size: 11.5px; }
 .activity-count:not(:empty)::before { content: '·'; margin-right: 8px; }
-.activity-caret { flex: none; margin-left: auto; color: var(--text-muted); font-size: 11px; transition: transform 150ms; }
+.activity-caret { flex: none; margin-left: auto; color: var(--text-muted); font-size: 15px; transition: transform 150ms; }
 .activity-steps[open] .activity-caret { transform: rotate(180deg); }
 /* Step list: uniform rows with a quiet timeline rail */
 .activity-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin: 6px 0 4px 6px; padding: 2px 0 2px 14px; border-left: 1px solid var(--line); color: #bcbcbc; font-size: 12.5px; }
@@ -1153,7 +1156,7 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 4px;
 @media (prefers-reduced-motion: reduce) { .activity-state { animation: none; } }
 
 /* Activity icon: a brain that pulses while working */
-.activity-state { width: auto; height: auto; flex: none; border: 0; border-radius: 0; background: none !important; color: var(--accent); font-size: 15px; animation: brain-pulse 1.4s ease-in-out infinite; }
+.activity-state { display: grid; place-items: center; width: 18px; height: 18px; flex: none; border: 0; border-radius: 0; background: none !important; color: var(--accent); font-size: 15px; animation: brain-pulse 1.4s ease-in-out infinite; }
 .turn-activity[data-done] .activity-state { animation: none; border: 0; color: var(--text-muted); }
 @keyframes brain-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.9); } }
 @media (prefers-reduced-motion: reduce) { .activity-state { animation: none; } }
@@ -2114,7 +2117,7 @@ main:has(.chat-log:not([hidden])) { padding-bottom: 0; }
 .work-summary-count { color: var(--text-muted); }
 .work-summary-count::before { content: '·'; margin-right: 8px; }
 .work-summary-count:empty { display: none; }
-.work-caret { margin-left: auto; font-size: 11px; color: var(--text-muted); transition: transform 150ms; }
+.work-caret { margin-left: auto; font-size: 16px; color: var(--text-muted); transition: transform 150ms; }
 .work-summary[open] .work-caret { transform: rotate(180deg); }
 .work-summary > .activity-list { margin-top: 8px; }
 
@@ -2159,12 +2162,32 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .board-group[hidden] { display: none; }
 .board-stage.dropping::after { content: 'Drop the picture to add it'; position: absolute; inset: 8px; display: grid; place-items: center; border: 2px dashed #4c8dff; border-radius: 12px; background: #4c8dff1a; color: #1b4f9f; font-size: 15px; pointer-events: none; }
 
+/* Align the artwork with the text while leaving room for the pulse and chevron rotation. */
+:is(.activity-state, .activity-state-logo, .activity-caret, .thinking-caret, .work-caret, .step-image-caret) {
+  translate: 0 -0.5px;
+}
+
+/* Match the Lucide icons used by Relay Mobile. */
+.activity-state.ph-brain { font-size: 16px; }
+:is(.activity-state.ph-brain, #thinking-trigger > .ph-brain) {
+  --thinking-icon: url('../../logos/lucide/brain.svg');
+}
+:is(.activity-state.ph-brain, .activity-caret, .work-caret, .thinking-block > summary > .ph-caret-down,
+    #thinking-trigger > :is(.ph-brain, .ph-caret-down))::before {
+  content: '';
+  display: block;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  mask: var(--thinking-icon, url('../../logos/lucide/chevron-down.svg')) center / contain no-repeat;
+}
+
 /* Thinking: an expandable block with the same chevron as the step list. */
 .activity-list > .thinking-block { display: block; margin: 0 0 4px; }
 .thinking-block > summary { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 0; color: var(--text-muted); cursor: pointer; list-style: none; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
 .thinking-block > summary::-webkit-details-marker { display: none; }
 .thinking-block > summary:hover { color: #cfcfcf; }
-.thinking-caret { flex: none; font-size: 11px; transition: transform 150ms; }
+.thinking-caret { flex: none; font-size: 13px; transition: transform 150ms; }
 .thinking-block[open] .thinking-caret { transform: rotate(180deg); }
 .thinking-block[data-has-text='false'] > summary, .thinking-block:not([data-has-text]) > summary { cursor: default; }
 .thinking-block:not([data-has-text='true']) .thinking-caret { display: none; }
@@ -2908,6 +2931,7 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 /* Logos of the connectors (in the call rows and at the start of the live line) */
 .activity-state[hidden] { display: none; }
 .activity-state-logo, .connector-logo { flex: none; width: 16px; height: 16px; border-radius: 3px; object-fit: contain; }
+.activity-steps > summary > .activity-state-logo { width: 18px; height: 18px; padding: 1px; }
 .activity-state-logo.mono, .connector-logo.mono { filter: invert(1); }
 /* A finished call needs no label: only a failed or interrupted one says so. */
 .activity-list > .connector-call:not([data-status='Failed']):not([data-status='Interrupted']) small { display: none; }

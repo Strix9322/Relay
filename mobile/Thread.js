@@ -575,190 +575,196 @@ function Work({ work, stats, hasText, live, tasks, children }) {
   );
 }
 
-const Answer = memo(function Answer({ text, live }) {
-  const t = useTheme();
-  const math = mathMarkup(text);
-  if (math) return <MathAnswer html={math} />;
-  const inline = (tokens, fallback, depth = 0) =>
-    !tokens?.length || depth > 6
-      ? fallback
-      : tokens.map((part, i) => {
-          const value = inline(part.tokens, part.text || part.raw, depth + 1);
-          if (part.type === 'br') return '\n';
-          if (part.type === 'image') return null;
-          if (part.type === 'text' || part.type === 'escape') return value;
-          if (part.type === 'codespan')
-            return (
-              <Label key={i} size={14} style={{ backgroundColor: t.bubble, fontFamily: 'monospace' }}>
-                {value}
-              </Label>
-            );
+// Markdown of the answer, drawn block by block: a finished block is not drawn again while the next one is still being written.
+const inlineMd = (t, tokens, fallback, depth = 0) =>
+  !tokens?.length || depth > 6
+    ? fallback
+    : tokens.map((part, i) => {
+        const value = inlineMd(t, part.tokens, part.text || part.raw, depth + 1);
+        if (part.type === 'br') return '\n';
+        if (part.type === 'image') return null;
+        if (part.type === 'text' || part.type === 'escape') return value;
+        if (part.type === 'codespan')
           return (
-            <Label
-              key={i}
-              size={15}
-              strong={part.type === 'strong'}
-              color={part.type === 'link' ? t.accent : t.text}
-              style={{ fontStyle: part.type === 'em' ? 'italic' : 'normal' }}
-            >
+            <Label key={i} size={14} style={{ backgroundColor: t.bubble, fontFamily: 'monospace' }}>
               {value}
             </Label>
           );
-        });
+        return (
+          <Label
+            key={i}
+            size={15}
+            strong={part.type === 'strong'}
+            color={part.type === 'link' ? t.accent : t.text}
+            style={{ fontStyle: part.type === 'em' ? 'italic' : 'normal' }}
+          >
+            {value}
+          </Label>
+        );
+      });
+
+const MdBlock = memo(
+  function MdBlock({ part, live }) {
+    const t = useTheme();
+
+    if (part.type === 'space') return null;
+    if (part.type === 'paragraph' && part.tokens?.length && part.tokens.every((tk) => tk.type === 'image' || (tk.type === 'text' && !tk.text?.trim()))) {
+      return null;
+    }
+    if (part.type === 'code')
+      return (
+        <BlockFade live={live}>
+          <Label
+            selectable
+            size={13}
+            style={{
+              fontFamily: 'monospace',
+              padding: 13,
+              backgroundColor: t.card,
+              borderRadius: 12,
+              lineHeight: 20,
+            }}
+          >
+            {part.text}
+          </Label>
+        </BlockFade>
+      );
+    if (part.type === 'hr')
+      return <View style={{ height: 1, backgroundColor: t.line, marginVertical: 4 }} />;
+    if (part.type === 'blockquote')
+      return (
+        <BlockFade live={live}>
+          <View style={{ borderLeftWidth: 3, borderLeftColor: t.line, paddingLeft: 12, paddingVertical: 2 }}>
+            <Label selectable muted size={14.5} style={{ lineHeight: 20 }}>
+              {inlineMd(t, part.tokens, part.text || part.raw)}
+            </Label>
+          </View>
+        </BlockFade>
+      );
+    if (part.type === 'table') {
+      const headers = part.header || [];
+      const body = part.rows || [];
+      const aligns = part.align || [];
+      const colWidths = headers.map((h, ci) => {
+        let maxLen = String(h?.text || '').length;
+        for (const r of body) {
+          const len = String(r[ci]?.text || '').length;
+          if (len > maxLen) maxLen = len;
+        }
+        return Math.max(68, Math.min(200, maxLen * 8 + 20));
+      });
+      const gridColor = t.light ? t.line : '#454545';
+      return (
+        <BlockFade live={live}>
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator={false}
+            style={{ maxWidth: '100%' }}
+            contentContainerStyle={{ paddingRight: 4 }}
+          >
+            <View style={{ alignSelf: 'flex-start', borderWidth: 1, borderColor: gridColor }}>
+              <View style={{ flexDirection: 'row' }}>
+                {headers.map((cell, ci) => (
+                  <View
+                    key={ci}
+                    style={{
+                      width: colWidths[ci],
+                      paddingHorizontal: 9,
+                      paddingVertical: 6,
+                      borderLeftWidth: ci > 0 ? 1 : 0,
+                      borderLeftColor: gridColor,
+                    }}
+                  >
+                    <Label
+                      selectable
+                      strong
+                      size={13.5}
+                      style={{ lineHeight: 18.5, textAlign: aligns[ci] || 'left' }}
+                    >
+                      {inlineMd(t, cell.tokens, cell.text)}
+                    </Label>
+                  </View>
+                ))}
+              </View>
+              {body.map((rowCells, ri) => (
+                <View
+                  key={ri}
+                  style={{
+                    flexDirection: 'row',
+                    borderTopWidth: 1,
+                    borderTopColor: gridColor,
+                  }}
+                >
+                  {headers.map((_, ci) => {
+                    const cell = rowCells[ci];
+                    return (
+                      <View
+                        key={ci}
+                        style={{
+                          width: colWidths[ci],
+                          paddingHorizontal: 9,
+                          paddingVertical: 6,
+                          borderLeftWidth: ci > 0 ? 1 : 0,
+                          borderLeftColor: gridColor,
+                        }}
+                      >
+                        <Label
+                          selectable
+                          size={13.5}
+                          style={{ lineHeight: 18.5, textAlign: aligns[ci] || 'left' }}
+                        >
+                          {cell ? inlineMd(t, cell.tokens, cell.text) : ''}
+                        </Label>
+                      </View>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        </BlockFade>
+      );
+    }
+    if (part.type === 'list')
+      return (
+        <BlockFade live={live} style={{ gap: 2 }}>
+          {part.items.map((item, k) => (
+            <Label key={k} selectable size={15} style={{ lineHeight: 20.5 }}>
+              {part.ordered ? Number(part.start) + k + '.  ' : '•   '}
+              {inlineMd(t, item.tokens, item.text)}
+            </Label>
+          ))}
+        </BlockFade>
+      );
+    return (
+      <BlockFade live={live}>
+        <Label
+          selectable
+          size={part.type === 'heading' ? 18 : 15}
+          strong={part.type === 'heading'}
+          style={{ lineHeight: part.type === 'heading' ? 23 : 20.5 }}
+        >
+          {inlineMd(t, part.tokens, part.text || part.raw)}
+        </Label>
+      </BlockFade>
+    );
+  },
+  (a, b) => a.part.raw === b.part.raw && a.live === b.live,
+);
+
+const Answer = memo(function Answer({ text, live }) {
+  const math = mathMarkup(text);
+  if (math) return <MathAnswer html={math} />;
   let blocks;
   try {
     blocks = marked.lexer(text);
   } catch {
-    blocks = [{ text }];
+    blocks = [{ type: 'paragraph', raw: text, text }];
   }
-  const rendered = blocks
-    .map((part, i) => {
-      if (part.type === 'space') return null;
-      if (part.type === 'paragraph' && part.tokens?.length && part.tokens.every((tk) => tk.type === 'image' || (tk.type === 'text' && !tk.text?.trim()))) {
-        return null;
-      }
-      if (part.type === 'code')
-        return (
-          <BlockFade key={i} live={live}>
-            <Label
-              selectable
-              size={13}
-              style={{
-                fontFamily: 'monospace',
-                padding: 13,
-                backgroundColor: t.card,
-                borderRadius: 12,
-                lineHeight: 20,
-              }}
-            >
-              {part.text}
-            </Label>
-          </BlockFade>
-        );
-      if (part.type === 'hr')
-        return <View key={i} style={{ height: 1, backgroundColor: t.line, marginVertical: 4 }} />;
-      if (part.type === 'blockquote')
-        return (
-          <BlockFade key={i} live={live}>
-            <View style={{ borderLeftWidth: 3, borderLeftColor: t.line, paddingLeft: 12, paddingVertical: 2 }}>
-              <Label selectable muted size={14.5} style={{ lineHeight: 20 }}>
-                {inline(part.tokens, part.text || part.raw)}
-              </Label>
-            </View>
-          </BlockFade>
-        );
-      if (part.type === 'table') {
-        const headers = part.header || [];
-        const body = part.rows || [];
-        const aligns = part.align || [];
-        const colWidths = headers.map((h, ci) => {
-          let maxLen = String(h?.text || '').length;
-          for (const r of body) {
-            const len = String(r[ci]?.text || '').length;
-            if (len > maxLen) maxLen = len;
-          }
-          return Math.max(68, Math.min(200, maxLen * 8 + 20));
-        });
-        const gridColor = t.light ? t.line : '#454545';
-        return (
-          <BlockFade key={i} live={live}>
-            <ScrollView
-              horizontal
-              nestedScrollEnabled
-              showsHorizontalScrollIndicator={false}
-              style={{ maxWidth: '100%' }}
-              contentContainerStyle={{ paddingRight: 4 }}
-            >
-              <View style={{ alignSelf: 'flex-start', borderWidth: 1, borderColor: gridColor }}>
-                <View style={{ flexDirection: 'row' }}>
-                  {headers.map((cell, ci) => (
-                    <View
-                      key={ci}
-                      style={{
-                        width: colWidths[ci],
-                        paddingHorizontal: 9,
-                        paddingVertical: 6,
-                        borderLeftWidth: ci > 0 ? 1 : 0,
-                        borderLeftColor: gridColor,
-                      }}
-                    >
-                      <Label
-                        selectable
-                        strong
-                        size={13.5}
-                        style={{ lineHeight: 18.5, textAlign: aligns[ci] || 'left' }}
-                      >
-                        {inline(cell.tokens, cell.text)}
-                      </Label>
-                    </View>
-                  ))}
-                </View>
-                {body.map((rowCells, ri) => (
-                  <View
-                    key={ri}
-                    style={{
-                      flexDirection: 'row',
-                      borderTopWidth: 1,
-                      borderTopColor: gridColor,
-                    }}
-                  >
-                    {headers.map((_, ci) => {
-                      const cell = rowCells[ci];
-                      return (
-                        <View
-                          key={ci}
-                          style={{
-                            width: colWidths[ci],
-                            paddingHorizontal: 9,
-                            paddingVertical: 6,
-                            borderLeftWidth: ci > 0 ? 1 : 0,
-                            borderLeftColor: gridColor,
-                          }}
-                        >
-                          <Label
-                            selectable
-                            size={13.5}
-                            style={{ lineHeight: 18.5, textAlign: aligns[ci] || 'left' }}
-                          >
-                            {cell ? inline(cell.tokens, cell.text) : ''}
-                          </Label>
-                        </View>
-                      );
-                    })}
-                  </View>
-                ))}
-              </View>
-            </ScrollView>
-          </BlockFade>
-        );
-      }
-      if (part.type === 'list')
-        return (
-          <BlockFade key={i} live={live} style={{ gap: 2 }}>
-            {part.items.map((item, k) => (
-              <Label key={k} selectable size={15} style={{ lineHeight: 20.5 }}>
-                {part.ordered ? Number(part.start) + k + '.  ' : '•   '}
-                {inline(item.tokens, item.text)}
-              </Label>
-            ))}
-          </BlockFade>
-        );
-      return (
-        <BlockFade key={i} live={live}>
-          <Label
-            selectable
-            size={part.type === 'heading' ? 18 : 15}
-            strong={part.type === 'heading'}
-            style={{ lineHeight: part.type === 'heading' ? 23 : 20.5 }}
-          >
-            {inline(part.tokens, part.text || part.raw)}
-          </Label>
-        </BlockFade>
-      );
-    })
-    .filter(Boolean);
-  if (!rendered.length) return null;
-  return <View style={{ gap: 5 }}>{rendered}</View>;
+  const shown = blocks.map((part, i) => (part.type === 'space' ? null : <MdBlock key={i} part={part} live={live} />)).filter(Boolean);
+  if (!shown.length) return null;
+  return <View style={{ gap: 5 }}>{shown}</View>;
 });
 
 const Message = memo(function Message({ item, act, quote, fetchPart, localImages, regenerate, live, notify }) {
@@ -880,7 +886,7 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
   const others = (item.cards || []).filter((c) => !c.image);
   const bodyEl = (
     <>
-      {activeWork && item.text.length > 1500 ? (
+      {activeWork && item.text.length > 20000 ? (
         <Label selectable size={15} style={{ lineHeight: 20.5 }}>
           {item.text}
         </Label>

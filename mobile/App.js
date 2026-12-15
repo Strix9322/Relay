@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
+  AppState,
   BackHandler,
   Easing,
   Image,
@@ -16,8 +17,8 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import * as DocumentPicker from 'expo-document-picker';
+import { CameraView, scanFromURLAsync, useCameraPermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -40,12 +41,18 @@ import { Thread } from './Thread';
 
 function Pair({ connect, hideDeviceName, setHideDeviceName, onCancel }) {
   const t = useTheme();
-  const [permission, ask] = useCameraPermissions();
+  const [permission, ask, getPermission] = useCameraPermissions();
   const [scan, setScan] = useState(false);
   const [error, setError] = useState('');
   const [manual, setManual] = useState(false);
   const [code, setCode] = useState('');
   const once = useRef(false);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void getPermission();
+    });
+    return () => sub.remove();
+  }, [getPermission]);
   function scanned({ data }) {
     if (once.current) return;
     try {
@@ -76,9 +83,9 @@ function Pair({ connect, hideDeviceName, setHideDeviceName, onCancel }) {
   async function fromImage() {
     setError('');
     try {
-      const picked = await DocumentPicker.getDocumentAsync({ type: 'image/*', copyToCacheDirectory: true });
+      const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
       if (picked.canceled || !picked.assets?.[0]?.uri) return;
-      const found = await CameraView.scanFromURLAsync(picked.assets[0].uri, ['qr']);
+      const found = await scanFromURLAsync(picked.assets[0].uri, ['qr']);
       const data = found?.[0]?.data;
       if (!data) return setError('No QR code found in that image.');
       scanned({ data });
@@ -141,8 +148,13 @@ function Pair({ connect, hideDeviceName, setHideDeviceName, onCancel }) {
         ) : (
           <Tap
             onPress={async () => {
-              if (permission && !permission.granted && !permission.canAskAgain) return Linking.openSettings();
-              setScan(permission?.granted || (await ask()).granted);
+              setError('');
+              const current = permission ?? (await getPermission());
+              if (current?.granted) return setScan(true);
+              // Always ask: Android may report "cannot ask again" before the dialog was ever shown. The settings are never opened on their own.
+              const res = await ask();
+              if (res?.granted) return setScan(true);
+              setError('Camera access is off. Allow it in the Android settings for Relay, or use Choose image / Enter code.');
             }}
             style={[
               row,

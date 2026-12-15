@@ -45,7 +45,6 @@ public static class RelayDesktop {
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint type);
     [DllImport("user32.dll")] private static extern bool SystemParametersInfo(uint action, uint param, IntPtr data, uint flags);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr hwnd, ref Point point);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
@@ -62,8 +61,9 @@ public static class RelayDesktop {
     }
     // The window of the last pointer action: the keyboard goes there (not to whatever window the user is in).
     private static IntPtr lastRoot = IntPtr.Zero;
-    // Windows that do not take posted mouse and keyboard messages (the modern app frames): they get real input instead.
+    // The taskbar and modern app frames can ignore posted keyboard messages.
     private static readonly string[] NoPost = {
+        "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
         "ApplicationFrameWindow", "Windows.UI.Core.CoreWindow", "Windows.UI.Composition.DesktopWindowContentBridge",
         "Microsoft.UI.Content.DesktopChildSiteBridge", "XamlExplorerHostIslandWindow"
     };
@@ -174,39 +174,6 @@ public static class RelayDesktop {
         if (hit == IntPtr.Zero || root == IntPtr.Zero) return false;
         return Array.IndexOf(NoPost, ClassOf(hit)) < 0 && Array.IndexOf(NoPost, ClassOf(root)) < 0;
     }
-    private static IntPtr Lp(int low, int high) {
-        return new IntPtr(unchecked((int)(((uint)high << 16) | ((uint)low & 0xffff))));
-    }
-    // Virtual input: the click, the wheel and the move are posted to the window under the point, so the user's own pointer
-    // stays where the user has it and nothing is taken over. The pointer the user sees is drawn by Relay's overlay.
-    private static void VirtualPointer(string op, IntPtr hit, IntPtr root, Point point, string button, bool twice, int amount) {
-        Point client = point;
-        ScreenToClient(hit, ref client);
-        IntPtr at = Lp(client.X, client.Y);
-        lastRoot = root;
-        PostMessage(hit, 0x0200, IntPtr.Zero, at);
-        if (op == "click") {
-            bool right = button == "right", middle = button == "middle";
-            uint down = right ? 0x204u : middle ? 0x207u : 0x201u, up = right ? 0x205u : middle ? 0x208u : 0x202u, second = right ? 0x206u : middle ? 0x209u : 0x203u;
-            IntPtr held = new IntPtr(right ? 2 : middle ? 0x10 : 1);
-            Thread.Sleep(40);
-            PostMessage(hit, down, held, at);
-            Thread.Sleep(30);
-            PostMessage(hit, up, IntPtr.Zero, at);
-            if (twice) {
-                Thread.Sleep(60);
-                PostMessage(hit, second, held, at);
-                Thread.Sleep(30);
-                PostMessage(hit, up, IntPtr.Zero, at);
-            }
-        } else if (op == "scroll") {
-            int notches = Math.Abs(amount), direction = amount > 0 ? -1 : 1;
-            for (int i = 0; i < notches; i++) {
-                PostMessage(hit, 0x020A, new IntPtr(unchecked((int)((uint)(ushort)(short)(120 * direction) << 16))), Lp(point.X, point.Y));
-                Thread.Sleep(12);
-            }
-        }
-    }
     // Where keys go: the focused control of the window of the last pointer action; before any, the active window (never Relay).
     private static IntPtr KeyTarget(int relayPid, out IntPtr root) {
         root = lastRoot != IntPtr.Zero && IsWindow(lastRoot) ? lastRoot : GetForegroundWindow();
@@ -302,16 +269,9 @@ public static class RelayDesktop {
             IntPtr hit = WindowFromPoint(point);
             IntPtr target = GetAncestor(hit, 2);
             CheckInputTarget(target, relayPid);
-            if (Postable(hit, target)) {
-                // The pointer on the screen is Relay's overlay; it arrives first, then the click is posted to the window.
-                if (glide > 0) Thread.Sleep(glide);
-                VirtualPointer(op, hit, target, point, button, twice, amount);
-                return new Hashtable { {"ok", true}, {"virtual", true} };
-            }
             RequireFreeModifiers();
             lastRoot = target;
             if (glide > 0) {
-                // The real (replaced) system pointer travels there: no second pointer drawn on top of it.
                 Point start;
                 if (GetCursorPos(out start)) {
                     var watch = Stopwatch.StartNew();

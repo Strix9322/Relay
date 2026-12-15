@@ -4,6 +4,8 @@ const fsSync = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
+const groqVoice = { name: 'Groq', base: 'https://api.groq.com/openai/v1/' };
+
 // Hosted model providers. Every one except Anthropic speaks the OpenAI chat-completions dialect.
 const defaultExclude = /embedding|embed|rerank|whisper|tts|transcri|speech|audio|realtime|moderation|guard|dall-e|imagen|flux|stable-diffusion|midjourney|babbage|davinci|video|sora|veo/i;
 const catalog = {
@@ -180,10 +182,6 @@ const catalog = {
     include: /./, exclude: defaultExclude,
     fallbackModels: ['aion-1.0', 'aion-1.0-mini', 'aion-rp-llama-3.1-8b'],
     reasoning: () => [],
-  },
-  groq: {
-    name: 'Groq', base: 'https://api.groq.com/openai/v1/', console: 'https://console.groq.com/keys',
-    include: /./, exclude: /whisper|tts|guard|playai|distil/i, reasoning: () => [],
   },
   cerebras: {
     name: 'Cerebras', base: 'https://api.cerebras.ai/v1/', console: 'https://cloud.cerebras.ai/',
@@ -373,6 +371,10 @@ function createProviders() {
 
   async function readKey(id) {
     spec(id);
+    return readStoredKey(id);
+  }
+
+  async function readStoredKey(id) {
     const encrypted = await fs.readFile(keyFile(id)).catch((error) => {
       if (error.code !== 'ENOENT') throw error;
       return null;
@@ -380,17 +382,40 @@ function createProviders() {
     return encrypted ? (await safeStorage.decryptStringAsync(encrypted)).result : '';
   }
 
+  async function storeKey(id, key) {
+    if (!key) {
+      await fs.rm(keyFile(id), { force: true });
+      return;
+    }
+    const temporary = keyFile(id) + '.' + randomUUID() + '.tmp';
+    try {
+      await fs.writeFile(temporary, await safeStorage.encryptStringAsync(key), { flag: 'wx', mode: 0o600 });
+      await fs.rename(temporary, keyFile(id));
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+  }
+
+  function apiKeyValue(value, name) {
+    if (typeof value !== 'string' || value.length > 500) throw new Error(`Enter a ${name} API key.`);
+    const key = value.trim();
+    if (key && !/^[\x21-\x7e]+$/.test(key)) throw new Error(`Enter a valid ${name} API key.`);
+    return key;
+  }
+
   async function request(id, route, key, signal, body, overrideBase) {
-    const provider = spec(id);
-    const base = overrideBase || await baseUrlFor(id);
+    const voice = id === 'groq';
+    const provider = voice ? groqVoice : spec(id);
+    const base = overrideBase || (voice ? provider.base : await baseUrlFor(id));
     const headers = id === 'anthropic'
       ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
       : { ...(key && { Authorization: 'Bearer ' + key }), ...(id === 'openrouter' && { 'X-Title': 'Relay' }) };
-    const jsonBody = body ? JSON.stringify(body, (_, v) => (typeof v === 'string' && v.toWellFormed ? v.toWellFormed() : v)) : undefined;
+    const multipart = body instanceof FormData;
+    const payload = multipart ? body : body ? JSON.stringify(body, (_, v) => (typeof v === 'string' && v.toWellFormed ? v.toWellFormed() : v)) : undefined;
     const response = await fetch(base + route, {
-      ...(body && { method: 'POST', body: jsonBody }),
+      ...(body && { method: 'POST', body: payload }),
       signal, redirect: 'error',
-      headers: { ...headers, ...(body && { 'Content-Type': 'application/json' }) },
+      headers: { ...headers, ...(body && !multipart && { 'Content-Type': 'application/json' }) },
     }).catch((error) => {
       if (signal?.aborted) throw error;
       throw new Error(`Could not reach the ${provider.name} API.`);
@@ -402,6 +427,31 @@ function createProviders() {
     if (response.status === 402) throw new Error(`${provider.name} reported insufficient balance.`);
     if (response.status === 429) throw new Error(`${provider.name} rate limit or quota reached.`);
     throw new Error(`${provider.name} returned HTTP ${response.status}${typeof message === 'string' ? ': ' + message.slice(0, 300) : '.'}`);
+  }
+
+  const groqSpeechModel = async () => await readStoredKey('groq') ? { provider: 'groq' } : null;
+
+  async function configureGroqSpeech(value) {
+    const key = apiKeyValue(value, groqVoice.name);
+    if (key && !await safeStorage.isAsyncEncryptionAvailable()) throw new Error('Encrypted credential storage is unavailable.');
+    await storeKey('groq', key);
+    return Boolean(key);
+  }
+
+  async function transcribeGroq(data, language, signal) {
+    const key = await readStoredKey('groq');
+    if (!key) throw new Error('Add a Groq API key in Settings → Voice first.');
+    if (data.length > 25_000_000) throw new Error('Groq Whisper accepts recordings up to 25 MB.');
+
+    const form = new FormData();
+    form.set('file', new Blob([data], { type: 'audio/wav' }), 'dictation.wav');
+    form.set('model', 'whisper-large-v3-turbo');
+    form.set('response_format', 'json');
+    if (language !== 'auto') form.set('language', language);
+    const response = await request('groq', 'audio/transcriptions', key, signal, form);
+    const { text } = (await response.json()) ?? {};
+    if (typeof text !== 'string') throw new Error('Groq returned an invalid transcript.');
+    return { text: text.trim() };
   }
 
   // What was kept of a provider's last good answer, put back as if it had just been read: the names, and what OpenRouter and Mistral say
@@ -535,7 +585,6 @@ function createProviders() {
     const m = String(model ?? '').toLowerCase();
     const images = ['openai', 'anthropic', 'gemini', 'xai', 'xai_api'].includes(id)
       || (id === 'deepseek' && /^deepseek-(?:v4-)?flash(?:-vision-exp)?$/i.test(model))
-      || (id === 'groq' && ['qwen/qwen3.8-27b', 'meta-models/muse-spark-open'].includes(model))
       || /vision|[-_]vl\b|4v|4\.5v|omni|pixtral|llama-4|kimi-k2\.5|nova-(?:pro|lite|premier)|seed-1[.-]6|step-1o|step-1v|qwen3\.5/i.test(m);
     const tools = !provider?.noTools;
     return { images, tools };
@@ -547,12 +596,11 @@ function createProviders() {
     const existingConfig = configs[id] ?? {};
     const nextBase = baseUrl !== undefined ? normalizeBaseUrl(baseUrl) : (existingConfig.baseUrl ?? '');
     const nextCustomModels = customModels !== undefined ? parseCustomModels(customModels) : (existingConfig.customModels ?? []);
-    if (typeof value !== 'string' || value.length > 500) throw new Error(`Enter a ${provider.name} API key.`);
-    const key = value.trim();
+    const key = apiKeyValue(value, provider.name);
     const effectiveBase = nextBase || provider.base;
     const isLocalCustom = Boolean(provider.allowEmptyKeyLocal && /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|::1)(?::\d+)?\//i.test(effectiveBase));
     if (!key && !isLocalCustom) {
-      await fs.rm(keyFile(id), { force: true });
+      await storeKey(id, '');
       delete configs[id];
       await saveConfigs(configs);
       cache.delete(id);
@@ -563,21 +611,10 @@ function createProviders() {
       }
       return [];
     }
-    if (key && !/^[\x21-\x7e]+$/.test(key)) throw new Error(`Enter a valid ${provider.name} API key.`);
     if (!effectiveBase) throw new Error(`Enter a Base URL for ${provider.name}.`);
     if (key && !await safeStorage.isAsyncEncryptionAvailable()) throw new Error('Encrypted credential storage is unavailable.');
     const models = await fetchModels(id, key, { baseUrl: effectiveBase, customModels: nextCustomModels });
-    if (key) {
-      const temporary = keyFile(id) + '.' + randomUUID() + '.tmp';
-      try {
-        await fs.writeFile(temporary, await safeStorage.encryptStringAsync(key), { flag: 'wx', mode: 0o600 });
-        await fs.rename(temporary, keyFile(id));
-      } finally {
-        await fs.rm(temporary, { force: true });
-      }
-    } else {
-      await fs.rm(keyFile(id), { force: true });
-    }
+    await storeKey(id, key);
     if (nextBase || nextCustomModels.length || isLocalCustom) {
       configs[id] = { ...(nextBase && { baseUrl: nextBase }), ...(nextCustomModels.length && { customModels: nextCustomModels }), ...(isLocalCustom && !key && { keyless: true }) };
     } else {
@@ -1039,7 +1076,7 @@ function createProviders() {
     }
     return { id, configured: true };
   }
-  return { configure, list, status, connect, editorInfill, reasoning, openConsole, balance, modelInfo, priceList, imageModels, generateImage, visualCapabilities, ensureCapabilities, ids: Object.keys(catalog) };
+  return { configure, list, status, connect, editorInfill, reasoning, openConsole, balance, modelInfo, priceList, imageModels, generateImage, visualCapabilities, ensureCapabilities, groqSpeechModel, configureGroqSpeech, transcribeGroq, ids: Object.keys(catalog) };
 }
 
 module.exports = { createProviders, providerCatalog: catalog, serverToolSteps };

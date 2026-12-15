@@ -53,7 +53,12 @@ function createDriver() {
     closed = true;
     pending?.reject(error);
     lines.close();
-    // Ask the driver to give the system pointer back (it also does that when its input closes), then make sure it is gone.
+    // Stop any pending native click during the Windows cursor glide.
+    if (process.platform === 'win32') {
+      child.kill();
+      return;
+    }
+    // The X11 driver restores the cursor position on release or when its input closes.
     try { child.stdin.write(JSON.stringify({ op: 'release' }) + String.fromCharCode(10)); child.stdin.end(); } catch { /* the driver is already gone */ }
     setTimeout(() => child.kill(), 1500).unref();
   };
@@ -109,10 +114,10 @@ function attachComputer(owner) {
   owner.webContents.on('render-process-gone', () => stop(active));
   owner.on('hide', () => stop(active));
 
-  // The model's logo on the chip that travels with the pointer (drawn without an <img>, which the overlay's policy would not allow).
+  // Render the model logo in the sharing status without external image requests.
   function chipScript(logo) {
     return `(() => {
-      const chip = document.querySelector('#ai .chip'), mark = chip.querySelector('.mark');
+      const chip = document.querySelector('#status .chip'), mark = chip.querySelector('.mark');
       const logo = ${JSON.stringify(logo)};
       mark.classList.toggle('mono', logo.mono === true);
       mark.replaceChildren();
@@ -128,22 +133,6 @@ function attachComputer(owner) {
       }
       chip.classList.add('on');
     })()`;
-  }
-
-  // The glow and the logo go with the pointer: they show up where the AI acts, glide the way the pointer does, and fade out when it is idle.
-  function movePointer(view, from, to, glide) {
-    if (view.window.isDestroyed()) return;
-    void view.window.webContents.executeJavaScript(`(() => {
-      const ai = document.getElementById('ai');
-      const place = (p) => 'translate(' + p.x + 'px,' + p.y + 'px)';
-      const from = ${JSON.stringify(from)}, to = ${JSON.stringify(to)}, glide = ${Number(glide)};
-      ai.getAnimations().forEach((animation) => animation.cancel());
-      if (glide > 0) ai.animate([{ transform: place(from) }, { transform: place(to) }], { duration: glide, easing: 'cubic-bezier(.645,.045,.355,1)' });
-      ai.style.transform = place(to);
-      ai.style.opacity = '1';
-      clearTimeout(window.hideAi);
-      window.hideAi = setTimeout(() => { ai.style.opacity = '0'; }, glide + 2600);
-    })()`).catch(() => {});
   }
 
   async function showOverlays(session, label) {
@@ -178,25 +167,6 @@ function attachComputer(owner) {
       await session.driver.request({ op: 'overlay', frame: view.frame, overlayHandle: view.overlayHandle });
       void fadeOverlay(view.window, 1).catch(() => {});
     }
-    // The user's own pointer is never touched: the AI works with a virtual pointer (drawn by this overlay), and its clicks and
-    // keys are posted to the windows themselves, so the user can keep using the mouse and keyboard (and write the next prompt).
-  }
-
-  // How long the virtual pointer takes to get there: from where the AI's pointer was last (it appears on the spot at first).
-  function glideTo(session, view, x, y) {
-    const position = screen.screenToDipPoint({ x, y });
-    const { bounds } = view;
-    const clamp = (point) => ({
-      x: Math.max(0, Math.min(bounds.width - 1, point.x - bounds.x)),
-      y: Math.max(0, Math.min(bounds.height - 1, point.y - bounds.y)),
-    });
-    const to = clamp(position);
-    const from = session.last?.view === view && !view.window.isDestroyed() ? session.last.point : to;
-    const distance = Math.hypot(to.x - from.x, to.y - from.y);
-    const reduced = view.window.isDestroyed() ? true : false;
-    const glide = distance < 2 || reduced ? 0 : Math.round(Math.max(230, Math.min(1050, distance * 1.18)));
-    session.last = { view, point: to };
-    return { from, to, glide };
   }
 
   const inputActions = ['open_app', 'move', 'click', 'scroll', 'type', 'key'];
@@ -209,7 +179,7 @@ function attachComputer(owner) {
     return { image, image_mime: 'image/jpeg', width, height, display: view.number, ...extra };
   }
 
-  // One input action (no screenshot): the driver does it and Relay keeps its overlay in step.
+  // One input action. The driver moves the system cursor and Relay highlights completed clicks.
   async function perform(session, args) {
     const { action } = args;
     if (!session.frame) throw new Error('Take a screenshot before sending input.');
@@ -229,17 +199,20 @@ function attachComputer(owner) {
       request.x = Math.min(bounds[2] - 1, Math.round(args.x * bounds[2] / width));
       request.y = Math.min(bounds[3] - 1, Math.round(args.y * bounds[3] / height));
       if (action === 'click') {
-        request.button = ['left', 'right', 'middle'].includes(args.button) ? args.button : 'left';
+        if (args.button !== undefined && !['left', 'right', 'middle'].includes(args.button))
+          throw new Error('Choose left, right, or middle for the mouse button.');
+        request.button = args.button ?? 'left';
         request.double = args.double === true;
       } else if (action === 'scroll') {
         if (!Number.isInteger(args.amount) || !args.amount || Math.abs(args.amount) > 30)
           throw new Error('Choose between 1 and 30 wheel steps in either direction.');
         request.amount = args.amount;
       }
-      const moved = glideTo(session, view, bounds[0] + request.x, bounds[1] + request.y);
-      point = moved.to;
-      request.glide = moved.glide;
-      movePointer(view, moved.from, moved.to, moved.glide);
+      const target = screen.screenToDipPoint({ x: bounds[0] + request.x, y: bounds[1] + request.y });
+      point = { x: target.x - view.bounds.x, y: target.y - view.bounds.y };
+      const cursor = screen.getCursorScreenPoint();
+      const distance = Math.hypot(target.x - cursor.x, target.y - cursor.y);
+      request.glide = distance < 2 ? 0 : Math.round(Math.max(230, Math.min(1050, distance * 1.18)));
     } else if (action === 'key') {
       if (!validKey(args.key)) throw new Error('Choose a supported key or shortcut such as enter, ctrl+a, ctrl+shift+n, alt+f4, win+e or shift+delete. Win+R, Win+X, Win+L and Ctrl+Shift+Esc are not allowed.');
       request.key = args.key;

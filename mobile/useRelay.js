@@ -261,7 +261,7 @@ export function useRelay(input) {
         } else if (msg.live) {
           setChat((prev) =>
             prev?.session === msg.session && prev.turn === msg.turn
-              ? { ...prev, rows: [...prev.rows.slice(0, -1), msg.live] }
+              ? { ...prev, rows: [...prev.rows.slice(0, -1), msg.live.visuals || !prev.rows.at(-1)?.visuals ? msg.live : { ...msg.live, visuals: prev.rows.at(-1).visuals }] }
               : prev,
           );
         } else if (msg.rows) {
