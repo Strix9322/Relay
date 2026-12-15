@@ -72,7 +72,7 @@ function open(binary, env, cwd) {
   const connection = { child, onUpdate() {}, async onPermission() { return null; } };
   let nextId = 0, buffer = '', stderr = '', closed = null;
   const send = (message) => { if (child.stdin.writable) child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n'); };
-  const fail = (error) => { closed ??= error; for (const { reject } of waiting.values()) reject(error); waiting.clear(); };
+  const fail = (error) => { closed ??= error; connection.dead = true; for (const { reject } of waiting.values()) reject(error); waiting.clear(); };
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (text) => { stderr = (stderr + text).slice(-2000); });
@@ -136,9 +136,49 @@ async function probe({ binary, env, cwd }) {
 // The CLI counts what came from the cache apart; everywhere in Relay the input is the whole of it.
 const inputOf = (usage) => (usage.inputTokens ?? 0) + (usage.cachedReadTokens ?? 0) + (usage.cachedWriteTokens ?? 0);
 
-async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks, helpers }) {
+// Antigravity stays running between the messages of a chat (one ACP session per chat, as in T3 Code): the next message is
+// another session/prompt on the session it already has open. Model and mode are set on it for every message anyway.
+const liveSessions = new Map(); // session id -> { connection, key, info, mcp, sessionId, busy, idle, usedAt }
+const LIVE_IDLE_MS = 10 * 60 * 1000;
+const LIVE_MAX = 3;
+function dropLive(entry) {
+  if (!entry || entry.dropped) return;
+  entry.dropped = true;
+  if (liveSessions.get(entry.sessionId) === entry) liveSessions.delete(entry.sessionId);
+  clearTimeout(entry.idle);
+  entry.connection.close();
+}
+function parkLive(entry) {
+  entry.busy = false;
+  entry.connection.onUpdate = () => {};
+  entry.connection.onPermission = async () => null;
+  liveSessions.set(entry.sessionId, entry);
+  entry.usedAt = Date.now();
+  clearTimeout(entry.idle);
+  entry.idle = setTimeout(() => dropLive(entry), LIVE_IDLE_MS);
+  entry.idle.unref?.();
+  const idle = [...liveSessions.values()].filter((other) => !other.busy && other !== entry).sort((a, b) => a.usedAt - b.usedAt);
+  while (liveSessions.size > LIVE_MAX && idle.length) dropLive(idle.shift());
+}
+// What a session was opened with, without the turn ids of Relay's tool server (they are mapped to each new turn).
+function liveKey(binary, cwd, env, mcp) {
+  const ids = new Set(['RELAY_TURN', 'RELAY_MCP_TURN', 'RELAY_WHITEBOARD_TURN', 'RELAY_SEARCH_TURN']);
+  const tools = mcp ? { ...mcp, env: Object.fromEntries(Object.entries(mcp.env ?? {}).map(([name, value]) => [name, ids.has(name) ? Boolean(value) : value])) } : null;
+  return JSON.stringify([binary, cwd, Object.keys(env ?? {}).sort().map((name) => [name, env[name]]), tools]);
+}
+
+async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks, helpers, incognito, noFiles, worker, rebindMcp }) {
   signal.throwIfAborted();
-  const connection = open(binary, env, cwd);
+  // A chat that goes on uses its open session. Incognito chats, turns without file access and helpers get their own.
+  const canLive = !incognito && !noFiles && !worker;
+  const key = canLive ? liveKey(binary, cwd, env, mcp) : '';
+  let entry = canLive && resumeId ? liveSessions.get(resumeId) : null;
+  if (entry && (entry.dropped || entry.busy || entry.key !== key || entry.connection.dead)) { if (!entry.busy) dropLive(entry); entry = null; }
+  const reused = Boolean(entry);
+  if (reused) { entry.busy = true; clearTimeout(entry.idle); rebindMcp?.(entry.mcp); }
+  const connection = reused ? entry.connection : open(binary, env, cwd);
+  let finished = false;
+  let startedInfo = null;
   let sessionId = resumeId;
   let content = '', newMessage = false, thinking = false, live = false, contextTokens = 0, contextWindow = null;
   let suppressText = false, nudgeDidWork = false, planTodos = [];
@@ -228,10 +268,12 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio
       ?? null;
   };
   try {
-    const info = await connection.start();
+    const info = reused ? entry.info : await connection.start();
+    startedInfo = info;
     if (audio.length && info.agentCapabilities?.promptCapabilities?.audio !== true) throw new Error('This Antigravity version does not accept recordings.');
     const mcpServers = mcp ? [{ name: 'relay', command: mcp.command, args: mcp.args, env: Object.entries(mcp.env).map(([name, value]) => ({ name, value: String(value) })) }] : [];
-    if (resumeId) {
+    if (reused) { /* the session is open already */ }
+    else if (resumeId) {
       await connection.call(info.agentCapabilities?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId, cwd, mcpServers }, 60000);
     } else sessionId = (await connection.call('session/new', { cwd, mcpServers }, 60000)).sessionId;
     signal.throwIfAborted();
@@ -281,6 +323,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio
     }
     const usage = result?.usage ?? {};
     if (!content) throw new Error(result?.stopReason === 'refusal' ? 'Antigravity declined this request.' : 'Antigravity finished without a reply.');
+    finished = true;
     return { content, sessionId, inputTokens: inputOf(usage), outputTokens: (usage.outputTokens ?? 0), cachedTokens: usage.cachedReadTokens ?? 0,
       cacheWriteTokens: usage.cachedWriteTokens ?? 0, steps: tools.size, generationMs: Date.now() - (firstOutput ?? started), contextTokens, contextWindow };
   } catch (error) {
@@ -288,7 +331,14 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio
     throw error.code === -32000 ? new Error('Antigravity is not signed in. Open Settings → Providers → Antigravity and choose Sign in.') : error;
   } finally {
     signal.removeEventListener('abort', abort);
-    connection.close();
+    // A turn that ended well leaves its session open for the next message; otherwise it is closed.
+    if (canLive && finished && !signal.aborted && sessionId && !connection.dead) {
+      entry ??= { connection, key, info: null, mcp, sessionId };
+      entry.info ??= startedInfo;
+      entry.sessionId = sessionId;
+      parkLive(entry);
+    } else if (entry) dropLive(entry);
+    else connection.close();
   }
 }
 
@@ -304,4 +354,7 @@ function parseUsage(text) {
   })).sort((a, b) => a.label.startsWith('5') === b.label.startsWith('5') ? 0 : a.label.startsWith('5') ? -1 : 1);
 }
 
-module.exports = { plumbingStep, inputOf, mimeOf, parseUsage, parseModels, probe, run, groupModels, variantOf, permissionFor };
+// Every open session ends with Relay (and at the end of a test).
+function closeLive() { for (const entry of [...liveSessions.values()]) dropLive(entry); }
+
+module.exports = { plumbingStep, inputOf, mimeOf, parseUsage, parseModels, probe, run, groupModels, variantOf, permissionFor, closeLive };

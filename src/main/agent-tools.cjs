@@ -578,11 +578,30 @@ async function runTool(call, context) {
           return { error: `The image was generated and shown, but saving to ${saveAs} failed: ${saveError} Retry with a valid save_as path.`, revised_prompt: image.revisedPrompt };
         }
       }
-      return { generated: true, generator: image.generator?.name, revised_prompt: image.revisedPrompt, ...(saved && { saved_to: saved }),
+      let previewData = image.data;
+      let previewMime = image.mime || 'image/jpeg';
+      if (previewData) {
+        try {
+          const { nativeImage } = require('electron');
+          const loaded = nativeImage?.createFromBuffer?.(Buffer.from(previewData, 'base64'));
+          if (loaded && !loaded.isEmpty()) {
+            const { width, height } = loaded.getSize();
+            const maxDim = 768;
+            const resized = (width > maxDim || height > maxDim)
+              ? loaded.resize(width >= height ? { width: maxDim } : { height: maxDim })
+              : loaded;
+            previewData = resized.toJPEG(80).toString('base64');
+            previewMime = 'image/jpeg';
+          }
+        } catch { /* fallback to original image data */ }
+      }
+      return { generated: true, generator: image.generator?.name, revised_prompt: image.revisedPrompt,
+        ...(previewData && { image: previewData, image_mime: previewMime, caption: `[Relay] Generated image (${image.generator?.name || 'image generator'}).`, }),
+        ...(saved && { saved_to: saved }),
         ...(noReference && { reference_missing: 'There was no picture to start from (the whiteboard is empty or closed, or nothing was attached), so the image was made from the description alone. Mention it to the user in plain words only if it matters, and offer to redo it from their drawing.' }),
         ...(args.transparent_background === true && image.transparent === false && { transparency: 'This generator does not output transparent PNGs; the background is plain.' }),
         ...(saveError && { saved: false, save_error: saveError }),
-        note: 'The image is already displayed to the user in Relay. Describe it briefly; do not paste image data or links.' };
+        note: 'The image is already displayed to the user in Relay and attached here so you can inspect it. Do not paste image data or links.' };
     }
     if (name.startsWith('browser_')) {
       if (name === 'browser_extension') {

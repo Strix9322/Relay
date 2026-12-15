@@ -2338,6 +2338,7 @@ aiService.onTool((id, action) => {
     const label = action.label ?? (action.connector ? 'Using ' + action.connector.name + ' · ' + (action.connector.toolTitle ?? action.connector.tool) : '');
     recordedStep = { at: Date.now(), label, ...(action.url && { url: action.url }),
       ...(action.generatedImageId && { generatedImageId: action.generatedImageId }),
+      ...(action.imagePrompt && { prompt: String(action.imagePrompt).slice(0, 4000) }),
       ...(action.command && { command: String(action.command.text ?? '').slice(0, 400), output: String(action.command.output ?? '').slice(0, 1500), exit: action.command.exit }),
       ...(action.sources?.length && { sources: action.sources.slice(0, 6).map((source) => source?.url).filter(Boolean) }) };
     (turn.steps ??= []).push(recordedStep);
@@ -2464,14 +2465,31 @@ aiService.onTool((id, action) => {
       const imageIndex = turn.generatedImageCount - 1;
       turn.lastGeneratedImageIndex = imageIndex;
       const stepRecord = (turn.steps ?? []).find((step) => step.generatedImageId === id);
+      const finalPrompt = String(action.imageDone.revisedPrompt ?? '').trim();
       if (stepRecord) {
         stepRecord.imageIndex = imageIndex;
-        stepRecord.prompt = String(action.imageDone.revisedPrompt ?? '').slice(0, 4000);
+        if (finalPrompt) stepRecord.prompt = finalPrompt.slice(0, 4000);
       }
       const pendingRow = [...activity.querySelectorAll('.step-row[data-generated-image-id]')].find((node) => node.dataset.generatedImageId === id);
-      if (pendingRow) pendingRow.replaceWith(imageStepRow(pendingRow.dataset.label || 'Using Image · Generated Image', image));
-      // The prompt sent to the image model is kept with the steps, under "Working".
-      if (action.imageDone.revisedPrompt) activity.append(promptRow(action.imageDone.revisedPrompt));
+      let imageRow = null;
+      if (pendingRow) {
+        imageRow = imageStepRow(pendingRow.dataset.label || 'Using Image · Generated Image', image);
+        imageRow.dataset.generatedImageId = id;
+        pendingRow.replaceWith(imageRow);
+      }
+      // Keep the image prompt right above its image step, updating it if the provider revised it.
+      if (finalPrompt) {
+        const existingPrompt = [...activity.querySelectorAll('.image-prompt[data-generated-image-id]')].find((node) => node.dataset.generatedImageId === id);
+        if (existingPrompt) {
+          const body = existingPrompt.querySelector('p');
+          if (body) body.textContent = finalPrompt;
+        } else {
+          const promptEl = promptRow(finalPrompt);
+          promptEl.dataset.generatedImageId = id;
+          if (imageRow) imageRow.before(promptEl);
+          else activity.append(promptEl);
+        }
+      }
     }
     return;
   } else if (action.connector) {
@@ -2572,6 +2590,11 @@ aiService.onTool((id, action) => {
       badge.textContent = '×' + count;
       addStepDelta(last, action.delta);
     } else {
+      if (action.generatedImageId && action.imagePrompt) {
+        const promptEl = promptRow(String(action.imagePrompt));
+        promptEl.dataset.generatedImageId = action.generatedImageId;
+        activity.append(promptEl);
+      }
       const row = stepRow(text, action.url);
       if (action.generatedImageId) row.dataset.generatedImageId = action.generatedImageId;
       activity.append(row);
@@ -2973,6 +2996,22 @@ async function submitPrompt(options) {
       showThinking();
     }
     await hydrateImages(modelHistory(history));
+    // Also hydrate the latest assistant turn's generated images so the model can inspect/compare them on follow-up turns.
+    const latestGeneratedMsg = modelHistory(history).findLast((message) => message.role === 'assistant' && message.generatedImages?.length);
+    let latestGeneratedData = null;
+    if (latestGeneratedMsg) {
+      const resolved = await Promise.all(latestGeneratedMsg.generatedImages.slice(0, 4).map(async (image) => {
+        if (typeof image?.data === 'string' && image.data) return image.data;
+        if (!image?.id) return null;
+        try {
+          const stored = await getStoredImage(image.id);
+          if (!stored) return null;
+          return stored.startsWith('data:') ? stored.slice(stored.indexOf(',') + 1) : stored;
+        } catch { return null; }
+      }));
+      const list = resolved.filter((data) => typeof data === 'string' && data.length > 0 && data.length <= 6 * 1024 * 1024);
+      if (list.length) latestGeneratedData = list;
+    }
     if (turn.stopRequested) {
       restoreDraft('');
       return;
@@ -2981,10 +3020,11 @@ async function submitPrompt(options) {
     settings.whiteboard = owner.incognito ? undefined : window.relayBoard?.beginTurn(turn.id, history.findLast(message => message.boardObservation)?.boardObservation);
     if (owner.incognito) Object.assign(settings, { incognito: true, memory: [], autoMemory: false });
     // Old Relay versions appended a hidden board image after the user's attachments.
-    const forModel = ({ boardObservation, boardImage, replyTo, hidden, ...message }) => {
+    const forModel = ({ boardObservation, boardImage, replyTo, hidden, generatedImages: _gen, ...message }, original) => {
       if (hidden) message.content = String(message.content ?? '') + String.fromCharCode(10, 10) + hidden;
       if (boardImage) message.images = message.images?.slice(0, -1);
       if (replyTo) message.content = `Reply to this excerpt from an earlier assistant message:\n${JSON.stringify(replyTo)}\n\nUser's reply:\n${message.content}`;
+      if (original && original === latestGeneratedMsg && latestGeneratedData) message.generatedImages = latestGeneratedData;
       return message;
     };
     settings.toolGroups = owner.toolGroups ?? [];
@@ -2993,7 +3033,7 @@ async function submitPrompt(options) {
     settings.codeSuggest = mode === 'chat' && !owner.incognito && !owner.codeDeclined;
     // Tool results of an attempt that ended without a reply go with this message.
     if (!resume && owner.pendingToolLog?.length) outgoing.toolLog = owner.pendingToolLog;
-    const result = await aiService.chat({ id: turn.id, model, mode: owner.incognito ? 'chat' : mode, provider, fromMobile: Boolean(options?.fromMobile), messages: [...modelHistory(history), ...(outgoing ? [outgoing] : [])].map((message, index, all) => forModel(index === all.length - 1 ? message : { ...message, audio: undefined })), settings });
+    const result = await aiService.chat({ id: turn.id, model, mode: owner.incognito ? 'chat' : mode, provider, fromMobile: Boolean(options?.fromMobile), messages: [...modelHistory(history), ...(outgoing ? [outgoing] : [])].map((message, index, all) => forModel(index === all.length - 1 ? message : { ...message, audio: undefined }, message)), settings });
     // Code mode was accepted before the model answered: this turn is withdrawn and the same message is sent again in Code.
     if (result.codeRestart && !resume && !turn.stopRequested && shown()) {
       turn.codeRestart = true;

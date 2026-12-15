@@ -26,9 +26,23 @@ const mobileFiles=(()=>{
   }
   return out;
  }
+ // Pictures the user attached on the computer (kept in the image store, with the file names they had): the phone loads
+ // them like any other picture, instead of showing only their names. The same objects every time, so their handles stay.
+ const userImageSources=new WeakMap();
+ function userImages(message){
+  if(message.role!=='user'||!Array.isArray(message.imageIds)||!message.imageIds.length)return [];
+  let sources=userImageSources.get(message);
+  if(!sources){
+   const names=(message.attachedFiles||[]).filter(f=>f&&!f.path&&!f.savedPath&&/\.(png|jpe?g|gif|webp)$/i.test(f.name||'')).map(f=>f.name);
+   sources=message.imageIds.map((id,i)=>({id,name:names[i]||('Image '+(i+1)+'.png'),...(typeof message.images?.[i]==='string'&&{data:message.images[i]})}));
+   userImageSources.set(message,sources);
+  }
+  return sources.map(source=>({source,image:true}));
+ }
  function list(message){
   const files=[];
   for(const image of [...(message.generatedImages||[]),...(message.thumbnails||[])]) files.push({source:image,image:true});
+  files.push(...userImages(message));
   for(const source of [...(message.files||[]),...(message.officeDocs||[]),...(message.attachedFiles||[])]){
     const path=source.savedPath||source.path;
     if(path)files.push({source,path});

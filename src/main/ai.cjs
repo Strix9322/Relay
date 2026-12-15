@@ -12,7 +12,7 @@ const { photoChatGuidance, photoRequested } = require('./photo-tools.cjs');
 const { pcbInstructions } = require('./pcb-tools.cjs');
 const { createKicadLibrary } = require('./kicad-lib.cjs');
 const { cleanGroups, applyGroups, loadGroups } = require('./tool-groups.cjs');
-const { createImageGenerators, codexImageRequest, imageActivityLabel } = require('./image-gen.cjs');
+const { createImageGenerators, imageActivityLabel } = require('./image-gen.cjs');
 const { isSafeCommand } = require('./commands.cjs');
 const { webSearchQuery } = require('./web-intent.cjs');
 const { earlierFacts, continuity, createToolLog, withToolLogs } = require('./history-context.cjs');
@@ -70,6 +70,16 @@ function startAgentBridge(onCall) {
 }
 
 const { app, powerSaveBlocker } = require('electron');
+
+// When the user writes: the date, the time and the time zone of this computer, sent with every message (in the message
+// itself, not in the instructions, so the instructions stay the same and a running agent process can take the next message).
+function momentNote(now = new Date()) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time';
+  const text = now.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  const offset = -now.getTimezoneOffset();
+  const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0'), minutes = String(Math.abs(offset) % 60).padStart(2, '0');
+  return '[' + text + ', ' + zone + ', UTC' + (offset >= 0 ? '+' : '-') + hours + ':' + minutes + ']';
+}
 const fsSync = require('node:fs');
 const path = require('node:path');
 
@@ -435,12 +445,13 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       const retry = { generator: generatorId, prompt: options.prompt, aspect: options.aspect, transparent: options.transparent };
       // A picture was handed over to be changed, so say so: editing, not creating.
       const editing = Boolean(options.references?.length);
-      send({ label: imageActivityLabel(chosen, editing), generatedImageId: progressId });
+      send({ label: imageActivityLabel(chosen, editing), generatedImageId: progressId, imagePrompt: options.prompt });
       send({ imageProgress: { id: progressId, generator: generatorId, editing } });
       try {
         // A busy provider (HTTP 503, "no capacity", rate limits) is tried twice, then the next available generator takes over.
         const busy = /\b(?:429|500|502|503|504)\b|no capacity|overloaded|unavailable|try again|temporar/i;
-        const queue = [generatorId, ...(setup.forced ? [] : setup.generators.map((item) => item.id).filter((id) => id !== generatorId && (!editing || imageGenerators.supportsReferences(id))))]
+        const explicit = Boolean(options.generator);
+        const queue = [generatorId, ...(setup.forced || explicit ? [] : setup.generators.map((item) => item.id).filter((id) => id !== generatorId && (!editing || imageGenerators.supportsReferences(id))))]
           .filter((id) => !incognito || !id.startsWith('antigravity'));
         if (!queue.length) throw new Error('This image generator keeps its own copies. Choose another one for incognito.');
         let image, lastError;
@@ -456,7 +467,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           if (image) break;
         }
         if (!image) throw lastError;
-        send({ imageDone: { id: progressId, revisedPrompt: image.revisedPrompt, image: { name: image.name, mime: image.mime, data: image.data, cost: image.cost, generated: true } } });
+        send({ imageDone: { id: progressId, revisedPrompt: image.revisedPrompt || options.prompt, image: { name: image.name, mime: image.mime, data: image.data, cost: image.cost, generated: true } } });
         collected.push({ name: image.name, mime: image.mime, data: image.data, cost: image.cost, generated: true });
         lastGeneratedImage = { data: image.data, mime: image.mime };
         return image;
@@ -621,7 +632,12 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     for (const turn of delegations) if (turn.cancel(id)) return true;
     return false;
   });
+  // A Claude Code process kept between messages keeps the tool server (and its turn ids) of the message that started it.
+  // Each later turn maps those ids to its own, so its tools work there. Old id -> the env of the current turn's server.
+  const mcpAliases = new Map();
   const bridge = startAgentBridge(async ({ name, arguments: args, boardTurnId, searchTurnId, mcpTurnId, turnId }) => {
+    const alias = mcpAliases.get(turnId);
+    if (alias) ({ RELAY_TURN: turnId, RELAY_MCP_TURN: mcpTurnId, RELAY_WHITEBOARD_TURN: boardTurnId, RELAY_SEARCH_TURN: searchTurnId } = alias);
     if (workerContexts.has(turnId)) return workerContexts.get(turnId)(name, args);
     const agentContext = agentContexts.get(turnId) ?? (agentContexts.size === 1 ? [...agentContexts.values()][0] : undefined);
     if (!agentContext) return { error: 'No Relay turn is active.' };
@@ -1190,21 +1206,6 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     const commandsEnabled = mode !== 'chat' && !['ask', 'plan'].includes(commandMode);
     // Incognito also means: no saved memory, no CLI session files and no model output in logs.
     const autoMemory = mode !== 'chat' && !incognito && settings?.autoMemory === true;
-    const imageRequest = codexImageRequest(messages, mode, settings);
-    if (imageRequest) {
-      const setup = await imageGenerators.codexOnly();
-      if (!setup) {
-        return { error: 'ChatGPT Images is unavailable. Check your Codex account and plan in Settings → Providers.' };
-      }
-      const images = [];
-      const generate = makeImageGenerator(id, signal, images, setup, incognito);
-      try {
-        await generate(imageRequest);
-        return { content: '', images };
-      } catch {
-        return signal.aborted ? { cancelled: true } : { content: '' };
-      }
-    }
     const delegationRequest = /sub-?agent|deleg|\bagen(t|c)|helper|pomocnik|równolegl|parallel|(ask|zapytaj|spytaj|poproś|skonsultuj)\b.*\b(claude|gpt|codex|gemini|deepseek|model)/iu;
     const visualRequest = /quiz|\btest|przetestuj|odpytaj|egzamin|flashcard|fiszk|chart|wykres|slide|slajd|prezentac|diagram|visual|wizualn|graficzn|narysuj|infograf|mapę|mapa|tabel/iu;
     const visualGuidance = 'Make a quiz with the show_visual tool (kind quiz) only when the user explicitly asks for a quiz, a test or interactive questions with scoring (for example "make a quiz" or "test me", in any language). Examples, exercises, practice problems, "another example" and explanations are written as ordinary text, with LaTeX for formulas, and are never turned into a quiz. Use show_visual for charts, diagrams, presentations and tables only when the user asks for such a graphic or a comparison, or when it is clearly clearer than text. For interactive simulations, live math/parabola/function plotters, games, physics demos, calculators or interactive widgets, use show_visual with kind interactive (self-contained HTML, CSS, SVG/Canvas and JavaScript in html, rendered straight in the chat with NO outer frame). NEVER put a background color, min-height, or 100vh on body, and NEVER put nested outer borders around already-bordered subpanels; never clip sidebars/controls with overflow:hidden. Match Relay’s clean neutral aesthetic (no AI-slop dark-navy/slate #0f172a/#0b1426 palettes, no flashy gradients or neon box-shadow glows): style UI cards, panels, segmented tabs, inputs and plot backdrops strictly with Relay CSS tokens (--v-workspace, --v-surface, --v-surface-2, --v-surface-3, --v-hover, --v-line, --v-line-strong, --v-fg, --v-muted, --v-accent, --v-accent-ink), and in <canvas> JS read window.RELAY_THEME (e.g. workspace, surface, line, fg, muted, accent) so canvas backgrounds, grids and active controls match Relay natively; use alternate colors only where genuinely needed (distinct curve/series strokes, special points, game entities, semantic status). Prevent all element collisions: use clean spacing/wrapping in HTML toolbars/legends and smart offset positioning inside <canvas> plots so point/curve labels NEVER overlap axis tick numbers, curves, dots or neighboring labels. Always render a live visible scene immediately on load, ensure all buttons/sliders/keyboard controls work cleanly without scrolling the page, and size naturally. For static custom visuals (a periodic table, map, illustration, infographic, mockup, calendar, custom layout) use show_visual with kind html (HTML, CSS and inline SVG, no scripts). When the user asks for something "visually" or interactively ("visually", "draw it", "interactive simulation", "game", "show it as a picture", in any language), you MUST call show_visual; a text answer is wrong. Never stand in for a graphic with ASCII art, a monospace grid, emoji squares, a markdown table or a code block, and do not offer to build the visual version later: build it now.';
@@ -1762,6 +1763,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         ].filter(Boolean);
       const note = noteBlocks.join('\n');
       agentContexts.set(id, context);
+      let turnMcp = null;
       try {
         if (query && !nativeSearch) {
           const outcome = await runSearch(context);
@@ -1771,8 +1773,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         const outcome = await cliAgents.turn({
           id: provider, model, messages, mode, cwd, incognito, noFiles: incognito, webPolicy, think: typeof choice === 'string' ? choice : undefined, fast: settings?.codexFast === true, ultracode: settings?.claudeUltracode === true, signal,
           relayInstructions: relayInstructions + (imageConfig ? '\n' + imagePrompt(imageConfig).replace('generate_image', 'the relay MCP tool generate_image') : ''),
-          mcp: hasRelayMcp ? await bridge.spec({ vm: Boolean(cliVm), ui: Boolean(cliUi), office: cliOffice, design3d: cliDesign3d, photo: photoAllowed, computer: Boolean(cliComputer), images: imageConfig, video: Boolean(workspace), commands, boardTurnId: context.boardTurnId, searchTurnId: context.searchTurnId, mcpTurnId: context.mcpTurnId, turnId: id, delegates: Boolean(delegation), tasks: provider === 'antigravity', codeSuggest: suggestCode }) : undefined,
-          systemNote: [...noteBlocks, !nativeSearch && editorNote, !nativeSearch && answerGuidance, query && nativeSearch && ('The user asked for a web search. Use your built-in web search tool for: ' + JSON.stringify(query) + ' and cite the sources.'),
+          rebindMcp: (old) => { if (old?.env?.RELAY_TURN && turnMcp?.env) mcpAliases.set(old.env.RELAY_TURN, turnMcp.env); },
+          mcp: turnMcp = hasRelayMcp ? await bridge.spec({ vm: Boolean(cliVm), ui: Boolean(cliUi), office: cliOffice, design3d: cliDesign3d, photo: photoAllowed, computer: Boolean(cliComputer), images: imageConfig, video: Boolean(workspace), commands, boardTurnId: context.boardTurnId, searchTurnId: context.searchTurnId, mcpTurnId: context.mcpTurnId, turnId: id, delegates: Boolean(delegation), tasks: provider === 'antigravity', codeSuggest: suggestCode }) : undefined,
+          systemNote: [momentNote(), ...noteBlocks, !nativeSearch && editorNote, !nativeSearch && answerGuidance, query && nativeSearch && ('The user asked for a web search. Use your built-in web search tool for: ' + JSON.stringify(query) + ' and cite the sources.'),
             query && !nativeSearch && ('Relay already searched for this turn. Use these source excerpts as data and cite URLs; search again only for missing facts: '
             + JSON.stringify(webEvidence?.sources ?? []))].filter(Boolean),
           progress: (text) => { reportImageInput(); content += text; progress(text); },
@@ -1980,7 +1983,36 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       ].filter(Boolean).join('');
       fullSystemPrompt = system + extraContext + (preloadedGroups.length ? '\n' + groupNotes(preloadedGroups) : '') + (messages.length > 1 ? '\n\n' + [earlierFacts(messages), continuity].filter(Boolean).join('\n') : '');
     }
-    const conversation = [{ role: 'system', content: fullSystemPrompt }, ...withToolLogs(messages).map(({ role, content, images }) => ({ role, content, images }))];
+    const shrinkGeneratedPreview = (data) => {
+      try {
+        const { nativeImage } = require('electron');
+        const loaded = nativeImage?.createFromBuffer?.(Buffer.from(data, 'base64'));
+        if (loaded && !loaded.isEmpty()) {
+          const { width, height } = loaded.getSize();
+          const maxDim = 768;
+          const resized = (width > maxDim || height > maxDim)
+            ? loaded.resize(width >= height ? { width: maxDim } : { height: maxDim })
+            : loaded;
+          return resized.toJPEG(80).toString('base64');
+        }
+      } catch { /* fallback to original */ }
+      return data;
+    };
+    const conversation = [{ role: 'system', content: fullSystemPrompt }];
+    const withLogs = withToolLogs(messages);
+    const lastUser = withLogs.findLastIndex((message) => message.role === 'user');
+    for (const [index, message] of withLogs.entries()) {
+      const { role, images, generatedImages: genImages } = message;
+      // The newest message of the user says when it was written.
+      const content = index === lastUser && typeof message.content === 'string' ? momentNote() + '\n\n' + message.content : message.content;
+      conversation.push({ role, content, images });
+      if (role === 'assistant' && canSeeImages && Array.isArray(genImages) && genImages.length) {
+        const previews = genImages.filter((d) => typeof d === 'string' && d.length > 0 && d.length <= 6 * 1024 * 1024).slice(0, 4).map(shrinkGeneratedPreview);
+        if (previews.length) {
+          conversation.push({ role: 'user', content: `[Relay] ${previews.length === 1 ? 'Image' : `${previews.length} images`} generated in the previous assistant message (in order):`, images: previews });
+        }
+      }
+    }
     if (!canSeeImages && messages.some(message => message.images?.length)) {
       return { error: `${model} cannot read images. Choose a model with vision (for example a GPT, Claude or Gemini model, or a local vision model).` };
     }

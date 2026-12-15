@@ -16,36 +16,6 @@ function imageModelName(provider, model) {
   return model;
 }
 
-// Only a generation instruction in the current message can override Settings.
-// Normalise Polish spelling so "za pomocą" and "za pomoca" work alike.
-const imageName = /(?:chat\s*)?gpt[ -]?images?(?: generation)?(?: (?:via |przez |w |z )?codex(?:a|ie)?)?\b/.source;
-const draw = /(?:generate|create|make|draw|wygeneruj|stworz|zrob|narysuj|przygotuj)\b/.source;
-const via = /(?:za pomoca|przy pomocy|z uzyciem|korzystajac z|uzywajac|uzyj|skorzystaj z|przez|use|using|with|via)(?: the)?/.source;
-const generatorFirst = new RegExp(`^(?:${via} )?${imageName}[,: -]+(?:(?:to|aby|zeby|by|i) )?(?:${draw}|wygenerowac|stworzyc|narysowac|obraz(?:ek)?\\b)`);
-const generatorLast = new RegExp(`^${draw}[^?]*?\\b${via} ${imageName}`);
-
-function requestsChatGptImage(text) {
-  if (typeof text !== 'string') return false;
-  const request = text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ł', 'l')
-    .trim().replace(/\s+/g, ' ').replace(/^(?:please|prosze)[, ]+/, '');
-  if (/\b(?:nie|not|without|bez) (?:uzywaj |use |using )?(?:chat\s*)?gpt[ -]?image/.test(request)) return false;
-  return generatorFirst.test(request) || generatorLast.test(request)
-    || /^(?:uzyj|skorzystaj z) chatgpt (?:wygeneruj|stworz|narysuj|obraz)/.test(request);
-}
-
-function codexImageRequest(messages, mode, settings) {
-  if (settings?.plain || !['chat', 'review', 'auto'].includes(mode)) return null;
-  const retry = /^\s*(?:pon[oó]w(?: pr[oó]b[eę])?|spr[oó]buj ponownie|jeszcze raz|retry|try again|regenerate)[.!\s]*$/iu;
-  let message = messages.at(-1);
-  if (message?.role !== 'user') return null;
-  if (retry.test(message.promptText || message.content)) {
-    message = messages.findLast(item => item.role === 'user' && !retry.test(item.promptText || item.content));
-  }
-  const prompt = message?.promptText || message?.content;
-  if (!requestsChatGptImage(prompt)) return null;
-  return { generator: 'codex', prompt: prompt.slice(0, 4000), references: message.images?.map(data => ({ data })) };
-}
-
 function imageActivityLabel(generator, editing = false) {
   const name = generator?.id === 'codex' ? 'GPT Image' : generator?.name;
   return `Using Image · ${editing ? 'Editing' : 'Generating'} Image${name ? ' · ' + name : ''}`;
@@ -133,4 +103,4 @@ function createImageGenerators({ cliAgents, providers }) {
   return { list, listAll, codexOnly, pickDefault, resolveGenerator, generate, supportsReferences, invalidate: () => { cache = null; } };
 }
 
-module.exports = { imageActivityLabel, createImageGenerators, requestsChatGptImage, codexImageRequest };
+module.exports = { imageActivityLabel, createImageGenerators };

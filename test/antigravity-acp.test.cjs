@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { groupModels, variantOf, permissionFor, run } = require('../src/main/antigravity-acp.cjs');
+const { groupModels, variantOf, permissionFor, run, closeLive } = require('../src/main/antigravity-acp.cjs');
 
 test('Antigravity: variants of a model become reasoning levels', () => {
   const models = groupModels([{ modelId: 'gemini-x-high', name: 'Gemini X (High)' }, { modelId: 'gemini-x-xhigh', name: 'Gemini X (XHigh)' }, { modelId: 'gemini-x-low', name: 'Gemini X (Low)' }, { modelId: 'claude-y', name: 'Claude Y (Thinking)' }]);
@@ -72,4 +72,5 @@ test('Antigravity sends no audio block for a text turn and one block per recordi
     { type: 'audio', mimeType: 'audio/mpeg', data: 'ZGVm' },
     { type: 'text', text: 'Hello' },
   ]);
+  closeLive();
 });

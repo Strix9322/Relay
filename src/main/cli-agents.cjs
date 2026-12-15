@@ -58,7 +58,9 @@ function claudeTools(mode, { ultracode = false, worker = false, web = true } = {
   return ['Skill', 'ToolSearch', 'TodoWrite', ...(worker ? [] : ['Agent', 'Task']),
     ...(mode !== 'chat' ? ['Bash', 'Monitor', 'TaskStop'] : []), ...(ultracode ? ['Workflow'] : []),
     'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'LS', ...(web ? ['WebSearch', 'WebFetch'] : []),
-    ...(mode === 'auto' ? ['EnterWorktree', 'ExitWorktree'] : [])].join(',');
+    // The same tools in plan, ask, review and auto: a switch between those modes changes only the permission mode, which a
+    // running Claude Code process takes in place (the worktree tools ask for permission like any other change outside Auto).
+    ...(mode !== 'chat' ? ['EnterWorktree', 'ExitWorktree'] : [])].join(',');
 }
 
 // A tool of Codex's own (computer use, a browser, a connector) asks before it goes ahead. The answer has to carry
@@ -422,7 +424,7 @@ function createCliAgents({ describeWidget } = {}) {
 
   // Runs one turn. `messages` is the Relay transcript; the CLI keeps its own session, so a
   // follow-up only sends the newest prompt when the earlier transcript matches the session.
-  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, ultracode = false, noFiles = false }) {
+  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, ultracode = false, noFiles = false, rebindMcp }) {
     const value = await status(id);
     if (!value.available || (!value.authenticated && !value.launchable)) throw new Error(value.detail);
     if (!value.enabled) throw new Error(`${agents[id].name} is turned off in Settings → Providers.`);
@@ -471,7 +473,7 @@ function createCliAgents({ describeWidget } = {}) {
     if (!worker && taskTools[id]) relayInstructions = [relayInstructions, taskRule(taskTools[id])].filter(Boolean).join('\n\n');
     let nativeStarted = false;
     const helpers = nativeSubagents(id, (event) => { nativeStarted = true; report(event); });
-    const options = { decide, model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, audio, fast, ultracode, incognito, noFiles, webPolicy, steering, record, worker, openTasks, helpers,
+    const options = { decide, model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, audio, fast, ultracode, incognito, noFiles, webPolicy, steering, record, worker, openTasks, helpers, rebindMcp,
       progress: (text) => { written += text; progress(text); },
       onSession: (sessionId) => { if (sessionId && sessionId !== liveSession) { liveSession = sessionId; remember(sessionId, '', false); } } };
     let result;
@@ -690,7 +692,80 @@ function createCliAgents({ describeWidget } = {}) {
     else if (type === 'commandExecution') record({ tool: 'Shell', input: { command: item.command }, result: String(item.aggregatedOutput ?? item.aggregated_output ?? ''), error: Boolean(item.exitCode ?? item.exit_code) });
   }
 
-  async function runCodexAppServer({ decide, model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession, helpers }) {
+  // Codex's app-server stays running between the messages of a chat (one per thread, as in T3 Code): the next message
+  // is a new turn/start on the thread it already has open, with this turn's model, effort and approval policy.
+  const liveCodex = new Map(); // thread id -> connection
+  const stripTurnIds = (text) => String(text).replace(/(RELAY_(?:TURN|MCP_TURN|WHITEBOARD_TURN|SEARCH_TURN)\s*=\s*)"([^"]*)"/g, (_all, name, id) => name + (id ? '"set"' : '""'));
+  function closeCodex(conn) {
+    if (!conn || conn.dead) return;
+    conn.dead = true;
+    if (conn.threadId && liveCodex.get(conn.threadId) === conn) liveCodex.delete(conn.threadId);
+    clearTimeout(conn.idle);
+    try { conn.child.stdin.end(); } catch { /* closed */ }
+    try {
+      if (windows && conn.child.pid) spawn('taskkill', ['/pid', String(conn.child.pid), '/T', '/F'], { windowsHide: true });
+      else conn.child.kill('SIGTERM');
+    } catch { /* gone */ }
+  }
+  function parkCodex(conn, threadId) {
+    conn.busy = false;
+    conn.handler = conn.onClose = conn.onError = null;
+    if (conn.threadId !== threadId) {
+      if (conn.threadId && liveCodex.get(conn.threadId) === conn) liveCodex.delete(conn.threadId);
+      conn.threadId = threadId;
+    }
+    liveCodex.set(threadId, conn);
+    conn.usedAt = Date.now();
+    clearTimeout(conn.idle);
+    conn.idle = setTimeout(() => closeCodex(conn), LIVE_IDLE_MS);
+    conn.idle.unref?.();
+    const idle = [...liveCodex.values()].filter((other) => !other.busy && other !== conn).sort((a, b) => a.usedAt - b.usedAt);
+    while (liveCodex.size > LIVE_MAX && idle.length) closeCodex(idle.shift());
+  }
+  function openCodex(binary, args, { env, cwd, key, mcp, canLive }) {
+    const child = spawnAgent(binary, args, { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const conn = { child, key, mcp, canLive, pending: new Map(), nextId: 1, handler: null, onClose: null, onError: null, busy: true, dead: false, threadId: null };
+    conn.call = (method, params) => new Promise((resolve, reject) => {
+      const id = conn.nextId++;
+      conn.pending.set(id, { resolve, reject });
+      try { child.stdin.write(JSON.stringify({ id, method, params }) + '\n'); } catch (error) { conn.pending.delete(id); reject(error); }
+    });
+    let buffer = '';
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      let index;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        let message;
+        try { message = JSON.parse(line); } catch { continue; }
+        if (message.id !== undefined && conn.pending.has(message.id) && !message.method) {
+          const waiter = conn.pending.get(message.id);
+          conn.pending.delete(message.id);
+          if (message.error) waiter.reject(new Error(message.error.message ?? 'Codex request failed.'));
+          else waiter.resolve(message.result);
+          continue;
+        }
+        if (conn.handler) conn.handler(message);
+        else if (message.id !== undefined && message.method) {
+          // Between turns nothing may be done: whatever Codex asks is declined.
+          try { child.stdin.write(JSON.stringify({ id: message.id, result: { decision: 'decline' } }) + '\n'); } catch { /* closed */ }
+        }
+      }
+    });
+    child.on('close', () => {
+      conn.dead = true;
+      if (conn.threadId && liveCodex.get(conn.threadId) === conn) liveCodex.delete(conn.threadId);
+      clearTimeout(conn.idle);
+      for (const waiter of conn.pending.values()) waiter.reject(new Error('Codex stopped.'));
+      conn.pending.clear();
+      conn.onClose?.();
+    });
+    child.on('error', (error) => conn.onError?.(error));
+    return conn;
+  }
+
+  async function runCodexAppServer({ decide, model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession, helpers, worker, rebindMcp }) {
     const attached = imageFiles(inputImages);
     const binary = (await status('codex')).binaryPath;
     const info = (!model || model === 'default' ? [...codexModelInfo.values()].find(entry => entry.isDefault) : codexModelInfo.get(model)) ?? {};
@@ -702,13 +777,21 @@ function createCliAgents({ describeWidget } = {}) {
     let firstOutput = null;
     let toolSteps = 0;
     let compacted = false;
-    const child = spawnAgent(binary, serverArgs, { env: environment('codex'), cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    const pending = new Map();
+    // A chat that goes on uses the app-server still running for its thread. Incognito chats, turns without file access
+    // and helpers start one of their own and leave nothing running.
+    const canLive = !incognito && !noFiles && !worker;
+    const key = canLive ? JSON.stringify([binary, cwd, serverArgs.map(stripTurnIds), relayInstructions ?? '']) : '';
+    let conn = canLive && resumeId ? liveCodex.get(resumeId) : null;
+    if (conn && (conn.dead || conn.busy || conn.key !== key)) { if (!conn.busy) closeCodex(conn); conn = null; }
+    const reused = Boolean(conn);
+    if (reused) rebindMcp?.(conn.mcp);
+    else conn = openCodex(binary, serverArgs, { env: environment('codex'), cwd, key, mcp, canLive });
+    conn.busy = true;
+    clearTimeout(conn.idle);
+    const child = conn.child;
     const fileChanges = new Map();
     // Auto: full access, and whatever Codex still asks is allowed without asking the user.
     const fullAccess = mode === 'auto' && !noFiles;
-    let nextId = 1;
-    let buffer = '';
     let content = '';
     let usage = null;
     let usageBaseline = null;
@@ -736,15 +819,8 @@ function createCliAgents({ describeWidget } = {}) {
     const images = [];
     let finishTurn;
     const turnDone = new Promise((resolve) => { finishTurn = resolve; });
-    const kill = () => {
-      if (windows && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
-      else child.kill('SIGTERM');
-    };
-    const call = (method, params) => new Promise((resolve, reject) => {
-      const id = nextId++;
-      pending.set(id, { resolve, reject });
-      child.stdin.write(JSON.stringify({ id, method, params }) + '\n');
-    });
+    const kill = () => closeCodex(conn);
+    const call = conn.call;
     const number = (...values) => values.find((value) => Number.isFinite(value)) ?? 0;
     const subtractUsage = (a, b) => Object.fromEntries(Object.entries(a).filter(([, value]) => Number.isFinite(value)).map(([key, value]) => [key, value - (Number(b?.[key]) || 0)]));
 
@@ -815,21 +891,9 @@ function createCliAgents({ describeWidget } = {}) {
       else if (item.type === 'mcpToolCall' && item.server !== 'relay') connectorEvent(report, item, started);
     }
 
-    child.stdout.on('data', (chunk) => {
-      buffer += chunk;
-      let index;
-      while ((index = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, index);
-        buffer = buffer.slice(index + 1);
-        let message;
-        try { message = JSON.parse(line); } catch { continue; }
-        if (message.id !== undefined && pending.has(message.id) && !message.method) {
-          const waiter = pending.get(message.id);
-          pending.delete(message.id);
-          if (message.error) waiter.reject(new Error(message.error.message ?? 'Codex request failed.'));
-          else waiter.resolve(message.result);
-          continue;
-        }
+    // This turn's handling of what the app-server sends (answers to requests are routed by the connection itself).
+    conn.handler = (incoming) => {
+      for (const message of [incoming]) {
         if (message.method === 'mcpServer/elicitation/request' && message.id !== undefined) {
           const { id, params } = message;
           // Relay's mode decides, as for Claude's tools: Auto allows, the others ask.
@@ -889,10 +953,10 @@ function createCliAgents({ describeWidget } = {}) {
           finishTurn();
         }
       }
-    });
-    const exited = new Promise((resolve) => child.on('close', resolve));
-    exited.then(() => finishTurn());
-    child.on('error', (error) => { failure = error.message; finishTurn(); });
+    };
+    conn.onClose = () => finishTurn();
+    conn.onError = (error) => { failure = error.message; finishTurn(); };
+    if (conn.dead) finishTurn();
     let abortTimer;
     const abort = () => {
       if (threadId && turnId) call('turn/interrupt', { threadId, turnId }).catch(() => {});
@@ -902,10 +966,12 @@ function createCliAgents({ describeWidget } = {}) {
     signal.addEventListener('abort', abort, { once: true });
     try {
       // The granular approval policy (prompts only for tools of Codex's own) is part of the experimental API.
-      await call('initialize', { clientInfo: { name: 'relay', title: 'Relay', version: app.getVersion() }, capabilities: { experimentalApi: true } });
-      child.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n');
+      if (!reused) {
+        await call('initialize', { clientInfo: { name: 'relay', title: 'Relay', version: app.getVersion() }, capabilities: { experimentalApi: true } });
+        child.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n');
+      }
       const policy = codexPolicy(mode, noFiles);
-      if (resumeId) {
+      if (resumeId && !reused) {
         try { await call('thread/resume', { threadId: resumeId }); } catch { threadId = null; }
       }
       if (!threadId) {
@@ -945,8 +1011,9 @@ function createCliAgents({ describeWidget } = {}) {
       clearTimeout(abortTimer);
       if (steering) steering.handler = null;
       signal.removeEventListener('abort', abort);
-      try { child.stdin.end(); } catch { /* Already closed. */ }
-      kill();
+      // A turn that ended well leaves the app-server open on its thread for the next message; otherwise it is closed.
+      if (conn.canLive && !conn.dead && !signal.aborted && !failure && threadId) parkCodex(conn, threadId);
+      else kill();
       if (noFiles) discard(...attached, ...recordings);
     }
     if (noFiles && threadId) discard(codexPictures(threadId)); // already read into `images`
@@ -965,6 +1032,146 @@ function createCliAgents({ describeWidget } = {}) {
       outputTokens: number(totals.outputTokens, totals.output_tokens) + number(totals.reasoningOutputTokens, totals.reasoning_output_tokens),
       notice: failure || audioNotice || undefined,
     };
+  }
+
+  // Claude Code stays running between the messages of a chat, as in T3 Code: one process per chat, fed one user message
+  // after another on its stream-json input, so a reply does not wait for Claude Code to start again (about 3 seconds).
+  // It is started again only when what it was started with changes (model, mode, effort, tools, instructions, folder).
+  const liveClaude = new Map(); // session id -> { child, key, busy, turn, sessionId, tempFiles, mcp, idle, usedAt }
+  // Nothing kept running outlives Relay: the processes of Claude Code, Codex and Antigravity end with it.
+  try {
+    app?.once?.('will-quit', () => {
+      for (const entry of [...liveClaude.values()]) killLive(entry);
+      for (const conn of [...liveCodex.values()]) closeCodex(conn);
+      antigravityAcp.closeLive();
+    });
+  } catch { /* outside Electron */ }
+  const LIVE_IDLE_MS = 10 * 60 * 1000;
+  const LIVE_MAX = 3;
+  function killLive(entry) {
+    if (!entry || entry.dead) return;
+    entry.dead = true;
+    if (entry.sessionId && liveClaude.get(entry.sessionId) === entry) liveClaude.delete(entry.sessionId);
+    clearTimeout(entry.idle);
+    try {
+      if (windows && entry.child.pid) spawn('taskkill', ['/pid', String(entry.child.pid), '/T', '/F'], { windowsHide: true });
+      else entry.child.kill('SIGTERM');
+    } catch { /* already gone */ }
+    cleanupTempFiles(entry.tempFiles);
+  }
+  // A finished turn leaves the process waiting for the next message; an unused one is closed after a while, and only a few stay.
+  function parkLive(entry) {
+    if (entry.dead) return;
+    entry.busy = false;
+    entry.turn = null;
+    entry.usedAt = Date.now();
+    clearTimeout(entry.idle);
+    entry.idle = setTimeout(() => killLive(entry), LIVE_IDLE_MS);
+    entry.idle.unref?.();
+    const idle = [...liveClaude.values()].filter((other) => !other.busy && other !== entry).sort((a, b) => a.usedAt - b.usedAt);
+    while (liveClaude.size > LIVE_MAX && idle.length) killLive(idle.shift());
+  }
+  const argValue = (args, flag) => { const at = args.indexOf(flag); return at >= 0 ? args[at + 1] : undefined; };
+  // A request to the running process itself (another model, another permission mode), as T3 Code sends through the SDK.
+  function controlLive(entry, request) {
+    return new Promise((resolve, reject) => {
+      const id = 'relay-' + randomUUID();
+      const timer = setTimeout(() => { entry.controls.delete(id); reject(new Error('Claude Code did not answer ' + request.subtype + '.')); }, 8000);
+      entry.controls.set(id, (response) => {
+        clearTimeout(timer);
+        if (response?.subtype === 'error') reject(new Error(response.error || 'Claude Code refused ' + request.subtype + '.'));
+        else resolve(response);
+      });
+      try { entry.child.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request }) + '\n'); }
+      catch (error) { clearTimeout(timer); entry.controls.delete(id); reject(error); }
+    });
+  }
+  // The model and the permission mode of this turn, set in place on a process that runs with others.
+  async function retuneLive(entry, args) {
+    const model = argValue(args, '--model');
+    const permission = argValue(args, '--permission-mode');
+    if (model !== entry.model) { await controlLive(entry, { subtype: 'set_model', ...(model && { model }) }); entry.model = model; }
+    if (permission && permission !== entry.permission) { await controlLive(entry, { subtype: 'set_permission_mode', mode: permission }); entry.permission = permission; }
+  }
+  function openLive(binary, args, { env, cwd, key, tempFiles, mcp }) {
+    const child = spawnAgent(binary, args, { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const entry = { child, key, busy: true, turn: null, sessionId: null, tempFiles, mcp, stderr: '', usedAt: Date.now(), controls: new Map(),
+      model: argValue(args, '--model'), permission: argValue(args, '--permission-mode') };
+    let buffer = '';
+    child.stderr.on('data', (chunk) => { entry.stderr = (entry.stderr + chunk).slice(-4000); });
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      let index;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (!line.startsWith('{')) continue;
+        let event;
+        try { event = JSON.parse(line); } catch { continue; }
+        if (event.type === 'control_response') {
+          const waiter = entry.controls.get(event.response?.request_id);
+          if (waiter) { entry.controls.delete(event.response.request_id); waiter(event.response); }
+          continue;
+        }
+        if (event.session_id && !event.parent_tool_use_id && event.session_id !== entry.sessionId) {
+          if (entry.sessionId && liveClaude.get(entry.sessionId) === entry) liveClaude.delete(entry.sessionId);
+          entry.sessionId = event.session_id;
+          if (!entry.dead) liveClaude.set(entry.sessionId, entry);
+        }
+        try { entry.turn?.onEvent(event); } catch { /* the turn's own handler */ }
+        if (!event.parent_tool_use_id && (event.type === 'result' || ('result' in event && 'duration_ms' in event))) entry.turn?.finish(0);
+      }
+    });
+    child.on('error', (error) => { const turn = entry.turn; killLive(entry); turn?.fail(error); });
+    child.on('close', (code) => {
+      const turn = entry.turn;
+      entry.dead = true;
+      if (entry.sessionId && liveClaude.get(entry.sessionId) === entry) liveClaude.delete(entry.sessionId);
+      clearTimeout(entry.idle);
+      cleanupTempFiles(entry.tempFiles);
+      turn?.finish(code ?? 1);
+    });
+    return entry;
+  }
+  // One turn on a live process: the user message goes in, and the turn is over at Claude Code's result.
+  function liveTurn(entry, input, { signal, onEvent, onChild }) {
+    return new Promise((resolve, reject) => {
+      entry.busy = true;
+      clearTimeout(entry.idle);
+      entry.stderr = '';
+      let done = false;
+      const end = () => { done = true; signal.removeEventListener('abort', abort); entry.turn = null; };
+      const abort = () => { if (done) return; end(); killLive(entry); reject(signal.reason ?? new Error('Stopped.')); };
+      signal.addEventListener('abort', abort, { once: true });
+      entry.turn = {
+        onEvent,
+        finish(code) { if (done) return; end(); resolve({ code, stderr: entry.stderr }); },
+        fail(error) { if (done) return; end(); reject(error); },
+      };
+      try { entry.child.stdin.write(input); } catch (error) { entry.turn.fail(error); return; }
+      onChild?.(entry.child);
+    });
+  }
+  // What a live process was started with: the arguments (the contents of their files, not their temporary names), the
+  // folder and the environment, without what only belongs to one message (which session to resume, the turn ids of
+  // Relay's tool server, whether to wait for connectors).
+  function liveKey(binary, args, env, cwd) {
+    const fileArgs = new Set(['--append-system-prompt-file', '--mcp-config', '--settings']);
+    const parts = [];
+    for (let index = 0; index < args.length; index++) {
+      const arg = args[index];
+      if (arg === '--resume' || arg === '--model' || arg === '--permission-mode') { index++; continue; }
+      if (fileArgs.has(arg) && typeof args[index + 1] === 'string') {
+        let value = args[++index];
+        try { if (fs.existsSync(value)) value = fs.readFileSync(value, 'utf8'); } catch { /* inline value */ }
+        if (arg === '--mcp-config') value = value.replace(/"RELAY_(?:TURN|MCP_TURN|WHITEBOARD_TURN|SEARCH_TURN)":"([^"]*)"/g, (_all, id) => (id ? '"turn":"set"' : '"turn":""'));
+        parts.push(arg, value);
+        continue;
+      }
+      parts.push(arg);
+    }
+    const { MCP_CONNECTION_NONBLOCKING: _wait, ...stable } = env ?? {};
+    return JSON.stringify([binary, cwd, parts, Object.keys(stable).sort().map((name) => [name, stable[name]])]);
   }
 
   function stream(binary, args, { env, cwd, input, signal, onEvent, onChild }) {
@@ -1136,7 +1343,17 @@ function createCliAgents({ describeWidget } = {}) {
     }
   }
 
-  async function runClaude({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker, webPolicy, ultracode: wantsUltracode, helpers }) {
+  // Whether a message needs the user's claude.ai connectors from its first step: it names one, or a service such connectors reach.
+  function connectorsWanted(prompt) {
+    const text = String(prompt ?? '').toLowerCase();
+    if (/\b(?:connectors?|konektor\w*|gmail|e-?mail\w*|mail\w*|inbox|calendar|kalendarz\w*|drive|dysk\w*|docs|sheets|slack|notion|canva|figma|github|jira|linear|miro|shopify|elevenlabs|higgsfield|icons8|outlook|teams)\b/.test(text)) return true;
+    try {
+      const names = require('./connectors.cjs').listConnectors().filter((item) => item.provider === 'claude' && item.status === 'connected').map((item) => String(item.title ?? '').toLowerCase().split(/\s+/)[0]).filter((name) => name.length > 2);
+      return names.some((name) => text.includes(name));
+    } catch { return false; }
+  }
+
+  async function runClaude({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker, webPolicy, ultracode: wantsUltracode, helpers, rebindMcp }) {
     // Helpers and turns without file access never start workflows of their own.
     const levels = reasoningCache.get('claude:' + model);
     // A choice saved while Ultracode was still a level: it stood for Extra High with Ultracode on.
@@ -1195,8 +1412,9 @@ function createCliAgents({ describeWidget } = {}) {
     // mail was summarised twice, the agent lost details and read the same messages again.
     const env = environment('claude', { CLAUDE_CODE_AUTO_COMPACT_WINDOW: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW || '400000',
       // Headless Claude Code otherwise starts the first request while the claude.ai connectors are still connecting, and
-      // the model does not see them. Waiting costs a few seconds and gives it the same connectors as the terminal.
-      MCP_CONNECTION_NONBLOCKING: '0', ...(incognito && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }), ...claudeTaskEnv,
+      // the model does not see them. Waiting for all of them costs about 3 seconds on every reply, so it is done only when
+      // the message is about a connector; otherwise they connect in the background, as in Claude Code's own terminal.
+      MCP_CONNECTION_NONBLOCKING: connectorsWanted(prompt) ? '0' : '1', ...(incognito && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }), ...claudeTaskEnv,
       // Connectors offer their windows (MCP Apps) to a host that says it can show them.
       ...(describeWidget && !worker && { CLAUDE_CODE_MCP_APPS_HOST: '1' }),
       ...(think === 'off' && claudeThinkingOff.has(model) && { MAX_THINKING_TOKENS: '0' }) });
@@ -1227,8 +1445,15 @@ function createCliAgents({ describeWidget } = {}) {
     // fill is taken from the last call instead.
     let lastCall = null;
     let code, stderr;
+    // A chat that goes on uses the Claude Code process that is still running for it (see liveClaude). Incognito chats and
+    // helpers always start one of their own and leave nothing running.
+    const canLive = !incognito && !worker;
+    const key = canLive ? liveKey(binary, args, env, cwd) : '';
+    let live = canLive && resumeId ? liveClaude.get(resumeId) : null;
+    if (live && (live.dead || live.busy || live.key !== key)) { if (!live.busy) killLive(live); live = null; }
+    let liveEntry = null;
     try {
-      ({ code, stderr } = await stream(binary, args, {
+      const turnOptions = {
       env, cwd, input, signal,
       onChild(child) {
         claudeChild = child;
@@ -1351,7 +1576,7 @@ function createCliAgents({ describeWidget } = {}) {
         } else if (event.type === 'result' || ('result' in event && 'duration_ms' in event)) {
           // The turn is over: no more messages can be taken in.
           if (steering) steering.handler = null;
-          try { claudeChild?.stdin.end(); } catch { /* already closed */ }
+          if (!canLive) { try { claudeChild?.stdin.end(); } catch { /* already closed */ } }
           usage = event.usage;
           modelUsage = event.modelUsage ?? modelUsage;
           if (event.is_error) failure = String(event.result ?? event.subtype ?? 'Claude reported an error.');
@@ -1362,11 +1587,33 @@ function createCliAgents({ describeWidget } = {}) {
           if (event.permission_denials?.length && !content) failure ||= `Claude Code was not allowed to use: ${[...new Set(event.permission_denials.map((denial) => denial.tool_name))].join(', ')}.`;
         }
       },
-    }));
+    };
+      if (live) {
+        // Another model or mode is set in place. If the process does not take it, a new one starts with everything.
+        try { live.busy = true; await retuneLive(live, args); } catch { killLive(live); live = null; }
+      }
+      if (live) {
+        // The running process keeps its own tool server: Relay maps that server's turn to this one.
+        liveEntry = live;
+        rebindMcp?.(live.mcp);
+        cleanupTempFiles(tempFiles);
+        ({ code, stderr } = await liveTurn(live, input, turnOptions));
+      } else if (canLive) {
+        liveEntry = openLive(binary, args, { env, cwd, key, tempFiles, mcp });
+        ({ code, stderr } = await liveTurn(liveEntry, input, turnOptions));
+      } else {
+        ({ code, stderr } = await stream(binary, args, turnOptions));
+      }
     } catch (error) {
+      if (liveEntry) killLive(liveEntry);
       if (!signal.aborted) throw error;
     } finally {
-      cleanupTempFiles(tempFiles);
+      if (!liveEntry) cleanupTempFiles(tempFiles);
+    }
+    // A turn that ended well leaves its process waiting for the next message; one that failed is closed.
+    if (liveEntry && !liveEntry.dead) {
+      if (signal.aborted || code !== 0 || failure) killLive(liveEntry);
+      else parkLive(liveEntry);
     }
     if (steering) steering.handler = null;
     if (!signal.aborted && windows_.length) await Promise.race([Promise.all(windows_), new Promise((resolve) => setTimeout(resolve, 30000).unref?.())]);

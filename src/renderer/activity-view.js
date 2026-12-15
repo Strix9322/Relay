@@ -300,7 +300,7 @@ function restoreWorkSummary(response, message) {
     ? message.generatedImages
     : (Array.isArray(message.images) ? message.images : []);
   for (const step of steps) {
-    if (step.prompt) queueMicrotask(() => list.append(promptRow(step.prompt)));
+    if (step.prompt) list.append(promptRow(step.prompt));
     if (step.command) {
       list.append(commandOutputRow({ text: step.command, output: step.output, exit: step.exit }));
     } else if (Number.isInteger(step.imageIndex) && (savedImages[step.imageIndex]?.data || savedImages[step.imageIndex]?.id || savedImages[step.imageIndex]?.src)) {
