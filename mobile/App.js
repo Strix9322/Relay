@@ -704,7 +704,10 @@ export default function App() {
           {
             ...palette,
             fonts,
-            glass: prefs.glass,
+            // Terracotta copies the flat Claude app, as on the computer: no glass, an input box that does not change when tapped,
+            // and white text under it.
+            glass: prefs.glass && key !== 'terracotta',
+            ...(key === 'terracotta' ? { focus: palette.border, underInput: '#ffffff' } : {}),
             motion: prefs.motion && !reduced,
           },
         ]),

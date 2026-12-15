@@ -9,7 +9,7 @@ import Check from 'lucide-react-native/icons/check';
 import Cpu from 'lucide-react-native/icons/cpu';
 import Zap from 'lucide-react-native/icons/zap';
 import X from 'lucide-react-native/icons/x';
-import {Enter,Fold,Glass,Label,Mark,PulseDot,Tap,fill,row,useTheme} from './ui';
+import {Enter,Fold,Glass,Label,Mark,PulseDot,Tap,Theme,fill,row,useTheme} from './ui';
 
 const PROVIDER_NAMES = {
   claude: 'Claude Code',
@@ -354,7 +354,13 @@ function StatsSheet({ open, onClose, stats }) {
   );
 }
 
-export function ComposerInfo({relay,multi,usage,models,onToggleLimits}){
+export function ComposerInfo(props){
+ const base=useTheme();
+ // A theme can ask for brighter text under the input box (Terracotta: white).
+ if(!base.underInput)return <ComposerInfoRow {...props}/>;
+ return <Theme.Provider value={{...base,muted:base.underInput}}><ComposerInfoRow {...props}/></Theme.Provider>;
+}
+function ComposerInfoRow({relay,multi,usage,models,onToggleLimits}){
  const t=useTheme();
  const {chat,folders}=relay;
  const [open,set]=useState(false);
