@@ -601,7 +601,16 @@ promptField.addEventListener('keydown', (event) => {
 
 // Greeting above the composer on an empty chat, depending on the time of day.
 const greeting = document.getElementById('greeting');
-let accountName = '';
+let accountName = readLocal('relay.accountName.v1', '') || '';
+// Twenty greetings: the time of day, or one of nineteen others. Each chat keeps the one it got, so the text does not jump while it is open.
+const greetingVariants = [
+  null, // the time of day
+  ['Back at it'], ['Hey there'], ['What’s on your mind', '?'], ['Ready when you are'], ['Let’s build something'],
+  ['How can I help', '?'], ['What are we making today', '?'], ['Welcome back'], ['Nice to see you'], ['Where should we start', '?'],
+  ['Coffee and code', '?'], ['Let’s get to work'], ['What’s next', '?'], ['Got an idea', '?'], ['Let’s ship it'],
+  ['Happy ' + new Date().toLocaleDateString('en', { weekday: 'long' })], ['Time to create'], ['Pick up where we left off', '?'], ['What shall we tackle', '?'],
+];
+const greetingPick = new WeakMap();
 function greetingText() {
   const hour = new Date().getHours();
   const part = hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 18 ? 'afternoon' : hour >= 18 && hour < 23 ? 'evening' : 'night';
@@ -610,16 +619,20 @@ function greetingText() {
     .filter(note => note.scope === 'global' || note.scope === (composer.dataset.mode === 'code' ? 'code' : 'chat') || (composer.dataset.mode === 'code' && note.scope === 'project' && note.project === currentProject()))
     .map(note => /^(?:call me|my preferred name is|my name is|mów do mnie|mam na imię)\s+([\p{L}][\p{L}'’-]{0,39})[.!]?$/iu.exec(note.text)?.[1]).find(Boolean);
   const name = (document.getElementById('display-name').value || remembered || accountName).trim();
-  return name ? `${words[part]}, ${name}` : words[part];
+  const key = currentConversation ?? greeting;
+  if (!greetingPick.has(key)) greetingPick.set(key, Math.floor(Math.random() * greetingVariants.length));
+  const [text, end = ''] = greetingVariants[greetingPick.get(key)] ?? [words[part]];
+  return (name ? `${text}, ${name}` : text) + end;
 }
 function swapGreeting(variant, wasHidden) {
+  const firstShow = !greeting.dataset.variant || wasHidden;
   const changed = greeting.dataset.variant && greeting.dataset.variant !== variant;
   greeting.dataset.variant = variant;
-  if (!changed || wasHidden || (typeof reducedMotion === 'function' && reducedMotion())) return;
+  if ((!changed && !firstShow) || (typeof reducedMotion === 'function' && reducedMotion())) return;
   greeting.animate([
-    { opacity: 0, transform: 'translateY(10px) scale(.97)', filter: 'blur(8px)' },
-    { opacity: 1, transform: 'none', filter: 'blur(0)' },
-  ], { duration: 520, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+    { opacity: 0, transform: 'translateX(-14px)', clipPath: 'inset(0 100% 0 0)' },
+    { opacity: 1, transform: 'translateX(0)', clipPath: 'inset(0 0% 0 0)' },
+  ], { duration: 540, easing: 'cubic-bezier(.22, 1, .36, 1)' });
 }
 function renderGreeting() {
   const wasHidden = greeting.hidden;
@@ -644,7 +657,14 @@ function renderGreeting() {
   const mark = selectedModel ? modelMark(selectedModel, selectedProvider, 30) : null;
   greeting.replaceChildren(...(mark ? [mark] : []), text);
 }
-window.relayApp?.userName().then((name) => { accountName = name || ''; renderGreeting(); }).catch(() => {});
+window.relayApp?.userName().then((name) => {
+  const next = name || '';
+  if (next !== accountName) {
+    accountName = next;
+    writeLocal('relay.accountName.v1', accountName);
+    renderGreeting();
+  }
+}).catch(() => {});
 document.getElementById('display-name').addEventListener('input', renderGreeting);
 modelPicker.addEventListener('change', renderGreeting);
 composer.addEventListener('workspace-mode', renderGreeting);

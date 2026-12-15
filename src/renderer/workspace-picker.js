@@ -63,6 +63,15 @@
       ...(folders.length ? [document.createElement('hr')] : []),
       item('plus', 'Add workspace…', () => { close(); enterOnChange = Date.now() + 120000; document.getElementById('choose-workspace')?.click(); }));
     menu.hidden = false;
+    const btnRect = button.getBoundingClientRect();
+    const openDown = (innerHeight - btnRect.bottom - 16) >= Math.min(menu.offsetHeight || 220, 260);
+    if (openDown) {
+      menu.style.top = (button.offsetTop + button.offsetHeight + 6) + 'px';
+      menu.style.bottom = 'auto';
+    } else {
+      menu.style.top = 'auto';
+      menu.style.bottom = '-8px';
+    }
     button.setAttribute('aria-expanded', 'true');
   }
   button.addEventListener('click', (event) => { event.stopPropagation(); if (menu.hidden) void open(); else close(); });

@@ -195,10 +195,28 @@ def handle(request):
     if original_pointer is None:
         pointer = root.query_pointer()
         original_pointer = (pointer.root_x, pointer.root_y)
-    if op in ('move', 'click', 'scroll'):
+    if op in ('move', 'click', 'scroll', 'drag'):
         move_to(frame[0] + int(request.get('x', 0)), frame[1] + int(request.get('y', 0)), int(request.get('glide', 0)))
     if op == 'click':
         click(request.get('button') or 'left', bool(request.get('double')))
+    elif op == 'drag':
+        path = request.get('path') or []
+        if len(path) < 2 or len(path) % 2 != 0:
+            raise ValueError('Drag requires at least one destination point.')
+        code = BUTTONS.get(request.get('button') or 'left', 1)
+        drag_ms = int(request.get('dragMs', 0)) or 300
+        seg_count = len(path) // 2
+        per_seg = max(20, drag_ms // seg_count)
+        xtest.fake_input(disp, X.ButtonPress, code)
+        disp.sync()
+        try:
+            time.sleep(0.025)
+            for idx in range(0, len(path), 2):
+                move_to(frame[0] + int(path[idx]), frame[1] + int(path[idx + 1]), per_seg)
+            time.sleep(0.025)
+        finally:
+            xtest.fake_input(disp, X.ButtonRelease, code)
+            disp.sync()
     elif op == 'scroll':
         amount = int(request.get('amount', 0))
         code = 5 if amount > 0 else 4  # positive amounts scroll down

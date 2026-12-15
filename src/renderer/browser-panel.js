@@ -233,6 +233,7 @@ browserBridge.onState(({ url, back, forward, loading, error, tabs, activeTab, de
     const { id, title, private: hidden } = page;
     const tab = document.createElement('div');
     tab.className = 'browser-tab';
+    tab.dataset.ids = String(id); // lets the tab animation know which tab is new and which only moved
     if (hidden) tab.dataset.private = '';
     const select = document.createElement('button');
     select.type = 'button';
@@ -378,6 +379,8 @@ document.addEventListener('toggle', syncBrowserBounds, true);
   const status = document.getElementById('cookie-status');
   const say = (text, kind) => { status.textContent = text; status.dataset.kind = kind ?? ''; };
   const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  // Opened from the toolbar button, the window stands under that button (not under the settings row that opened it last time).
+  button.addEventListener('click', () => { window._cookieAnchor = button; });
 
   popover.addEventListener('beforetoggle', async (event) => {
     if (event.newState !== 'open') return;
@@ -509,6 +512,7 @@ document.addEventListener('toggle', syncBrowserBounds, true);
       meta.textContent = entry.state === 'progressing' ? (percent === null ? size(entry.received) : `${size(entry.received)} of ${size(entry.total)} · ${percent}%`)
         : entry.state === 'completed' ? [size(entry.received), entry.from, entry.risky ? 'program file: not opened from here' : ''].filter(Boolean).join(' · ')
         : entry.state === 'cancelled' ? 'Cancelled' : 'Failed';
+      meta.dataset.state = entry.state;
       text.append(name, meta);
       if (entry.state === 'progressing') {
         const bar = document.createElement('progress');
@@ -520,15 +524,18 @@ document.addEventListener('toggle', syncBrowserBounds, true);
       actions.className = 'download-actions';
       if (entry.state === 'progressing') actions.append(action('x', 'Cancel', { action: 'cancel', id: entry.id }));
       else {
+        // As in Chrome: try a failed file again, open a finished one or show it in its folder; removing from the list is the quiet last button.
+        if (entry.state !== 'completed' && entry.retry) actions.append(action('arrow-clockwise', 'Try again', { action: 'retry', id: entry.id }));
         if (entry.state === 'completed') {
           if (!entry.risky) actions.append(action('arrow-square-out', 'Open', { action: 'open', id: entry.id }));
           actions.append(action('folder-open', 'Show in folder', { action: 'show', id: entry.id }));
         }
-        actions.append(action('trash', 'Remove from the list', { action: 'remove', id: entry.id }));
+        actions.append(action('x', 'Remove from the list', { action: 'remove', id: entry.id }));
       }
-      row.append(symbol(entry.risky ? 'warning' : 'file'), text, actions);
+      const kind = entry.risky ? 'app-window' : /.(png|jpe?g|gif|webp|svg)$/i.test(entry.name) ? 'file-image' : /.pdf$/i.test(entry.name) ? 'file-pdf' : /.(zip|rar|7z|tar|gz)$/i.test(entry.name) ? 'file-zip' : 'file';
+      row.append(symbol(kind), text, actions);
       return row;
-    }) : [Object.assign(document.createElement('p'), { className: 'downloads-empty', textContent: 'No downloads yet. Files you download in the browser appear here.' })]));
+    }) : [Object.assign(document.createElement('p'), { className: 'downloads-empty', textContent: 'No downloads yet.' })]));
   }
   bridge.onDownloads((next) => render(next));
   void bridge.downloads({ action: 'list' }).then(render, () => {});

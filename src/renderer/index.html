@@ -149,10 +149,9 @@
       <header class="update-pop-head"><div class="update-pop-title"><i class="ph ph-device-mobile"></i><div><strong id="mobile-name">Relay Mobile</strong><small id="mobile-status" aria-live="polite">Pair your phone</small></div></div>
         <button class="icon-button" popovertarget="mobile-panel" popovertargetaction="hide" aria-label="Close"><i class="ph ph-x"></i></button></header>
       <div id="mobile-options">
-        <p>Access chats, transfer files and change settings from your phone. Prompts use desktop permissions. Auto can edit files and run commands.</p>
-        <button data-mobile="lan"><i class="ph ph-wifi"></i>Wi-Fi only</button>
-        <button data-mobile="tunnel"><i class="ph ph-globe"></i>Wi-Fi + Cloudflare</button>
-        <button data-mobile="tailscale"><i class="ph ph-shield-check"></i>Tailscale (fixed address, works anywhere)</button>
+        <button data-mobile="lan"><i class="ph ph-wifi-high" aria-hidden="true"></i>Wi-Fi only</button>
+        <button data-mobile="tunnel"><i class="ph ph-globe" aria-hidden="true"></i>Wi-Fi + Cloudflare</button>
+        <button data-mobile="tailscale"><i class="ph ph-shield-check" aria-hidden="true"></i>Tailscale</button>
         <details id="mobile-stable">
           <summary>Fixed Cloudflare address</summary>
           <p>Use your own Cloudflare tunnel so the address never changes. In Cloudflare, add a public hostname to the tunnel that points to <code>http://127.0.0.1:47616</code>, then enter it here with the tunnel token.</p>
@@ -256,7 +255,7 @@
             <input id="file-picker" type="file" multiple hidden>
             <button type="button" id="workspace-picker" class="model-picker workspace-picker" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu" title="Workspace folder"><i class="ph ph-folder-open" aria-hidden="true"></i><span id="workspace-picker-name">No folder</span><i class="ph ph-caret-down" aria-hidden="true"></i></button>
             <div id="workspace-menu" class="workspace-menu" role="menu" aria-label="Workspace folders" hidden></div>
-            <button type="button" id="attach" class="icon-button" aria-label="Attach files" title="Attach files" hidden><i class="ph ph-plus" aria-hidden="true"></i></button>
+            <button type="button" id="attach" class="icon-button" aria-label="Attach files" title="Attach files" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2.75v10.5M2.75 8h10.5" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round"/></svg></button>
             <button type="button" id="model-picker" class="model-picker" aria-label="Choose model" aria-haspopup="dialog" aria-controls="model-menu" aria-expanded="false" title="Choose model (Ctrl+M)"><span id="active-model">Model</span><i class="ph ph-caret-down" aria-hidden="true"></i></button>
             <div id="composer-thinking" class="composer-thinking" hidden>
               <button type="button" id="thinking-trigger" class="model-picker" aria-label="Thinking level" aria-haspopup="dialog" aria-controls="thinking-menu" aria-expanded="false">
@@ -446,7 +445,7 @@
           <input id="browser-url" class="resource-input" aria-label="Search or enter a URL" placeholder="Search or enter a URL" autocomplete="off" spellcheck="false" required>
           <button type="button" id="browser-dark-mode" class="icon-button" aria-label="Dark mode" aria-pressed="false" title="Dark mode" hidden><i class="ph ph-moon" aria-hidden="true"></i></button>
           <button type="button" id="browser-extensions" class="icon-button" aria-label="Extensions" aria-haspopup="dialog" aria-expanded="false" title="Extensions"><i class="ph ph-puzzle-piece" aria-hidden="true"></i></button>
-          <button type="button" id="browser-cookies" class="icon-button" aria-label="Import cookies" title="Import sign-ins (cookies) from another browser" popovertarget="cookie-popover" hidden><i class="ph ph-cookie" aria-hidden="true"></i></button>
+          <button type="button" id="browser-cookies" class="icon-button" aria-label="Import cookies" title="Import sign-ins (cookies) from another browser" popovertarget="cookie-popover"><i class="ph ph-cookie" aria-hidden="true"></i></button>
           <button type="button" id="browser-downloads" class="icon-button" aria-label="Downloads" aria-haspopup="dialog" aria-expanded="false" title="Downloads"><i class="ph ph-download-simple" aria-hidden="true"></i><span id="browser-downloads-dot" class="dl-dot" hidden></span></button>
           <button type="button" id="browser-settings" class="icon-button" aria-label="Browser menu" aria-haspopup="menu" aria-expanded="false" title="Menu"><i class="ph ph-list" aria-hidden="true"></i></button>
           <button type="submit" hidden>Go</button>
@@ -462,8 +461,8 @@
           <label class="browser-history-option"><input id="browser-remember-history" type="checkbox"> Save browsing history</label>
         </div>
         <div id="downloads-popover" class="browser-pop downloads-pop" popover="auto" role="dialog" aria-label="Downloads">
-          <header><strong>Downloads</strong><button type="button" id="downloads-folder" class="link-button">Open folder</button><button type="button" id="downloads-clear" class="link-button">Clear</button></header>
           <div id="downloads-list" class="downloads-list"></div>
+          <footer class="downloads-foot"><button type="button" id="downloads-folder" class="link-button">Show all downloads</button><button type="button" id="downloads-clear" class="link-button">Clear list</button></footer>
         </div>
         <div id="extensions-popover" class="browser-pop extensions-pop" popover="auto" role="dialog" aria-label="Extensions">
           <header>
@@ -788,7 +787,6 @@
       </aside>
       <footer class="model-footer">
         <button type="button" id="refresh-models" class="chip-button" title="Refresh models"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i>Refresh</button>
-        <button type="button" id="open-download" class="chip-button" title="Download a local Ollama model"><i class="ph ph-download-simple" aria-hidden="true"></i>Download</button>
         <span class="footer-spacer"></span>
         <button type="button" id="manage-providers" class="chip-button" title="Add API keys"><i class="ph ph-plugs-connected" aria-hidden="true"></i>Providers</button>
       </footer>
@@ -837,7 +835,10 @@
           <h3>Appearance</h3>
           <div class="settings-card">
             <label class="setting-row"><span>Theme<small>Colors for the whole app.</small></span>
-              <select id="app-theme"><option value="relay">Relay · black and lime</option><option value="graphite">Graphite · gray and blue</option><option value="violet">Violet · black and neon purple</option><option value="carbon">Carbon · black and gray, soft blue</option><option value="slate">Slate · dark gray, rounded frame</option><option value="whiteout">Whiteout · white and blue</option><option value="dune">Dune · sand and terracotta</option><option value="mocha">Catppuccin Mocha · soft navy and mauve</option><option value="latte">Catppuccin Latte · cool white and purple</option><option value="tokyo">Tokyo Night · deep blue</option><option value="rosepine">Rosé Pine · plum and rose</option><option value="nord">Nord · arctic gray-blue</option><option value="gruvbox">Gruvbox · warm brown and yellow</option><option value="everforest">Everforest · muted green</option><option value="dracula">Dracula · dark violet and pink</option><option value="terracotta">Terracotta · neutral gray and clay orange</option></select>
+              <select id="app-theme"><option value="relay">Relay · black and lime</option><option value="graphite">Graphite · gray and blue</option><option value="violet">Violet · black and neon purple</option><option value="carbon">Carbon · black and gray, soft blue</option><option value="slate">Slate · dark gray, rounded frame</option><option value="whiteout">Whiteout · white and blue</option><option value="dune">Dune · sand and terracotta</option><option value="mocha">Catppuccin Mocha · soft navy and mauve</option><option value="latte">Catppuccin Latte · cool white and purple</option><option value="tokyo">Tokyo Night · deep blue</option><option value="rosepine">Rosé Pine · plum and rose</option><option value="nord">Nord · arctic gray-blue</option><option value="gruvbox">Gruvbox · warm brown and yellow</option><option value="everforest">Everforest · muted green</option><option value="dracula">Dracula · dark violet and pink</option><option value="terracotta" selected>Terracotta · neutral gray and clay orange</option></select>
+            </label>
+            <label class="setting-row"><span>Input box style<small>Spacious two-row box, or compact single bar.</small></span>
+              <select id="app-composer-style"><option value="spacious" selected>Spacious</option><option value="normal">Normal</option></select>
             </label>
             <label class="setting-row"><span>Transparent<small>Glass surfaces and subtle gradients. Turn off for flat solid colors.</small></span><input id="app-transparent" type="checkbox" class="switch" checked></label>
             <label class="setting-row"><span>Statistics under the input box<small>Turns, steps, speed, tokens, cache and the context left.</small></span><input id="show-chat-stats" type="checkbox" class="switch" checked></label>

@@ -58,7 +58,8 @@
     menu.style.minWidth = '300px';
     const height = menu.offsetHeight;
     menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, box.right - menu.offsetWidth)) + 'px';
-    menu.style.top = Math.max(8, box.top - height - 8) + 'px';
+    const spaceBelow = innerHeight - box.bottom - 16;
+    menu.style.top = (spaceBelow >= height ? box.bottom + 8 : Math.max(8, box.top - height - 8)) + 'px';
   }
   function open() {
     if (select.disabled) return;

@@ -96,6 +96,31 @@ function stepRow(label, url) {
   return row;
 }
 
+// Computer Use steps that follow each other fold into one row ("Computer Use · Clicked · 20 steps"); the caret opens them.
+const computerStep = /^Computer Use · /;
+function tuckComputerStep(row) {
+  if (!row || !computerStep.test(row.dataset.label || '')) return;
+  const before = row.previousElementSibling;
+  let group = before?.classList.contains('computer-steps') ? before : null;
+  if (!group) {
+    if (!before || !computerStep.test(before.dataset.label || '')) return;
+    group = document.createElement('details');
+    group.className = 'computer-steps';
+    const summary = document.createElement('summary');
+    summary.className = 'step-row computer-steps-summary';
+    summary.innerHTML = '<i class="ph ph-desktop step-icon" aria-hidden="true"></i><span class="step-tool">Computer Use</span><span class="step-target"></span><span class="computer-steps-count"></span><i class="ph ph-caret-down computer-steps-caret" aria-hidden="true"></i>';
+    const inner = document.createElement('div');
+    inner.className = 'computer-steps-list';
+    before.before(group);
+    group.append(summary, inner);
+    inner.append(before);
+  }
+  group.querySelector('.computer-steps-list').append(row);
+  const rows = group.querySelectorAll('.computer-steps-list > .step-row');
+  group.querySelector('.computer-steps-summary .step-target').textContent = String(row.dataset.label).replace(computerStep, '');
+  group.querySelector('.computer-steps-count').textContent = rows.length + ' steps';
+}
+
 // Green +N and red −N at the right of an edit step; repeated edits of one file add up.
 function addStepDelta(row, delta) {
   if (!delta || !Number.isFinite(delta.add) || !Number.isFinite(delta.del)) return;
@@ -281,7 +306,9 @@ function restoreWorkSummary(response, message) {
     } else if (Number.isInteger(step.imageIndex) && (savedImages[step.imageIndex]?.data || savedImages[step.imageIndex]?.id || savedImages[step.imageIndex]?.src)) {
       list.append(imageStepRow(step.label, savedImages[step.imageIndex]));
     } else {
-      list.append(stepRow(step.label, step.url));
+      const row = stepRow(step.label, step.url);
+      list.append(row);
+      tuckComputerStep(row);
     }
   }
   turn.activitySteps = steps.length;

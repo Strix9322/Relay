@@ -388,6 +388,28 @@
     remember();
     if (!cells().length) known = null; // the first fill is not animated
   }
+
+  // The browser panel's tabs open, close and move the same way as Relay's own tabs.
+  const pages = document.getElementById('browser-tabs');
+  if (pages) {
+    let seen = null;
+    const tabs = () => [...pages.querySelectorAll(':scope > .browser-tab')];
+    const note = () => { seen = new Map(tabs().map((tab) => [tab.dataset.ids, tab.offsetLeft])); };
+    new MutationObserver((records) => {
+      if (!records.some((r) => r.type === 'childList' && r.target === pages)) return;
+      const before = seen;
+      if (before && !reduced.matches && !document.hidden) {
+        for (const tab of tabs()) {
+          const was = before.get(tab.dataset.ids);
+          if (was === undefined) tab.animate([{ opacity: 0, scale: '.86' }, { opacity: 1, scale: '1' }], { duration: 360, easing: curve });
+          else if (Math.abs(was - tab.offsetLeft) > 1) tab.animate([{ translate: (was - tab.offsetLeft) + 'px' }, { translate: '0px' }], { duration: 380, easing: curve });
+        }
+      }
+      note();
+    }).observe(pages, { childList: true });
+    note();
+    if (!tabs().length) seen = null;
+  }
 })();
 
 // A press on the button that opened a popup closes it. The popup's own "click outside" handling already closes it on that

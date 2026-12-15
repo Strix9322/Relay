@@ -29,7 +29,7 @@ const available = (name) => workerMode ? name === 'permission' || workerTools.in
   : name === 'show_video' ? process.env.RELAY_VIDEO === '1'
   : name === 'update_tasks' ? process.env.RELAY_TASKS === '1'
   : name === 'suggest_code_mode' ? process.env.RELAY_CODE_SUGGEST === '1'
-  : name === computerTool[0] ? process.env.RELAY_COMPUTER === '1'
+  : name === computerTool[0] ? (process.env.RELAY_COMPUTER === '1' || !limited)
   : name === 'permission' ? !hidePermission && !limited
   : name === whiteboardTool.name || name === whiteboardDrawTool.name ? Boolean(boardTurnId) : name.startsWith('vm_') ? process.env.RELAY_VM === '1' : name === 'relay_panel' ? process.env.RELAY_UI === '1' : /^(?:sheet|doc|slide|office)_/.test(name) ? process.env.RELAY_OFFICE === '1' : (name.startsWith('design3d_') || name.startsWith('photo_')) ? process.env.RELAY_DESIGN3D === '1' : !limited;
 
@@ -170,11 +170,18 @@ async function handle(message) {
         const decision = result?.behavior ? result : { behavior: 'deny', message: result?.error ?? 'Relay could not decide.' };
         return reply(id, { content: [{ type: 'text', text: JSON.stringify(decision) }] });
       }
-      const { image, image_mime: mimeType, officeDoc: _officeDoc, ...rest } = result ?? {};
+      const { image, image_mime: mimeType, screenshots, officeDoc: _officeDoc, ...rest } = result ?? {};
       let text = JSON.stringify(rest);
       if (text.length > 20000) text = JSON.stringify({ truncated: true, preview: text.slice(0, 19500) + '…' });
       const content = [{ type: 'text', text }];
-      if (image) content.unshift({ type: 'image', data: image, mimeType: mimeType ?? 'image/jpeg' });
+      if (Array.isArray(screenshots) && screenshots.length > 1) {
+        for (const shot of screenshots) {
+          content.push({ type: 'text', text: `Monitor ${shot.display}${shot.primary ? ' (primary)' : ''}: ${shot.width}×${shot.height} px` });
+          content.push({ type: 'image', data: shot.image, mimeType: shot.image_mime ?? 'image/jpeg' });
+        }
+      } else if (image) {
+        content.unshift({ type: 'image', data: image, mimeType: mimeType ?? 'image/jpeg' });
+      }
       return reply(id, { content, isError: Boolean(result?.error) });
     } catch (error) {
       return reply(id, { content: [{ type: 'text', text: 'Relay is not reachable: ' + error.message }], isError: true });

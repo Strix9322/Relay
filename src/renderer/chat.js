@@ -1133,7 +1133,8 @@ function setWorkspaceMode(mode, animate = true) {
   // Every session has the same bar: + , the text field, then the model, the microphone and send.
   attachButton.after(promptField);
   composer.querySelector('.toolbar').before(attachmentsTray);
-  microphone.before(modelPicker, composerThinking);
+  if (typeof window.syncComposerLayout === 'function') window.syncComposerLayout(false);
+  else microphone.before(modelPicker, composerThinking);
   updateComposer();
   composer.dispatchEvent(new Event('workspace-mode'));
   if (!motion) return;
@@ -1890,9 +1891,20 @@ function showApprovalCard(turn, action) {
 
   const line = document.createElement('div');
   line.className = 'approval-line';
-  const icon = document.createElement('i');
+  let icon = document.createElement('i');
   icon.className = codeMode ? 'ph ph-code' : 'ph ph-hand-pointing';
   icon.setAttribute('aria-hidden', 'true');
+  // An approval for a model (sharing the desktop) shows that model: its logo and its name as the model picker writes it.
+  if (action.actor?.model && typeof modelDisplay === 'function') {
+    const shown = modelDisplay(action.actor.model, action.actor.provider);
+    if (shown?.label) subject = shown.label;
+    if (shown?.logo) {
+      icon = document.createElement('img');
+      icon.className = 'approval-logo' + (shown.mono ? ' mono model-logo' : '');
+      icon.src = shown.logo;
+      icon.alt = '';
+    }
+  }
   const text = document.createElement('span');
   text.className = 'approval-text';
   const strong = document.createElement('b');
@@ -2564,6 +2576,7 @@ aiService.onTool((id, action) => {
       if (action.generatedImageId) row.dataset.generatedImageId = action.generatedImageId;
       activity.append(row);
       addStepDelta(row, action.delta);
+      tuckComputerStep(row);
     }
     setActivityLine(turn, action.label);
   }
@@ -3154,7 +3167,8 @@ async function submitPrompt(options) {
     } else if (turn.continueInCode && !turn.stopRequested) setTimeout(() => { void window.relayCodeSuggest.proceed(owner); }, 0);
     if (turn.wroteFiles) window.noteChatChanges?.(turn, true);
     if (owner.turn === turn) owner.turn = null;
-    document.dispatchEvent(new CustomEvent('relay:turn-finished', { detail: { conversation: owner, reply: turn.reply, stopped: Boolean(turn.stopRequested), error: Boolean(result?.error) } }));
+    // For voice mode. It must never stop the turn from finishing, so it cannot throw here.
+    try { document.dispatchEvent(new CustomEvent('relay:turn-finished', { detail: { conversation: owner, reply: turn.reply, stopped: Boolean(turn.stopRequested), error: !String(turn.reply ?? '').trim() } })); } catch { /* voice mode only */ }
     if (!turn.stopRequested && turn.reply) setTimeout(() => compactBetweenMessages(owner), 0);
     if (shown()) {
       activeTurn = null;

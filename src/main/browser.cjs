@@ -200,7 +200,9 @@ function attachBrowser(window, pagePath) {
         let protocol = '';
         try { protocol = new URL(item.getURL()).protocol; } catch { /* no address */ }
         if (!['http:', 'https:', 'blob:'].includes(protocol)) { event.preventDefault(); return; }
-        downloads.add(item);
+        // A failed download can be tried again from the Downloads menu, in the same browser session (http and https only).
+        const address = item.getURL();
+        downloads.add(item, protocol === 'blob:' ? null : () => page.session.downloadURL(address));
       });
       page.session.webRequest.onBeforeRequest((details, callback) => {
         // The developer tools (opened by the user) load their own devtools:// pages in this session.

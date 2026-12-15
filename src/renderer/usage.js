@@ -257,17 +257,6 @@ function updateLimitBanner(provider, activeGroup, windows, info) {
     if (typeof openModelMenu === 'function') void openModelMenu(undefined, document.getElementById('model-picker'));
     else document.getElementById('model-picker')?.click();
   });
-  const usageBtn = document.createElement('button');
-  usageBtn.type = 'button';
-  usageBtn.className = 'limit-banner-btn ghost';
-  usageBtn.title = 'Limits';
-  usageBtn.setAttribute('aria-label', 'Limits');
-  usageBtn.innerHTML = '<i class="ph ph-gauge limit-action-icon" aria-hidden="true"></i><span>Limits</span>';
-  usageBtn.addEventListener('click', () => {
-    const dlg = document.getElementById('usage-dialog');
-    if (dlg && !dlg.open) dlg.showModal();
-    void renderUsage(true, provider);
-  });
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'icon-button limit-banner-close';
@@ -278,7 +267,8 @@ function updateLimitBanner(provider, activeGroup, windows, info) {
     dismissedLimitKeys.add(key);
     limitBanner.hidden = true;
   });
-  actions.append(switchBtn, usageBtn, resumeBtn, closeBtn);
+  const hasActiveChat = !document.getElementById('chat-log')?.hidden;
+  actions.append(switchBtn, ...((hasActiveChat || armed) ? [resumeBtn] : []), closeBtn);
 
   limitBanner.replaceChildren(iconWrap, copy, actions);
   limitBanner.hidden = false;
@@ -397,6 +387,11 @@ function antigravityGroupFor(windows, modelId) {
 async function refreshLimitRing() {
   const version = ++ringVersion;
   const { provider, model: ringModelName } = ringModel();
+  // Immediately hide any limit banner belonging to a different provider (e.g. after switching chats or models).
+  if (activeLimitHit && activeLimitHit.provider !== provider) {
+    activeLimitHit = null;
+    if (limitBanner) limitBanner.hidden = true;
+  }
   if (!['codex', 'claude', 'antigravity', 'xai'].includes(provider)) {
     updateLimitBanner(provider, '', [], null);
     if (!isCliAgent(provider) && provider !== 'local') {
@@ -507,7 +502,14 @@ limitRing.addEventListener('click', () => {
   const panel = document.getElementById('browser-panel');
   const rightEdge = !panel.hidden ? panel.getBoundingClientRect().left - 8 : innerWidth;
   limitPopover.style.right = Math.max(8, innerWidth - Math.min(bounds.right + 40, rightEdge)) + 'px';
-  limitPopover.style.bottom = (innerHeight - bounds.top + 8) + 'px';
+  const spaceBelow = innerHeight - bounds.bottom - 16;
+  if (spaceBelow >= 200) {
+    limitPopover.style.top = (bounds.bottom + 8) + 'px';
+    limitPopover.style.bottom = 'auto';
+  } else {
+    limitPopover.style.top = 'auto';
+    limitPopover.style.bottom = (innerHeight - bounds.top + 8) + 'px';
+  }
   limitPopover.showPopover({ source: limitRing });
   void refreshLimitRing();
 });

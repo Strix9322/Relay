@@ -29,7 +29,7 @@ function createDownloads({ folder, send, shell, exists = fs.existsSync, limit = 
   const entries = new Map();
   let timer = null;
 
-  const view = (entry) => ({ id: entry.id, name: entry.name, from: entry.from, received: entry.received, total: entry.total, state: entry.state, risky: entry.risky, startedAt: entry.startedAt });
+  const view = (entry) => ({ id: entry.id, name: entry.name, from: entry.from, received: entry.received, total: entry.total, state: entry.state, risky: entry.risky, startedAt: entry.startedAt, retry: Boolean(entry.retry) });
   const list = () => [...entries.values()].map(view).reverse();
   function publish(now = false) {
     clearTimeout(timer);
@@ -39,13 +39,13 @@ function createDownloads({ folder, send, shell, exists = fs.existsSync, limit = 
   }
 
   // Called for each file the page starts to download.
-  function add(item) {
+  function add(item, retry = null) {
     let from = '';
     try { from = new URL(item.getURL()).hostname; } catch { /* no address */ }
     const name = safeFileName(item.getFilename());
     const target = uniquePath(folder(), name, exists);
     item.setSavePath(target);
-    const entry = { id: ++counter, name: path.basename(target), from, path: target, received: 0, total: item.getTotalBytes(), state: 'progressing', risky: risky.test(target), startedAt: Date.now(), item };
+    const entry = { id: ++counter, name: path.basename(target), from, path: target, received: 0, total: item.getTotalBytes(), state: 'progressing', risky: risky.test(target), startedAt: Date.now(), item, retry };
     entries.set(entry.id, entry);
     for (const old of [...entries.keys()].slice(0, Math.max(0, entries.size - limit))) if (entries.get(old).state !== 'progressing') entries.delete(old);
     item.on('updated', (_event, state) => {
@@ -76,6 +76,10 @@ function createDownloads({ folder, send, shell, exists = fs.existsSync, limit = 
         break;
       case 'cancel':
         if (entry?.item) entry.item.cancel();
+        break;
+      case 'retry':
+        // Started again as a new entry; the failed one leaves the list.
+        if (entry && entry.retry && entry.state !== 'progressing' && entry.state !== 'completed') { entries.delete(entry.id); try { entry.retry(); } catch { /* the page is gone */ } }
         break;
       case 'remove':
         if (entry && entry.state !== 'progressing') entries.delete(entry.id);

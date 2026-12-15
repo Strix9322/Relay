@@ -9,7 +9,7 @@ composerThinking.hidden = true;
 
 const settingsControls = Object.fromEntries([
   'context-window', 'generation-limit', 'local-light-mode', 'local-compact-live', 'default-code-mode', 'code-web',
-  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'codex-fast', 'claude-ultracode', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'app-transparent', 'show-chat-stats', 'display-name', 'dictation-engine', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
+  'code-instructions', 'save-history', 'use-memory', 'auto-memory', 'project-rules', 'lazy-tools', 'codex-fast', 'claude-ultracode', 'terminal-font-size', 'ollama-keep-alive', 'app-theme', 'app-composer-style', 'app-transparent', 'show-chat-stats', 'display-name', 'dictation-engine', 'dictation-language', 'mic-noise', 'mic-echo', 'mic-gain',
 ].map((id) => [id, document.getElementById(id)]));
 
 function readLocal(key, fallback) {
@@ -65,6 +65,50 @@ function applyTransparent(enabled) {
 }
 applyTransparent(settingsControls['app-transparent'].checked);
 settingsControls['app-transparent'].addEventListener('change', () => applyTransparent(settingsControls['app-transparent'].checked));
+
+function syncComposerLayout(animate = false) {
+  const composer = document.querySelector('.composer');
+  const chatLog = document.getElementById('chat-log');
+  const attachButton = document.getElementById('attach');
+  const promptField = document.getElementById('prompt');
+  const modelPicker = document.getElementById('model-picker');
+  const composerThinking = document.getElementById('composer-thinking');
+  const microphone = document.getElementById('microphone');
+  if (!composer || !attachButton || !modelPicker || !microphone) return;
+  const spaciousActive = document.documentElement.dataset.composer === 'spacious' && Boolean(chatLog?.hidden);
+  const wasSpacious = composer.hasAttribute('data-spacious-active');
+  const before = animate && wasSpacious !== spaciousActive ? composer.getBoundingClientRect() : null;
+  composer.toggleAttribute('data-spacious-active', spaciousActive);
+  if (spaciousActive) {
+    attachButton.after(modelPicker, composerThinking);
+  } else {
+    if (promptField) attachButton.after(promptField);
+    microphone.before(modelPicker, composerThinking);
+  }
+  if (before && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const after = composer.getBoundingClientRect();
+    const dy = Math.round(before.top - after.top);
+    if (Math.abs(dy) > 1 || Math.abs(before.width - after.width) > 1 || Math.abs(before.height - after.height) > 1) {
+      composer.getAnimations().forEach((a) => a.cancel());
+      composer.animate([
+        { transform: `translateY(${dy}px)`, width: `${before.width}px`, minHeight: `${before.height}px`, borderRadius: wasSpacious ? '18px' : '14px' },
+        { transform: 'translateY(0)', width: `${after.width}px`, minHeight: `${after.height}px`, borderRadius: spaciousActive ? '18px' : '14px' },
+      ], { duration: 340, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+    }
+  }
+}
+window.syncComposerLayout = syncComposerLayout;
+
+function applyComposerStyle(style, animate = false) {
+  document.documentElement.dataset.composer = style === 'normal' ? 'normal' : 'spacious';
+  syncComposerLayout(animate);
+}
+applyComposerStyle(settingsControls['app-composer-style'].value, false);
+settingsControls['app-composer-style'].addEventListener('change', () => applyComposerStyle(settingsControls['app-composer-style'].value, true));
+const chatLogForComposer = document.getElementById('chat-log');
+if (chatLogForComposer) {
+  new MutationObserver(() => syncComposerLayout(true)).observe(chatLogForComposer, { attributes: true, attributeFilter: ['hidden'] });
+}
 
 // Default image generator: list only what is connected.
 const imageGeneratorSelect = document.getElementById('image-generator');
@@ -403,7 +447,15 @@ ultracodeSwitch.addEventListener('change', () => {
 ultracodeSetting.addEventListener('change', updatePickerLabel);
 
 function currentReasoningLabel() {
-  const effort = thinkingLevel.disabled || thinkingLevel.value === 'off' ? '' : thinkingLabels[thinkingLevel.value];
+  let value = thinkingLevel.disabled ? '' : thinkingLevel.value;
+  if (!value && selectedModel) {
+    const key = `${selectedProvider}:${selectedModel}`;
+    const saved = relaySettings.thinking?.[key] ?? relaySettings.thinking?.[selectedModel];
+    if (saved && saved !== 'off' && thinkingLabels[saved]) value = saved;
+  }
+  // Wait for the effort level if thinking capabilities are still loading without a saved value, so Ultracode/Fast never flash before effort.
+  if (thinkingLevel.disabled && !value) return '';
+  const effort = !value || value === 'off' ? '' : thinkingLabels[value];
   return [effort, fastEnabled() ? 'Fast' : '', ultracodeEnabled() ? '· Ultracode' : ''].filter(Boolean).join(' ');
 }
 

@@ -1,6 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { computerRequested } = require('../src/main/computer-tools.cjs');
+const { computerRequested, computerTool } = require('../src/main/computer-tools.cjs');
+
+test('computerTool schema exposes drag, multi-point path, and display targeting', () => {
+  const [, , props] = computerTool;
+  assert(props.action.enum.includes('drag'));
+  assert(props.actions.items.properties.action.enum.includes('drag'));
+  assert.equal(props.to_x.type, 'integer');
+  assert.equal(props.to_y.type, 'integer');
+  assert.equal(props.path.type, 'array');
+  assert.equal(props.display.type, 'integer');
+  assert.equal(props.actions.items.properties.display.type, 'integer');
+  assert.equal(props.actions.items.properties.to_x.type, 'integer');
+  assert.equal(props.actions.items.properties.path.type, 'array');
+});
 
 test('the desktop is used when the user asks for it', () => {
   assert(computerRequested('USE COMPUTER TO OPEN MICROSOFT EDGE, FIND CUTE CATS'));
@@ -35,5 +48,6 @@ test('a retry or an "ok" in between does not end a desktop conversation', () => 
   assert(computerRequested(third, [first, second, 'try again']));
   assert(computerRequested(third, [first, 'ok', second, 'ponow']));
   assert(computerRequested('continue', [first, second]));
+  assert(computerRequested('sprobuj wywolac je ponownie', [first, second]));
   assert(!computerRequested('continue', ['what is the capital of France']));
 });

@@ -244,7 +244,7 @@ async function runTool(call, context) {
       if (!result.denied) {
         // Several actions in one call: each kind is named once, in order ("Clicked, Typed").
         const steps = Array.isArray(args.actions) && args.actions.length ? args.actions : [args];
-        const words = steps.map((step) => ({ screenshot: 'Viewed desktop', open_app: 'Opened ' + (step?.app ?? result.app ?? 'an app'), click: 'Clicked', move: 'Moved pointer',
+        const words = steps.map((step) => ({ screenshot: 'Viewed desktop', open_app: 'Opened ' + (step?.app ?? result.app ?? 'an app'), click: 'Clicked', drag: 'Dragged', move: 'Moved pointer',
           type: 'Typed', key: 'Pressed a key', scroll: 'Scrolled' }[step?.action])).filter(Boolean);
         report?.({ label: 'Computer Use · ' + ([...new Set(words)].join(', ') || 'Viewed desktop') });
       }
@@ -1151,6 +1151,9 @@ async function runTool(call, context) {
       if (browser && webPolicy !== 'off' && /(?:^|[\s;&|"'\\\/])(?:msedge|chrome|firefox|brave|opera|vivaldi)(?:\.exe)?\b|start-process\s+["']?(?:https?:|msedge|chrome|firefox)|(?:^|[\s;&|])(?:start|explorer|xdg-open|open)\s+["']?https?:/i.test(command)) {
         return { error: 'Do not open an outside browser. Use the Relay browser panel: browser_open (or browser_search), then browser_read, browser_screenshot, browser_click_at and the other browser_* tools.' };
       }
+      // Steering the mouse, keyboard or windows from a script is using the computer: that goes only through relay_computer, which asks the user first.
+      if (/SendKeys|SendInput|keybd_event|mouse_event|SetCursorPos|AppActivate|user32(?:.dll)?|System.Windows.Forms.(?:Cursor|SendKeys)|UIAutomation|xdotool|ydotool|pyautogui|pynput|AutoHotkey|nircmd/i.test(command))
+        return { error: 'Controlling the mouse, keyboard or windows from a command is not allowed. Use the relay_computer tool, which asks the user for permission first.' };
       const root = workspace?.root || require('electron').app.getPath('home') || process.cwd();
       if (commandMode !== 'auto' && !await approve({ title: 'Approve command', subject: root,
         description: `Run this ${shellName} command in this folder?`, preview: command })) return { denied: true };

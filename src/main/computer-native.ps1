@@ -10,6 +10,8 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         $request = ConvertFrom-Json -InputObject $line
         if ($request.op -eq 'ready') {
             $result = @{ ready = $true }
+        } elseif ($request.op -eq 'hide_cursor') {
+            $result = [RelayDesktop]::HideCursor()
         } elseif ($request.op -eq 'release') {
             $result = [RelayDesktop]::RestoreCursor()
         } elseif ($request.op -eq 'open_app') {
@@ -24,11 +26,13 @@ while ($null -ne ($line = [Console]::ReadLine())) {
             [RelayDesktop]::ForgetTarget()
             $result = @{ ok = $true; app = $matches[0].Name }
         } else {
+            $dragPath = if ($null -ne $request.path) { [int[]]$request.path } else { $null }
             $result = [RelayDesktop]::Run(
                 [string]$request.op, [int]$request.relayPid, [long]$request.overlayHandle,
                 [int]$request.x, [int]$request.y, [int[]]$request.frame,
                 [string]$request.button, [bool]$request.double, [int]$request.amount,
-                [string]$request.text, [string]$request.key, [int]$request.glide)
+                [string]$request.text, [string]$request.key, [int]$request.glide,
+                $dragPath, [int]$request.dragMs)
         }
     } catch {
         $result = @{ error = $_.Exception.GetBaseException().Message }

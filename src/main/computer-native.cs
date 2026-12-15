@@ -44,6 +44,8 @@ public static class RelayDesktop {
     [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint thread);
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint type);
     [DllImport("user32.dll")] private static extern bool SystemParametersInfo(uint action, uint param, IntPtr data, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr CreateCursor(IntPtr instance, int hotX, int hotY, int width, int height, byte[] andPlane, byte[] xorPlane);
+    [DllImport("user32.dll")] private static extern bool SetSystemCursor(IntPtr cursor, uint id);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
@@ -132,11 +134,28 @@ public static class RelayDesktop {
                 else burst = new[] { Press(code, false), Press(code, true) };
             } else burst = new[] { KeyEvent(0, c, 4), KeyEvent(0, c, 6) };
             Dispatch(burst);
-            Thread.Sleep(c == ' ' ? 14 : 9);
+            Thread.Sleep(c == ' ' ? 6 : 4);
         }
     }
 
+    // Hide system cursors while the AI pointer is moving; RestoreCursor brings them back immediately and releases any held button.
+    private static int heldButtonUp = 0;
+    public static Hashtable HideCursor() {
+        uint[] ids = { 32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651 };
+        var andPlane = new byte[128]; for (int i = 0; i < andPlane.Length; i++) andPlane[i] = 0xFF;
+        var xorPlane = new byte[128];
+        foreach (uint id in ids) {
+            IntPtr blank = CreateCursor(IntPtr.Zero, 0, 0, 32, 32, andPlane, xorPlane);
+            if (blank != IntPtr.Zero) SetSystemCursor(blank, id);
+        }
+        return new Hashtable { {"ok", true} };
+    }
     public static Hashtable RestoreCursor() {
+        if (heldButtonUp != 0) {
+            int up = heldButtonUp;
+            heldButtonUp = 0;
+            try { SendInput(1, new[] { MouseEvent(up) }, Marshal.SizeOf(typeof(Input))); } catch { }
+        }
         SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);
         return new Hashtable { {"ok", true} };
     }
@@ -151,6 +170,15 @@ public static class RelayDesktop {
     }
     private static Input MouseEvent(int flags, int value = 0) {
         return new Input { Data = new InputData { Mouse = new Mouse { Flags = flags, Data = value } } };
+    }
+    // Hardware absolute mouse move across the full multi-monitor virtual desktop (MOUSEEVENTF_MOVE | ABSOLUTE | VIRTUALDESK).
+    // Required for WinUI 3 / Windows 11 Paint and pointer-API apps that ignore SetCursorPos during drag strokes.
+    private static Input MouseMoveAbs(int absX, int absY) {
+        int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77);
+        int vw = Math.Max(1, GetSystemMetrics(78)), vh = Math.Max(1, GetSystemMetrics(79));
+        int nx = (int)Math.Round(((absX - vx) + 0.5) * 65535.0 / vw);
+        int ny = (int)Math.Round(((absY - vy) + 0.5) * 65535.0 / vh);
+        return new Input { Data = new InputData { Mouse = new Mouse { X = nx, Y = ny, Flags = 0xC001 } } };
     }
     private static Input KeyEvent(ushort key, ushort scan, uint flags) {
         return new Input { Type = 1, Data = new InputData { Keyboard = new Keyboard { Key = key, Scan = scan, Flags = flags } } };
@@ -226,15 +254,24 @@ public static class RelayDesktop {
     public static void ForgetTarget() { lastRoot = IntPtr.Zero; }
 
     [ThreadStatic] private static uint keyPid;
-    public static Hashtable Run(string op, int relayPid, long overlayHandle, int x, int y, int[] frame, string button, bool twice, int amount, string text, string key, int glide) {
+    public static Hashtable Run(string op, int relayPid, long overlayHandle, int x, int y, int[] frame, string button, bool twice, int amount, string text, string key, int glide, int[] path = null, int dragMs = 0) {
         IntPtr foreground = GetForegroundWindow();
         if (foreground == IntPtr.Zero) throw new InvalidOperationException("The interactive Windows desktop is unavailable.");
         if (frame == null || frame.Length != 4) throw new InvalidOperationException("A monitor rectangle is required.");
         int left = frame[0], top = frame[1], width = frame[2], height = frame[3];
         int virtualX = GetSystemMetrics(76), virtualY = GetSystemMetrics(77);
+        int virtualRight = virtualX + GetSystemMetrics(78), virtualBottom = virtualY + GetSystemMetrics(79);
+        const int slack = 8;
         if (width < 32 || height < 32 || width > 10000 || height > 10000 || (long)width * height > 35000000 ||
-            left < virtualX || top < virtualY || (long)left + width > virtualX + GetSystemMetrics(78) ||
-            (long)top + height > virtualY + GetSystemMetrics(79))
+            left < virtualX - slack || top < virtualY - slack || (long)left + width > virtualRight + slack ||
+            (long)top + height > virtualBottom + slack)
+            throw new InvalidOperationException("The monitor bounds changed or are unsupported. Take another screenshot.");
+        // Clamp minor 1-8px rounding drift from mixed-DPI dipToScreenRect on secondary displays.
+        if (left < virtualX) { width -= (virtualX - left); left = virtualX; }
+        if (top < virtualY) { height -= (virtualY - top); top = virtualY; }
+        if (left + width > virtualRight) width = virtualRight - left;
+        if (top + height > virtualBottom) height = virtualBottom - top;
+        if (width < 32 || height < 32)
             throw new InvalidOperationException("The monitor bounds changed or are unsupported. Take another screenshot.");
         if (op == "overlay") {
             var overlay = new IntPtr(overlayHandle);
@@ -248,24 +285,60 @@ public static class RelayDesktop {
             using (var bitmap = new Bitmap(width, height, PixelFormat.Format24bppRgb))
             using (var graphics = Graphics.FromImage(bitmap)) {
                 graphics.CopyFromScreen(left, top, 0, 0, bitmap.Size, CopyPixelOperation.SourceCopy);
-                double scale = Math.Min(1, 1280.0 / Math.Max(width, height));
+                double scale = Math.Min(1.0, 1024.0 / Math.Max(width, height));
                 int w = Math.Max(1, (int)Math.Round(width * scale)), h = Math.Max(1, (int)Math.Round(height * scale));
-                using (var image = new Bitmap(bitmap, w, h))
+                using (var image = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+                using (var scaled = Graphics.FromImage(image))
                 using (var bytes = new MemoryStream()) {
+                    scaled.InterpolationMode = InterpolationMode.Bilinear;
+                    scaled.CompositingQuality = CompositingQuality.HighSpeed;
+                    scaled.SmoothingMode = SmoothingMode.HighSpeed;
+                    scaled.DrawImage(bitmap, new Rectangle(0, 0, w, h), new Rectangle(0, 0, width, height), GraphicsUnit.Pixel);
+                    Hashtable cursorInfo = null;
+                    Point cur;
+                    if (GetCursorPos(out cur) && cur.X >= left && cur.Y >= top && cur.X < left + width && cur.Y < top + height) {
+                        int cx = Math.Min(w - 1, Math.Max(0, (int)Math.Round((cur.X - left) * (double)w / width)));
+                        int cy = Math.Min(h - 1, Math.Max(0, (int)Math.Round((cur.Y - top) * (double)h / height)));
+                        cursorInfo = new Hashtable { {"x", cx}, {"y", cy} };
+                        // Draw a crisp tiny crosshair at the actual cursor position so the model gets exact visual feedback.
+                        using (var outer = new Pen(Color.FromArgb(220, 0, 0, 0), 3f))
+                        using (var inner = new Pen(Color.FromArgb(245, 255, 70, 70), 1.5f)) {
+                            scaled.DrawEllipse(outer, cx - 5, cy - 5, 10, 10);
+                            scaled.DrawEllipse(inner, cx - 5, cy - 5, 10, 10);
+                            scaled.DrawLine(outer, cx - 9, cy, cx - 3, cy);
+                            scaled.DrawLine(outer, cx + 3, cy, cx + 9, cy);
+                            scaled.DrawLine(outer, cx, cy - 9, cx, cy - 3);
+                            scaled.DrawLine(outer, cx, cy + 3, cx, cy + 9);
+                            scaled.DrawLine(inner, cx - 9, cy, cx - 3, cy);
+                            scaled.DrawLine(inner, cx + 3, cy, cx + 9, cy);
+                            scaled.DrawLine(inner, cx, cy - 9, cx, cy - 3);
+                            scaled.DrawLine(inner, cx, cy + 3, cx, cy + 9);
+                        }
+                    }
                     ImageCodecInfo codec = null;
                     foreach (ImageCodecInfo candidate in ImageCodecInfo.GetImageEncoders()) if (candidate.MimeType == "image/jpeg") codec = candidate;
                     if (codec == null) image.Save(bytes, ImageFormat.Jpeg);
                     else using (var quality = new EncoderParameters(1)) {
-                        quality.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 70L);
+                        quality.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 62L);
                         image.Save(bytes, codec, quality);
                     }
-                    return new Hashtable { {"image", Convert.ToBase64String(bytes.ToArray())}, {"width", w}, {"height", h} };
+                    var res = new Hashtable { {"image", Convert.ToBase64String(bytes.ToArray())}, {"width", w}, {"height", h} };
+                    if (cursorInfo != null) res["cursor"] = cursorInfo;
+                    return res;
                 }
             }
         }
-        if (op == "click" || op == "scroll" || op == "move") {
+        if (op == "click" || op == "scroll" || op == "move" || op == "drag") {
             var point = new Point(left + x, top + y);
             if (x < 0 || y < 0 || x >= width || y >= height) throw new InvalidOperationException("The point is outside the monitor.");
+            if (op == "drag") {
+                if (path == null || path.Length < 2 || (path.Length % 2) != 0)
+                    throw new InvalidOperationException("Drag requires at least one destination point.");
+                for (int i = 0; i < path.Length; i += 2) {
+                    if (path[i] < 0 || path[i + 1] < 0 || path[i] >= width || path[i + 1] >= height)
+                        throw new InvalidOperationException("A drag point is outside the monitor.");
+                }
+            }
             IntPtr hit = WindowFromPoint(point);
             IntPtr target = GetAncestor(hit, 2);
             CheckInputTarget(target, relayPid);
@@ -283,16 +356,60 @@ public static class RelayDesktop {
                     }
                 }
             }
-            if (!SetCursorPos(point.X, point.Y) || !GetCursorPos(out point) || point.X != left + x || point.Y != top + y ||
-                GetAncestor(WindowFromPoint(point), 2) != target)
+            if (!SetCursorPos(point.X, point.Y) || !GetCursorPos(out point) ||
+                Math.Abs(point.X - (left + x)) > 2 || Math.Abs(point.Y - (top + y)) > 2 ||
+                (op != "drag" && GetAncestor(WindowFromPoint(point), 2) != target))
                 throw new InvalidOperationException("The desktop changed before the click. Take another screenshot.");
             if (op == "click") {
                 int down = button == "right" ? 8 : button == "middle" ? 32 : 2;
                 Dispatch(MouseEvent(down), MouseEvent(down * 2));
                 if (twice) {
                     Thread.Sleep(80);
-                    if (GetCursorPos(out point) && point.X == left + x && point.Y == top + y && GetAncestor(WindowFromPoint(point), 2) == target)
+                    if (GetCursorPos(out point) && Math.Abs(point.X - (left + x)) <= 2 && Math.Abs(point.Y - (top + y)) <= 2 && GetAncestor(WindowFromPoint(point), 2) == target)
                         Dispatch(MouseEvent(down), MouseEvent(down * 2));
+                }
+            } else if (op == "drag") {
+                // Bring the target window to front first so the initial drag stroke draws immediately instead of only focusing the window.
+                try { if (GetForegroundWindow() != target) Activate(target); } catch { }
+                int startX = left + x, startY = top + y;
+                Dispatch(MouseMoveAbs(startX, startY));
+                int down = button == "right" ? 8 : button == "middle" ? 32 : 2;
+                int up = down * 2;
+                int segCount = path.Length / 2;
+                double[] segLens = new double[segCount];
+                double totalLen = 0;
+                int px = startX, py = startY;
+                for (int i = 0; i < segCount; i++) {
+                    int nx = left + path[i * 2], ny = top + path[i * 2 + 1];
+                    double len = Math.Sqrt((double)(nx - px) * (nx - px) + (double)(ny - py) * (ny - py));
+                    segLens[i] = len;
+                    totalLen += len;
+                    px = nx; py = ny;
+                }
+                int totalMs = dragMs > 0 ? dragMs : (int)Math.Max(80, Math.Min(600, totalLen * 0.35));
+                heldButtonUp = up;
+                Dispatch(MouseEvent(down));
+                try {
+                    Thread.Sleep(20);
+                    px = startX; py = startY;
+                    for (int i = 0; i < segCount; i++) {
+                        int nx = left + path[i * 2], ny = top + path[i * 2 + 1];
+                        int segMs = totalLen > 0 ? (int)Math.Max(16, Math.Round(totalMs * (segLens[i] / totalLen))) : 16;
+                        int steps = Math.Max(4, Math.Min(60, (int)Math.Ceiling(Math.Max(segLens[i] / 6.0, segMs / 6.0))));
+                        int sleepPerStep = Math.Max(2, segMs / steps);
+                        for (int s = 1; s <= steps; s++) {
+                            double t = s / (double)steps;
+                            int cx = px + (int)Math.Round((nx - px) * t);
+                            int cy = py + (int)Math.Round((ny - py) * t);
+                            Dispatch(MouseMoveAbs(cx, cy));
+                            Thread.Sleep(sleepPerStep);
+                        }
+                        px = nx; py = ny;
+                    }
+                    Thread.Sleep(20);
+                } finally {
+                    heldButtonUp = 0;
+                    Dispatch(MouseEvent(up));
                 }
             } else if (op == "scroll") {
                 Dispatch(MouseEvent(0x800, -120 * amount));
@@ -315,7 +432,7 @@ public static class RelayDesktop {
             IntPtr root;
             IntPtr focus = KeyTarget(relayPid, out root);
             if (Postable(focus, root)) {
-                foreach (char c in text) { PostMessage(focus, 0x102, new IntPtr(c), new IntPtr(1)); Thread.Sleep(6); }
+                foreach (char c in text) { PostMessage(focus, 0x102, new IntPtr(c), new IntPtr(1)); Thread.Sleep(2); }
                 return new Hashtable { {"ok", true}, {"virtual", true} };
             }
             RequireFreeModifiers();

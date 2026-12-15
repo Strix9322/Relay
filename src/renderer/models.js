@@ -270,7 +270,14 @@ function priceTitle(info) {
   return lines.join('\n');
 }
 
+// DeepSeek's models drop the repeated "DeepSeek" prefix (the whale logo already says whose they are) while keeping the release number (e.g. V4.1 Flash 1214).
 function modelDisplay(name, provider = 'local') {
+  const shown = modelDisplayFull(name, provider);
+  if (!shown?.label || !/deepseek/i.test(String(name) + ' ' + provider)) return shown;
+  const label = shown.label.replace(/^deepseek[\s:\-]+(?:deepseek[\s\-]+)?/i, '').trim();
+  return label ? { ...shown, label } : shown;
+}
+function modelDisplayFull(name, provider = 'local') {
   if (!name) return { label: 'Choose model', logo: null };
   if (provider === 'local') {
     const qwen = /qwen/i.test(name);
@@ -359,7 +366,7 @@ function renderModelLabel(element, name, qualifier = '', provider = 'local') {
   if (level) {
     const effort = document.createElement('span');
     effort.className = 'effort-' + level;
-    effort.textContent = qualifier;
+    effort.textContent = qualifier.trim();
     text.append(label, effort);
   } else text.textContent = label + qualifier;
   // Fast and Ultracode each sit in their own tag, so turning them on or off can slide just that word.
@@ -488,32 +495,165 @@ function updatePickerLabel() {
   const text = activeModel.lastElementChild;
   const leaving = sameModel && !reducedMotion() ? [...activeModel.querySelectorAll('.model-tag')].filter(tag => !on[tag.dataset.tag]) : [];
   if (text && leaving.length) {
-    const from = text.getBoundingClientRect().width;
-    const to = from - leaving.reduce((sum, tag) => sum + tag.getBoundingClientRect().width + parseFloat(getComputedStyle(tag).marginLeft), 0);
-    leaving.forEach(tag => tag.classList.replace('tag-enter', 'tag-leave') || tag.classList.add('tag-leave'));
-    labelSlide = slideLabel(text, from, to);
+    const timing = { duration: 360, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'forwards' };
+    leaving.forEach((tag) => {
+      const w = Math.ceil(tag.getBoundingClientRect().width);
+      const ml = getComputedStyle(tag).marginLeft;
+      tag.style.overflow = 'hidden';
+      tag.classList.replace('tag-enter', 'tag-leave') || tag.classList.add('tag-leave');
+      labelSlide = tag.animate([
+        { width: w + 'px', marginLeft: ml, opacity: 1 },
+        { width: '0px', marginLeft: '0px', opacity: 0 },
+      ], timing);
+    });
     labelSlide.onfinish = () => { labelSlide = null; drawPickerLabel(); };
+    labelSlide.oncancel = () => { labelSlide = null; };
   } else drawPickerLabel();
 }
 
 // The label's width eases with the same curve as the model name itself, so a tag comes and goes together with it.
 const slideLabel = (text, from, to) => text.animate([{ width: from + 'px' }, { width: to + 'px' }], { duration: 360, easing: 'cubic-bezier(.22, 1, .36, 1)' });
 let labelSlide = null;
-let drawnLabel = { model: null, provider: null, tags: [] };
+let activeModelAnim = null;
+let pendingLabelRedraw = false;
+let drawnLabel = { model: null, provider: null, tags: [], effortText: '', effortClass: '', effortIndex: -1, effortWidth: 0, html: '', totalWidth: 0 };
+function modelListDirection(prevProvider, prevModel, nextProvider, nextModel) {
+  const rows = [...document.querySelectorAll('#model-list .model-option')];
+  const findInRows = (p, m) => rows.findIndex((row) => row.dataset.provider === p && row.dataset.model === m);
+  let a = findInRows(prevProvider, prevModel), b = findInRows(nextProvider, nextModel);
+  if (a >= 0 && b >= 0 && a !== b) return b > a ? 1 : -1;
+  a = favorites.findIndex((f) => f.provider === prevProvider && f.model === prevModel);
+  b = favorites.findIndex((f) => f.provider === nextProvider && f.model === nextModel);
+  if (a >= 0 && b >= 0 && a !== b) return b > a ? 1 : -1;
+  if (prevProvider === nextProvider) {
+    const list = catalogs.get(nextProvider) ?? [];
+    a = list.indexOf(prevModel);
+    b = list.indexOf(nextModel);
+    if (a >= 0 && b >= 0 && a !== b) return b > a ? 1 : -1;
+  }
+  return 1;
+}
 function drawPickerLabel() {
+  // Don't interrupt an in-flight model switch slide when async refreshThinking() finishes shortly after for the same model.
+  if (activeModelAnim && drawnLabel.model === selectedModel && drawnLabel.provider === selectedProvider) {
+    pendingLabelRedraw = true;
+    return;
+  }
+  if (activeModelAnim) { activeModelAnim.cancel(); activeModelAnim = null; }
+  pendingLabelRedraw = false;
   const before = activeModel.lastElementChild?.getBoundingClientRect().width ?? 0;
   const level = typeof currentReasoningLabel === 'function' ? currentReasoningLabel() : '';
+  if (selectedModel && typeof currentReasoningLabel === 'function') {
+    writeStore('relay.model.v1', { provider: selectedProvider, model: selectedModel, qualifier: level });
+  }
+  const prevLabel = drawnLabel;
   renderModelLabel(activeModel, selectedModel, level ? ' ' + level : '', selectedProvider);
   const text = activeModel.lastElementChild;
   if (text && activeModel.querySelector('.model-logo, .model-logo-icon, .model-logo-letter')) text.firstChild.textContent = shortModelName(text.firstChild.textContent);
   // A tag just switched on is uncovered as the label widens; a new model's label simply appears.
   const tags = [...activeModel.querySelectorAll('.model-tag')];
-  const entering = drawnLabel.model === selectedModel && drawnLabel.provider === selectedProvider ? tags.filter(tag => !drawnLabel.tags.includes(tag.dataset.tag)) : [];
-  drawnLabel = { model: selectedModel, provider: selectedProvider, tags: tags.map(tag => tag.dataset.tag) };
-  if (text && entering.length && before && !reducedMotion()) {
-    entering.forEach(tag => tag.classList.add('tag-enter'));
-    labelSlide = slideLabel(text, before, text.getBoundingClientRect().width);
-    labelSlide.onfinish = () => { labelSlide = null; };
+  const sameModel = prevLabel.model === selectedModel && prevLabel.provider === selectedProvider;
+  const entering = sameModel ? tags.filter(tag => !prevLabel.tags.includes(tag.dataset.tag)) : [];
+  const effortNode = text?.querySelector('[class^="effort-"]') ?? null;
+  const effortText = effortNode?.textContent ?? '';
+  const effortClass = effortNode?.className ?? '';
+  const effortValue = typeof thinkingLevel !== 'undefined' && thinkingLevel && !thinkingLevel.disabled ? thinkingLevel.value : '';
+  const effortIndex = typeof reasoningLevels !== 'undefined' && Array.isArray(reasoningLevels) ? reasoningLevels.indexOf(effortValue) : -1;
+  const newWidth = effortNode ? Math.ceil(effortNode.getBoundingClientRect().width) + 4 : 0;
+  const newHtml = activeModel.innerHTML;
+  const newTotalWidth = Math.ceil(activeModel.getBoundingClientRect().width) + 4;
+  drawnLabel = { model: selectedModel, provider: selectedProvider, tags: tags.map(tag => tag.dataset.tag), effortText, effortClass, effortIndex, effortWidth: newWidth, html: newHtml, totalWidth: newTotalWidth };
+  if (!prevLabel.model && selectedModel && !reducedMotion()) {
+    // First model load on startup: reveal icon, model name, effort, and tags smoothly from the left.
+    activeModel.animate([
+      { opacity: 0, transform: 'translateX(-12px)', clipPath: 'inset(0 100% 0 0)' },
+      { opacity: 1, transform: 'translateX(0)', clipPath: 'inset(0 0% 0 0)' },
+    ], { duration: 420, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+  } else if (!sameModel && prevLabel.model && prevLabel.html && prevLabel.html !== newHtml && !reducedMotion()) {
+    // Whole model label (icon + name + effort + tags) slides smoothly up/down together according to list order.
+    const dir = modelListDirection(prevLabel.provider, prevLabel.model, selectedProvider, selectedModel);
+    const oldWidth = prevLabel.totalWidth || newTotalWidth;
+    const slot = document.createElement('span');
+    slot.className = 'model-switch-slot';
+    const oldWrap = document.createElement('span');
+    oldWrap.className = 'model-switch-item effort-leaving';
+    oldWrap.innerHTML = prevLabel.html;
+    const newWrap = document.createElement('span');
+    newWrap.className = 'model-switch-item effort-entering';
+    while (activeModel.firstChild) newWrap.append(activeModel.firstChild);
+    slot.append(oldWrap, newWrap);
+    activeModel.append(slot);
+    const timing = { duration: 360, easing: 'cubic-bezier(.22, .9, .32, 1)', fill: 'forwards' };
+    if (oldWidth && newTotalWidth && Math.abs(oldWidth - newTotalWidth) > 0.5) {
+      slot.animate([{ width: oldWidth + 'px' }, { width: newTotalWidth + 'px' }], timing);
+    }
+    oldWrap.animate([
+      { transform: 'translateY(0%)', opacity: 1 },
+      { transform: `translateY(${-dir * 85}%)`, opacity: 0 },
+    ], timing);
+    const enterAnim = newWrap.animate([
+      { transform: `translateY(${dir * 85}%)`, opacity: 0 },
+      { transform: 'translateY(0%)', opacity: 1 },
+    ], timing);
+    activeModelAnim = enterAnim;
+    enterAnim.onfinish = () => {
+      if (activeModelAnim === enterAnim) activeModelAnim = null;
+      if (slot.isConnected) {
+        while (newWrap.firstChild) activeModel.insertBefore(newWrap.firstChild, slot);
+        slot.remove();
+      }
+      if (pendingLabelRedraw) {
+        pendingLabelRedraw = false;
+        const latestLevel = typeof currentReasoningLabel === 'function' ? currentReasoningLabel() : '';
+        if (latestLevel !== level) drawPickerLabel();
+      }
+    };
+    enterAnim.oncancel = () => { if (activeModelAnim === enterAnim) activeModelAnim = null; };
+  } else if (sameModel && effortNode && prevLabel.effortText && prevLabel.effortText !== effortText && !reducedMotion()) {
+    // Medium -> High (down the list): old Medium slides up (-105%), High slides in from below (+105% -> 0).
+    // Medium -> Low (up the list): old Medium slides down (+105%), Low slides in from above (-105% -> 0).
+    const dir = (effortIndex >= 0 && prevLabel.effortIndex >= 0 && effortIndex !== prevLabel.effortIndex)
+      ? (effortIndex > prevLabel.effortIndex ? 1 : -1) : 1;
+    const oldWidth = prevLabel.effortWidth || newWidth;
+    const slot = document.createElement('span');
+    slot.className = 'effort-slot';
+    const oldSpan = document.createElement('span');
+    oldSpan.className = prevLabel.effortClass + ' effort-leaving';
+    oldSpan.textContent = prevLabel.effortText;
+    effortNode.classList.add('effort-entering');
+    effortNode.replaceWith(slot);
+    slot.append(oldSpan, effortNode);
+    const timing = { duration: 300, easing: 'cubic-bezier(.22, .9, .32, 1)', fill: 'forwards' };
+    if (oldWidth && newWidth && Math.abs(oldWidth - newWidth) > 0.5) {
+      slot.animate([{ width: oldWidth + 'px' }, { width: newWidth + 'px' }], timing);
+    }
+    oldSpan.animate([
+      { transform: 'translateY(0%)', opacity: 1 },
+      { transform: `translateY(${-dir * 85}%)`, opacity: 0 },
+    ], timing);
+    const enterAnim = effortNode.animate([
+      { transform: `translateY(${dir * 85}%)`, opacity: 0 },
+      { transform: 'translateY(0%)', opacity: 1 },
+    ], timing);
+    enterAnim.onfinish = () => {
+      effortNode.classList.remove('effort-entering');
+      if (slot.isConnected) slot.replaceWith(effortNode);
+    };
+  } else if (text && entering.length && !reducedMotion()) {
+    const timing = { duration: 360, easing: 'cubic-bezier(.22, 1, .36, 1)' };
+    entering.forEach((tag) => {
+      const w = Math.ceil(tag.getBoundingClientRect().width);
+      const ml = getComputedStyle(tag).marginLeft;
+      tag.style.overflow = 'hidden';
+      tag.classList.add('tag-enter');
+      labelSlide = tag.animate([
+        { width: '0px', marginLeft: '0px', opacity: 0 },
+        { width: w + 'px', marginLeft: ml, opacity: 1 },
+      ], timing);
+      const clean = () => { tag.style.overflow = ''; if (labelSlide) labelSlide = null; };
+      labelSlide.onfinish = clean;
+      labelSlide.oncancel = clean;
+    });
   }
   const display = modelDisplay(selectedModel, selectedProvider).label;
   modelPicker.title = selectedModel ? `${providerInfo[selectedProvider]?.name ?? selectedProvider}: ${display} (Ctrl+M)` : 'Choose model (Ctrl+M)';
@@ -545,8 +685,9 @@ function chooseModel(name, provider = selectedProvider) {
     if (owner) owner.assign({ provider, model: name });
     else try { currentConversation.assignedModel = { provider, model: name }; } catch { /* chat state not ready yet */ }
   }
-  updatePickerLabel();
+  // Dispatch change first so refreshThinking() clears the previous model's thinkingLevel before drawPickerLabel() renders the new model.
   modelPicker.dispatchEvent(new Event('change'));
+  updatePickerLabel();
   if (modelMenu.matches(':popover-open')) renderModelList();
 }
 
@@ -939,6 +1080,12 @@ async function refreshProviders(force = false) {
   }
   if (selectedModel) updatePickerLabel();
   if (modelMenu.matches(':popover-open')) renderRail();
+  if (connectedProviders.includes('openrouter') && !catalogs.has('openrouter')) {
+    void loadCatalog('openrouter').then(() => {
+      if (selectedProvider === 'openrouter') updatePickerLabel();
+      if (modelMenu.matches(':popover-open')) void renderModelList();
+    }).catch(() => {});
+  }
   if (typeof loadReferencePrices === 'function') loadReferencePrices();
   return connectedProviders;
 }
@@ -966,7 +1113,8 @@ function positionMenu(anchor = menuAnchor) {
   modelMenu.style.left = Math.max(8, Math.min(bounds.left, innerWidth - width - 8)) + 'px';
   const spaceAbove = Math.max(0, bounds.top - safeTop - 8);
   const spaceBelow = Math.max(0, innerHeight - bounds.bottom - 16);
-  const above = spaceAbove > spaceBelow;
+  // Prefer opening below only when there is enough room for the full menu (including Fast mode); otherwise flip above.
+  const above = spaceBelow < 440 && spaceAbove > spaceBelow;
   modelMenu.style.top = above ? 'auto' : bounds.bottom + 8 + 'px';
   modelMenu.style.bottom = above ? innerHeight - bounds.top + 8 + 'px' : 'auto';
   modelMenu.style.maxHeight = (above ? spaceAbove : spaceBelow) + 'px';
@@ -1019,7 +1167,7 @@ refreshButton.addEventListener('click', async () => {
     await renderModelList();
   } finally { refreshButton.disabled = false; }
 });
-document.getElementById('open-download').addEventListener('click', () => {
+document.getElementById('open-download')?.addEventListener('click', () => {
   modelMenu.hidePopover();
   openSettings('ollama');
   downloadName.focus();
@@ -1120,7 +1268,8 @@ cancelDownload.addEventListener('click', () => {
   aiService.cancelPull(downloadId);
 });
 
-// Restore the last model, falling back to a sensible local default.
+// Wait for providers to load, then restore the last model and reveal it smoothly from the left together with its effort and tags.
+activeModel.textContent = '';
 const restoringModel = (async () => {
   const saved = readStore('relay.model.v1', null);
   await refreshProviders();

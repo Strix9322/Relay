@@ -474,3 +474,17 @@ html body [data-float]:not([hidden]) { position: fixed !important; inset: calc(v
 .update-pop-error[hidden] { display: none; }
 .update-pop-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .update-pop-foot .action-button { height: 32px; padding: 0 13px; font-size: 12.5px; border-radius: 8px; }
+
+/* Downloads, laid out like Chrome's: one row per file, the state under its name, "Show all downloads" at the bottom. */
+.downloads-pop { padding: 6px; }
+.downloads-list { max-height: 360px; overflow-y: auto; scrollbar-width: none; }
+.download { padding: 9px 8px; }
+.download:hover { background: var(--surface-hover); }
+.download > i { font-size: 22px; width: 24px; color: #7aa2ff; }
+.download .download-text small[data-state='interrupted'], .download .download-text small[data-state='cancelled'] { color: #ff8a8a; }
+.download .download-actions .icon-button { width: 28px; height: 28px; border-radius: 50%; }
+.download:not(:hover) .download-actions .icon-button:last-child:not(:only-child) { opacity: 0; }
+.downloads-empty { margin: 0; padding: 12px 8px; color: var(--text-muted); }
+.downloads-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; padding: 9px 8px 3px; border-top: 1px solid var(--line-strong); }
+.downloads-foot .link-button { font-size: 13px !important; color: var(--text, #f2f2f2) !important; }
+.downloads-foot #downloads-clear { color: var(--text-muted) !important; font-size: 12px !important; }
