@@ -74,6 +74,8 @@ function readSavedTunnel() {
     const raw = JSON.parse(fs.readFileSync(TUNNEL_STATE, 'utf8'));
     // A session of the user's own tunnel: its address is the saved one and nothing is left running to check.
     if (raw?.stable === true && typeof raw?.host === 'string' && STABLE_HOST.test(raw.host) && Number.isInteger(raw?.port)) return raw;
+    // A session on the local network or Tailscale: nothing runs besides this app, the phone reconnects to the same address and port.
+    if ((raw?.mode === 'tailscale' || raw?.mode === 'lan') && typeof raw?.key === 'string' && Number.isInteger(raw?.lanPort) && raw.lanPort > 0) return raw;
     if (
       Number.isInteger(raw?.pid) &&
       raw.pid > 0 &&
@@ -222,6 +224,8 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
   const expires = Date.now() + 120000;
   const lan = address && new WebSocketServer({ host: address, port: restored?.lanPort || 0, path: '/mobile', maxPayload: 65536 });
   const shared = restored?.shared || randomBytes(32).toString('base64');
+  let lanUp = false;
+  lan?.on('listening', () => { lanUp = true; });
   lan?.on('error', () => {}); // The tunnel remains available if the interface disappears.
   server.on('connection', (socket) => connect(socket, false));
   lan?.on('connection', (socket) => connect(socket, true));
@@ -394,6 +398,10 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
   return {
     server,
     ticket,
+    // False when the Wi-Fi or Tailscale listener is gone (the adapter went down), so the watchdog can bring it back.
+    get lanAlive() {
+      return !lanUp || Boolean(lan.address());
+    },
     get lan() {
       const port = lan?.address()?.port;
       return port ? { address, port, shared } : undefined;
@@ -474,10 +482,11 @@ function attachMobile(parent, pagePath) {
   function startMobile(action, restored = null) {
     if (link || !['lan', 'tunnel', 'tailscale'].includes(action)) return;
     const address = action === 'tailscale' ? tailscaleAddress() : localAddress();
+    // While restoring, a missing adapter is not an error to show: the watchdog tries again every few seconds.
     if (action === 'tailscale' && !address)
-      return send({ error: 'Tailscale is not running on this computer. Start it and sign in, then try again.' });
+      return restored ? undefined : send({ error: 'Tailscale is not running on this computer. Start it and sign in, then try again.' });
     if (action === 'lan' && !address)
-      return send({ error: 'No local network. Connect to Wi-Fi or use Cloudflare.' });
+      return restored ? undefined : send({ error: 'No local network. Connect to Wi-Fi or use Cloudflare.' });
     let cancelTunnelWatch,
       timer,
       fallback,
@@ -518,7 +527,11 @@ function attachMobile(parent, pagePath) {
           clearTimeout(fallback);
           clearTimeout(timer);
           const cur = readSavedTunnel();
-          if (cur && sessionInfo?.key) {
+          if (sessionInfo?.key && (action === 'lan' || action === 'tailscale')) {
+            // Replaces an older Cloudflare session, whose process would otherwise keep running unused.
+            if (cur?.pid) { try { process.kill(cur.pid); } catch { /* gone */ } }
+            saveTunnel({ mode: action, port: 0, ...sessionInfo });
+          } else if (cur && sessionInfo?.key) {
             saveTunnel({ ...cur, ...sessionInfo });
           }
         },
@@ -601,7 +614,7 @@ function attachMobile(parent, pagePath) {
   contents.on('did-finish-load', () => {
     if (!trusted() || link) return;
     const saved = readSavedTunnel();
-    if (saved?.key) startMobile('tunnel', saved);
+    if (saved?.key) startMobile(saved.mode || 'tunnel', saved);
   });
 
   // A paired phone must not depend on nothing having gone wrong: if the server it talks to is gone (closed by an error, a reload of the window),
@@ -610,16 +623,16 @@ function attachMobile(parent, pagePath) {
   const watch = setInterval(() => {
     if (!trusted()) return;
     // A WebSocketServer has no 'listening' flag: it is up while it has an address.
-    if (link && link.server.address()) { deadSince = 0; return; }
+    if (link && link.server.address() && link.lanAlive) { deadSince = 0; return; }
     if (link) {
       deadSince ||= Date.now();
       if (Date.now() - deadSince < 20000) return;
-      mobileLog('watchdog: the server is not listening, restarting it');
+      mobileLog('watchdog: the server or its Wi-Fi/Tailscale listener is not listening, restarting it');
       deadSince = 0;
       close?.(false);
     }
     const saved = readSavedTunnel();
-    if (!link && saved?.key) { mobileLog('watchdog: restoring the saved session'); startMobile('tunnel', saved); }
+    if (!link && saved?.key) { mobileLog('watchdog: restoring the saved session'); startMobile(saved.mode || 'tunnel', saved); }
   }, 15000);
   watch.unref?.();
   contents.once('destroyed', () => clearInterval(watch));
