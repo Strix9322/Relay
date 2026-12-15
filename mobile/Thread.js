@@ -785,7 +785,7 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
       imageCardNames.size > 0 ||
       (item.files || []).some((name) => /\.(png|jpe?g|gif|webp)$/i.test(name) && localImages?.[name]);
     return (
-      <MessageEnter role="user" live={live} style={{ alignSelf: 'flex-end', maxWidth: '88%', alignItems: 'flex-end', gap: 6 }}>
+      <MessageEnter role="user" live={live} style={{ alignSelf: 'flex-end', maxWidth: '88%', alignItems: 'flex-end', gap: 6, opacity: item.queued ? 0.6 : 1 }}>
         {hasImages && (
           <UserImages cards={item.cards} files={item.files} localImages={localImages} fetchPart={fetchPart} />
         )}
@@ -811,6 +811,7 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
             )}
           </View>
         )}
+        {item.queued && <Label size={11} color={t.muted}>Queued · sent when the agent is ready</Label>}
       </MessageEnter>
     );
   }

@@ -21,6 +21,7 @@ function sameRow(a, b) {
     a.key !== b.key ||
     a.stats !== b.stats ||
     a.fromMobile !== b.fromMobile ||
+    a.queued !== b.queued ||
     a.note !== b.note ||
     (a.widgets?.length || 0) !== (b.widgets?.length || 0) ||
     (a.visuals?.length || 0) !== (b.visuals?.length || 0)

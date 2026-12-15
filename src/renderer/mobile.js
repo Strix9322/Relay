@@ -318,9 +318,9 @@
         rows.push(row(activeTurn.outgoing));
       else if (!activeTurn.outgoing && pendingText.has(activeTurn))
         rows.push({ role: 'user', text: pendingText.get(activeTurn) });
-      rows.push(live(activeTurn));
-      // Messages sent while the answer is being written (not yet part of the history) stand under it.
+      // Messages sent while the answer is being written (not yet part of the history) stand under the message, above the working row (the live row stays last).
       for (const item of activeTurn.queue ?? []) rows.push({ role: 'user', key: 'queued-' + item.token, text: item.typed || item.text, queued: true });
+      rows.push(live(activeTurn));
       follow(activeTurn, currentConversation);
     } else {
       const tasks = tasksList();
