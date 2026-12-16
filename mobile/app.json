@@ -2,7 +2,7 @@
   "expo": {
     "name": "Relay",
     "slug": "relay-mobile",
-    "version": "0.1.34",
+    "version": "0.1.35",
     "icon": "./icon.png",
     "backgroundColor": "#000000",
     "userInterfaceStyle": "dark",
@@ -12,17 +12,14 @@
       "backgroundColor": "#000000"
     },
     "android": {
-      "versionCode": 24,
+      "versionCode": 25,
       "backgroundColor": "#000000",
       "adaptiveIcon": {
         "foregroundImage": "./icon.png",
         "backgroundColor": "#000000"
       },
       "softwareKeyboardLayoutMode": "resize",
-      "package": "app.relay.workspace.mobile",
-      "blockedPermissions": [
-        "android.permission.RECORD_AUDIO"
-      ]
+      "package": "app.relay.workspace.mobile"
     },
     "ios": {
       "bundleIdentifier": "app.relay.workspace.mobile"
@@ -33,7 +30,7 @@
         {
           "photosPermission": "Wybieraj zdjęcia do wysłania w Relay.",
           "cameraPermission": "Zeskanuj kod QR wyświetlony przez Relay na komputerze.",
-          "microphonePermission": false
+          "microphonePermission": "Dyktuj wiadomości w Relay."
         }
       ],
       [
@@ -53,7 +50,15 @@
       ],
       "expo-sharing",
       "./with-downloads.cjs",
-      "./with-cleartext.cjs"
+      "./with-cleartext.cjs",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Dyktuj wiadomości w Relay.",
+          "recordAudioAndroid": true,
+          "enableBackgroundPlayback": false
+        }
+      ]
     ]
   }
 }

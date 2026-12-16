@@ -239,6 +239,7 @@ export function useRelay(input) {
         }
         else if(msg.widget||msg.widgetCall||msg.widgetAsk)widgetBus.emit(msg);
         else if(msg.ack)handle.ack?.(msg);
+        else if(msg.transcript)handle.transcript?.(msg.transcript);
         else if(msg.settings)setSettings(msg.settings);
         else if(msg.folders)setFolders(msg.folders);
         else if(msg.favorite)setModels(prev=>prev?.map(m=>m.provider===msg.favorite.provider&&m.model===msg.favorite.model?{...m,favorite:msg.favorite.enabled}:m));
@@ -363,6 +364,41 @@ export function useRelay(input) {
     [writeDraft, chat?.session],
   );
   const dismiss = useCallback(() => setError(''), []);
+  const fail = useCallback((message) => setError(message), []);
+  // A recording from the microphone button goes to the computer like an attachment; it answers with the text Groq Whisper heard.
+  const dictate = useCallback(async (uri) => {
+    const connection = socket.current;
+    if (!chat?.session || !chat.context || !connection) {
+      setError('Restart Relay on your computer.');
+      return '';
+    }
+    try {
+      const upload = await transfer(connection, chat, [{ uri, name: 'dictation.m4a', mime: 'audio/mp4', size: 0 }], () => {});
+      let language = '';
+      try { language = (Intl.DateTimeFormat().resolvedOptions().locale || '').slice(0, 2).toLowerCase(); } catch {}
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => done(Error('The computer did not answer in time.')), 100000);
+        function done(error, text) {
+          clearTimeout(timer);
+          if (connection.transcript === listen) connection.transcript = null;
+          if (connection.cancel === cancel) connection.cancel = null;
+          if (error) reject(error);
+          else resolve(text);
+        }
+        const cancel = (message) => done(Error(message));
+        const listen = (result) => {
+          if (result.id === upload) result.error ? done(Error(result.error)) : done(null, (result.text || '').trim());
+        };
+        connection.transcript = listen;
+        connection.cancel = cancel;
+        if (socket.current !== connection || connection.ws.readyState !== 1) return done(Error('Disconnected'));
+        connection.send({ type: 'dictate', session: chat.session, context: chat.context, upload, language });
+      });
+    } catch (e) {
+      setError(e.message);
+      return '';
+    }
+  }, [chat]);
   const submit = useCallback(async () => {
     const text = getDraft().trim();
     if (pending || (!text && !files.length) || !chat?.model || status) return;
@@ -416,6 +452,8 @@ export function useRelay(input) {
       subscribeDraft,
       setDraft,
       dismiss,
+      dictate,
+      fail,
     }),
     [
       chat,
@@ -445,6 +483,8 @@ export function useRelay(input) {
       subscribeDraft,
       setDraft,
       dismiss,
+      dictate,
+      fail,
     ],
   );
 }

@@ -104,6 +104,9 @@ function saveTunnel(info) {
 
 // While a phone is linked the computer is kept from sleeping (the screen may still turn off): a sleeping computer drops the phone and the tunnel.
 let wakeId = null;
+// Turns a recording from the phone's microphone into text (Groq Whisper with the computer's key); set by ai.cjs.
+let dictation = null;
+function setMobileDictation(fn) { dictation = fn; }
 function keepAwake(on) {
   try {
     const { powerSaveBlocker } = require('electron');
@@ -298,6 +301,23 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
           const ack=upload.receive(msg);
           if(ack) socket.writeFrame(JSON.stringify(ack));
         } catch(e){ invalid(e.message); }
+        return;
+      }
+      if (type === 'dictate') {
+        if (Date.now() < (next.get(type) || 0)) return invalid('Poczekaj chwilę.');
+        next.set(type, Date.now() + 1000);
+        let files;
+        try { files = upload.take(msg); } catch (e) { return invalid(e.message); }
+        const audio = files[0];
+        const id = msg.upload;
+        const reply = (body) => { if (phone === socket && socket.readyState === 1) socket.writeFrame(JSON.stringify({ transcript: { id, ...body } })); };
+        if (files.length !== 1 || !/^audio\//.test(audio.mime) || audio.bytes.length < 500) return reply({ error: 'The recording is not valid.' });
+        if (!dictation) return reply({ error: 'Update Relay on the computer to dictate from the phone.' });
+        const language = typeof msg.language === 'string' && /^[a-z]{2}$/.test(msg.language) ? msg.language : 'auto';
+        dictation(audio.bytes, { mime: audio.mime, name: audio.name, language }).then(
+          (result) => reply({ text: String(result?.text ?? '') }),
+          (error) => reply({ error: error?.message || 'Speech recognition failed.' }),
+        );
         return;
       }
       if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'rename', 'model', 'send', 'stop', 'approve', 'answer', 'widget'].includes(type))
@@ -662,4 +682,4 @@ function attachMobile(parent, pagePath) {
     startMobile(action);
   });
 }
-module.exports = { attachMobile, mobileServer };
+module.exports = { attachMobile, mobileServer, setMobileDictation };

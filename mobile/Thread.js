@@ -37,6 +37,7 @@ import Plus from 'lucide-react-native/icons/plus';
 import Reply from 'lucide-react-native/icons/reply';
 import Retry from 'lucide-react-native/icons/refresh-cw';
 import Square from 'lucide-react-native/icons/square';
+import DictateButton from './Dictation';
 import Terminal from 'lucide-react-native/icons/terminal';
 import X from 'lucide-react-native/icons/x';
 import { ComposerInfo, LimitPopover } from './ComposerInfo';
@@ -1115,6 +1116,16 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
   const initialDraft = React.useMemo(() => relay.getDraft(), [relay.getDraft]);
   const lastTyped = useRef(initialDraft);
   useLayoutEffect(() => { lastTyped.current = initialDraft; }, [relay.getDraft, initialDraft]);
+  // Dictated text is added to what is in the field; the field is drawn again with the new text (it is not a controlled input).
+  const [spoken, setSpoken] = useState(null);
+  const spokenHere = spoken?.key === threadKey ? spoken : null;
+  const addSpoken = useCallback((text) => {
+    const current = relay.getDraft();
+    const next = (current && !/\s$/.test(current) ? current + ' ' : current) + text;
+    relay.setDraft(next);
+    lastTyped.current = next;
+    setSpoken((prev) => ({ key: threadKey, n: (prev?.n || 0) + 1, text: next }));
+  }, [relay, threadKey]);
   useLayoutEffect(() => {
     if (draftState !== 'empty' || relay.getDraft() || !lastTyped.current) return;
     lastTyped.current = '';
@@ -1435,14 +1446,14 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                   <Plus color={t.text} size={30} />
                 </Tap>
                 <TextInput
-                  key={threadKey}
+                  key={spokenHere ? threadKey + ':' + spokenHere.n : threadKey}
                   ref={inputRef}
                   underlineColorAndroid="transparent"
                   cursorColor={t.text}
                   selectionColor={t.accent + '55'}
                   multiline
                   maxLength={4000}
-                  defaultValue={initialDraft}
+                  defaultValue={spokenHere ? spokenHere.text : initialDraft}
                   onChangeText={(text) => {
                     lastTyped.current = text;
                     relay.setDraft(text);
@@ -1494,6 +1505,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                     <ChevronDown size={16} color={t.muted} />
                   </View>
                 </Tap>
+                <DictateButton t={t} relay={relay} onText={addSpoken} disabled={!!relay.status || relay.pending} />
                 <PopScale trigger={chat.busy && !enabled ? 'busy' : resumable ? 'resume' : 'send'}>
                   <Tap
                     label={chat.busy && !enabled ? 'Stop' : resumable ? 'Continue' : 'Send'}

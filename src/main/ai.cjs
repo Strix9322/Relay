@@ -486,6 +486,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
   let widgetHost = null;
   const cliAgents = createCliAgents({ describeWidget: (name) => widgetHost.describe(name) });
   attachStt(contents, pagePath, cliAgents, providers);
+  // The phone's microphone button: its recording is written out by Groq Whisper with the key saved in Settings → Voice.
+  require('./mobile.cjs').setMobileDictation((bytes, { mime, name, language }) =>
+    providers.transcribeGroq(bytes, language, AbortSignal.timeout(90000), { mime, name: /\.(m4a|mp4|aac|wav|ogg|webm|mp3|flac)$/i.test(name) ? name : 'dictation.m4a' }));
   widgetHost = createWidgetHost({ start: cliAgents.controlSession, approve: async ({ server, tool, args }) => {
     const { dialog, BrowserWindow } = require('electron');
     const answer = await dialog.showMessageBox(BrowserWindow.fromWebContents(contents), { type: 'question', buttons: ['Allow', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,

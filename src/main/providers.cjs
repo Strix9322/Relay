@@ -438,13 +438,14 @@ function createProviders() {
     return Boolean(key);
   }
 
-  async function transcribeGroq(data, language, signal) {
+  // A recording from Relay's dictation (WAV) or from the phone's microphone (M4A); Groq reads the format from the file name.
+  async function transcribeGroq(data, language, signal, { mime = 'audio/wav', name = 'dictation.wav' } = {}) {
     const key = await readStoredKey('groq');
     if (!key) throw new Error('Add a Groq API key in Settings → Voice first.');
     if (data.length > 25_000_000) throw new Error('Groq Whisper accepts recordings up to 25 MB.');
 
     const form = new FormData();
-    form.set('file', new Blob([data], { type: 'audio/wav' }), 'dictation.wav');
+    form.set('file', new Blob([data], { type: mime }), name);
     form.set('model', 'whisper-large-v3-turbo');
     form.set('response_format', 'json');
     if (language !== 'auto') form.set('language', language);
