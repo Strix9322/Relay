@@ -481,8 +481,8 @@
       return snapshot();
     }
     // A chat opened with "+" on the phone does not exist here yet: it is made now, with the first message.
+    // As on the computer, the chat that is answering keeps going in its own tab while the new one starts.
     if (type === 'send' && session === '__new__') {
-      if (activeTurn) return error('Poczekaj na zakończenie bieżącej odpowiedzi na komputerze.');
       const previous = currentConversation;
       if (typeof window !== 'undefined' && typeof window.relayTabs?.open === 'function') {
         window.relayTabs.open('code');

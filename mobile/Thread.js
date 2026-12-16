@@ -604,6 +604,59 @@ const inlineMd = (t, tokens, fallback, depth = 0) =>
         );
       });
 
+// The blocks inside a list item or a quote: text, paragraphs, code and lists nested in them (with their own markers, indented).
+function MdInner({ t, blocks, fallback, muted, depth = 0 }) {
+  const size = muted ? 14.5 : 15;
+  const lineHeight = muted ? 20 : 20.5;
+  if (!blocks?.length) return <Label selectable muted={muted} size={size} style={{ lineHeight }}>{fallback}</Label>;
+  return (
+    <View style={{ gap: 3 }}>
+      {blocks.map((block, i) => {
+        if (block.type === 'space' || block.type === 'checkbox') return null;
+        if (block.type === 'list') return <MdList key={i} t={t} list={block} depth={depth + 1} muted={muted} />;
+        if (block.type === 'code')
+          return (
+            <Label key={i} selectable size={13} style={{ fontFamily: 'monospace', padding: 11, backgroundColor: t.card, borderRadius: 10, lineHeight: 19 }}>
+              {block.text}
+            </Label>
+          );
+        if (block.type === 'blockquote')
+          return (
+            <View key={i} style={{ borderLeftWidth: 3, borderLeftColor: t.line, paddingLeft: 10 }}>
+              <MdInner t={t} blocks={block.tokens} fallback={block.text || block.raw} muted depth={depth} />
+            </View>
+          );
+        return (
+          <Label key={i} selectable muted={muted} size={block.type === 'heading' ? 16.5 : size} strong={block.type === 'heading'} style={{ lineHeight }}>
+            {inlineMd(t, block.tokens, block.text || block.raw)}
+          </Label>
+        );
+      })}
+    </View>
+  );
+}
+
+function MdList({ t, list, depth = 0, muted }) {
+  const start = Number(list.start) || 1;
+  return (
+    <View style={{ gap: 3 }}>
+      {list.items.map((item, k) => {
+        const marker = item.task ? (item.checked ? '☑' : '☐') : list.ordered ? start + k + '.' : depth % 2 ? '◦' : '•';
+        return (
+          <View key={k} style={{ flexDirection: 'row' }}>
+            <Label muted={muted} size={15} style={{ lineHeight: 20.5, minWidth: list.ordered ? 24 : 17, paddingRight: 5 }}>
+              {marker}
+            </Label>
+            <View style={{ flex: 1 }}>
+              <MdInner t={t} blocks={item.tokens} fallback={item.text} muted={muted} depth={depth} />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 const MdBlock = memo(
   function MdBlock({ part, live }) {
     const t = useTheme();
@@ -636,9 +689,7 @@ const MdBlock = memo(
       return (
         <BlockFade live={live}>
           <View style={{ borderLeftWidth: 3, borderLeftColor: t.line, paddingLeft: 12, paddingVertical: 2 }}>
-            <Label selectable muted size={14.5} style={{ lineHeight: 20 }}>
-              {inlineMd(t, part.tokens, part.text || part.raw)}
-            </Label>
+            <MdInner t={t} blocks={part.tokens} fallback={part.text || part.raw} muted />
           </View>
         </BlockFade>
       );
@@ -729,13 +780,8 @@ const MdBlock = memo(
     }
     if (part.type === 'list')
       return (
-        <BlockFade live={live} style={{ gap: 2 }}>
-          {part.items.map((item, k) => (
-            <Label key={k} selectable size={15} style={{ lineHeight: 20.5 }}>
-              {part.ordered ? Number(part.start) + k + '.  ' : '•   '}
-              {inlineMd(t, item.tokens, item.text)}
-            </Label>
-          ))}
+        <BlockFade live={live}>
+          <MdList t={t} list={part} />
         </BlockFade>
       );
     return (
