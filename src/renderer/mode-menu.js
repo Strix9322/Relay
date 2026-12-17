@@ -86,5 +86,8 @@
     else if (event.key === 'Escape') { menu.hidePopover(); select.focus(); }
   });
   select.addEventListener('change', sync);
+  // The arrow of the button turns over while the menu is open, like the one of the folder picker.
+  select.setAttribute('aria-expanded', 'false');
+  menu.addEventListener('toggle', (event) => select.setAttribute('aria-expanded', String(event.newState === 'open')));
   sync();
 })();

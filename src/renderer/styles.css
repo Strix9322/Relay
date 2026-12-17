@@ -3400,7 +3400,7 @@ main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) .composer
 #agent-mode, #agent-mode::picker(select) { appearance: base-select; }
 #agent-mode { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; }
 #agent-mode::picker-icon { width: 11px; height: 11px; content: ''; background: currentColor; mask: url('../../logos/caret.svg') center / contain no-repeat; transition: transform 260ms cubic-bezier(.2, .8, .2, 1); }
-#agent-mode:open::picker-icon { transform: rotate(180deg); }
+#agent-mode:open::picker-icon, #agent-mode[aria-expanded='true']::picker-icon { transform: rotate(180deg); }
 #agent-mode::picker(select) { position-area: block-end span-inline-start; position-try-fallbacks: block-start span-inline-start; margin: 4px 0; padding: 5px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-2); color: var(--text, #f2f2f2); box-shadow: 0 10px 28px rgb(0 0 0 / 40%); }
 #agent-mode option { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 4px 10px; border-radius: 7px; font-size: 13px; }
 #agent-mode option:hover, #agent-mode option:focus-visible { background: var(--surface-hover); outline: none; }
