@@ -749,6 +749,20 @@ function attachBrowser(window, pagePath) {
     return { clicked: true, label: target.label, url: target.url };
   }
 
+  // Input events need the page to have keyboard focus, but taking it from the app moves the caret out of
+  // the chat box the person may be typing in. When the app had focus, it gets it back right after the action.
+  let focusBack = null;
+  function focusPage(page) {
+    const hadApp = !page.isFocused() && !contents.isDestroyed() && contents.isFocused();
+    page.focus();
+    if (!hadApp && !focusBack) return;
+    clearTimeout(focusBack);
+    focusBack = setTimeout(() => {
+      focusBack = null;
+      if (!contents.isDestroyed() && !window.isDestroyed() && window.isFocused()) contents.focus();
+    }, 120);
+  }
+
   // ----- Pointer-level control: works on any element, like a person using the mouse. -----
   function activeView() {
     const page = view?.webContents;
@@ -964,7 +978,7 @@ function attachBrowser(window, pagePath) {
     if (!['left', 'right', 'middle'].includes(button)) button = 'left';
     const glide = await showPointer(page, x, y, { click: true });
     await delay(glide + 90, undefined, { signal });
-    page.focus();
+    focusPage(page);
     const mods = (Array.isArray(modifiers) ? modifiers : []).map((mod) => String(mod).toLowerCase()).filter((mod) => ['shift', 'control', 'alt', 'meta'].includes(mod));
     page.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), modifiers: mods });
     for (let count = 1; count <= (double ? 2 : 1); count++) {
@@ -991,7 +1005,7 @@ function attachBrowser(window, pagePath) {
     [x, y] = pointInView(x, y);
     const glide = await showPointer(page, x, y);
     await delay(glide + 70, undefined, { signal });
-    page.focus();
+    focusPage(page);
     // A few intermediate moves, because menus and tooltips react to a moving pointer. The DevTools
     // protocol moves the pointer reliably even when the window is not focused.
     const debug = page.debugger;
@@ -1026,7 +1040,7 @@ function attachBrowser(window, pagePath) {
     const count = Math.max(4, Math.min(80, Number.isSafeInteger(steps) ? steps : 24));
     const glide = await showPointer(page, x1, y1, { ripple: false });
     await delay(glide + 110, undefined, { signal });
-    page.focus();
+    focusPage(page);
     const debug = page.debugger;
     let attachedHere = false;
     let intercepted = null;
@@ -1129,7 +1143,7 @@ function attachBrowser(window, pagePath) {
         signal?.throwIfAborted();
         const glide = await showPointer(page, path[0][0], path[0][1], { ripple: false, hold: 4000 });
         await delay(glide + 90, undefined, { signal });
-        page.focus();
+        focusPage(page);
         await mouse('mouseMoved', path[0][0], path[0][1], 0);
         await mouse('mousePressed', path[0][0], path[0][1], flag);
         const travel = Math.max(200, path.length * 14);
@@ -1293,7 +1307,7 @@ function attachBrowser(window, pagePath) {
 
   async function typeText(text, signal) {
     const { page } = activeView();
-    page.focus();
+    focusPage(page);
     await page.insertText(text);
     await delay(150, undefined, { signal });
     return { typed: true, characters: text.length };
@@ -1307,7 +1321,7 @@ function attachBrowser(window, pagePath) {
     const name = keyNames[String(key).toLowerCase().replace(/[\s_-]/g, '')] ?? (/^[a-z0-9]$/i.test(key) ? key : null);
     if (!name) throw new Error('Use Enter, Tab, Escape, Backspace, Delete, Space, arrows, PageUp, PageDown, Home, End or a single letter or digit.');
     const mods = (Array.isArray(modifiers) ? modifiers : []).map((mod) => String(mod).toLowerCase()).filter((mod) => ['shift', 'control', 'alt', 'meta'].includes(mod));
-    page.focus();
+    focusPage(page);
     page.sendInputEvent({ type: 'keyDown', keyCode: name, modifiers: mods });
     if (name.length === 1 && !mods.some((mod) => mod !== 'shift')) page.sendInputEvent({ type: 'char', keyCode: name, modifiers: mods });
     page.sendInputEvent({ type: 'keyUp', keyCode: name, modifiers: mods });
@@ -1362,7 +1376,7 @@ function attachBrowser(window, pagePath) {
       const chosen = await page.executeJavaScriptInIsolatedWorld(1001, [{ code: 'globalThis.relaySelectOption(' + JSON.stringify(text) + ')' }]);
       if (!chosen) throw new Error('That option is not in the list.');
     } else {
-      page.focus();
+      focusPage(page);
       await page.insertText(text);
     }
     if (submit) {
@@ -1461,7 +1475,7 @@ function attachBrowser(window, pagePath) {
     if (action === 'changed') throw new Error('The chat input changed before submission. Check the browser tab.');
     if (action === 'enter') {
       checkPage();
-      page.focus();
+      focusPage(page);
       page.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
       page.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
     }

@@ -285,7 +285,8 @@ public static class RelayDesktop {
             using (var bitmap = new Bitmap(width, height, PixelFormat.Format24bppRgb))
             using (var graphics = Graphics.FromImage(bitmap)) {
                 graphics.CopyFromScreen(left, top, 0, 0, bitmap.Size, CopyPixelOperation.SourceCopy);
-                double scale = Math.Min(1.0, 1024.0 / Math.Max(width, height));
+                // Large enough that small toolbar buttons (Paint's tools, colours, sizes) can be told apart and hit.
+                double scale = Math.Min(1.0, 1568.0 / Math.Max(width, height));
                 int w = Math.Max(1, (int)Math.Round(width * scale)), h = Math.Max(1, (int)Math.Round(height * scale));
                 using (var image = new Bitmap(w, h, PixelFormat.Format24bppRgb))
                 using (var scaled = Graphics.FromImage(image))
@@ -319,7 +320,7 @@ public static class RelayDesktop {
                     foreach (ImageCodecInfo candidate in ImageCodecInfo.GetImageEncoders()) if (candidate.MimeType == "image/jpeg") codec = candidate;
                     if (codec == null) image.Save(bytes, ImageFormat.Jpeg);
                     else using (var quality = new EncoderParameters(1)) {
-                        quality.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 62L);
+                        quality.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 78L);
                         image.Save(bytes, codec, quality);
                     }
                     var res = new Hashtable { {"image", Convert.ToBase64String(bytes.ToArray())}, {"width", w}, {"height", h} };
@@ -362,17 +363,30 @@ public static class RelayDesktop {
                 throw new InvalidOperationException("The desktop changed before the click. Take another screenshot.");
             if (op == "click") {
                 int down = button == "right" ? 8 : button == "middle" ? 32 : 2;
-                Dispatch(MouseEvent(down), MouseEvent(down * 2));
+                // SetCursorPos makes no pointer input, so WinUI apps (Windows 11 Paint, Settings) would not know the pointer is
+                // over the button and could drop the press. A real move first, then a press held for a moment like a hand does.
+                Dispatch(MouseMoveAbs(left + x, top + y));
+                Thread.Sleep(45);
+                Dispatch(MouseEvent(down));
+                Thread.Sleep(35);
+                Dispatch(MouseEvent(down * 2));
                 if (twice) {
-                    Thread.Sleep(80);
-                    if (GetCursorPos(out point) && Math.Abs(point.X - (left + x)) <= 2 && Math.Abs(point.Y - (top + y)) <= 2 && GetAncestor(WindowFromPoint(point), 2) == target)
-                        Dispatch(MouseEvent(down), MouseEvent(down * 2));
+                    Thread.Sleep(70);
+                    if (GetCursorPos(out point) && Math.Abs(point.X - (left + x)) <= 2 && Math.Abs(point.Y - (top + y)) <= 2 && GetAncestor(WindowFromPoint(point), 2) == target) {
+                        Dispatch(MouseEvent(down));
+                        Thread.Sleep(35);
+                        Dispatch(MouseEvent(down * 2));
+                    }
                 }
             } else if (op == "drag") {
                 // Bring the target window to front first so the initial drag stroke draws immediately instead of only focusing the window.
-                try { if (GetForegroundWindow() != target) Activate(target); } catch { }
+                try { if (GetForegroundWindow() != target) { Activate(target); Thread.Sleep(120); } } catch { }
                 int startX = left + x, startY = top + y;
+                // Hover at the start first: drawing apps begin a stroke only where they already saw the pointer.
                 Dispatch(MouseMoveAbs(startX, startY));
+                Thread.Sleep(40);
+                Dispatch(MouseMoveAbs(startX, startY));
+                Thread.Sleep(30);
                 int down = button == "right" ? 8 : button == "middle" ? 32 : 2;
                 int up = down * 2;
                 int segCount = path.Length / 2;
@@ -386,17 +400,19 @@ public static class RelayDesktop {
                     totalLen += len;
                     px = nx; py = ny;
                 }
-                int totalMs = dragMs > 0 ? dragMs : (int)Math.Max(80, Math.Min(600, totalLen * 0.35));
+                int totalMs = dragMs > 0 ? dragMs : (int)Math.Max(250, Math.Min(2500, totalLen * 1.2));
                 heldButtonUp = up;
                 Dispatch(MouseEvent(down));
                 try {
-                    Thread.Sleep(20);
+                    // Ink canvases need the press to register before the pointer moves, or the stroke is lost.
+                    Thread.Sleep(70);
                     px = startX; py = startY;
                     for (int i = 0; i < segCount; i++) {
                         int nx = left + path[i * 2], ny = top + path[i * 2 + 1];
                         int segMs = totalLen > 0 ? (int)Math.Max(16, Math.Round(totalMs * (segLens[i] / totalLen))) : 16;
-                        int steps = Math.Max(4, Math.Min(60, (int)Math.Ceiling(Math.Max(segLens[i] / 6.0, segMs / 6.0))));
-                        int sleepPerStep = Math.Max(2, segMs / steps);
+                        // Small, evenly timed moves (about 4 px, at least 8 ms apart) so the app records every point.
+                        int steps = Math.Max(4, Math.Min(400, (int)Math.Ceiling(Math.Max(segLens[i] / 4.0, segMs / 12.0))));
+                        int sleepPerStep = Math.Max(8, segMs / steps);
                         for (int s = 1; s <= steps; s++) {
                             double t = s / (double)steps;
                             int cx = px + (int)Math.Round((nx - px) * t);
@@ -406,7 +422,8 @@ public static class RelayDesktop {
                         }
                         px = nx; py = ny;
                     }
-                    Thread.Sleep(20);
+                    Dispatch(MouseMoveAbs(px, py));
+                    Thread.Sleep(60);
                 } finally {
                     heldButtonUp = 0;
                     Dispatch(MouseEvent(up));

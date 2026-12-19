@@ -1063,7 +1063,10 @@ const memoryStatus = () => document.getElementById('memory-status');
 async function renderAppMemory() {
   const box = document.getElementById('app-memory');
   const apps = await window.relayConnectors?.memory().catch(() => []) ?? [];
-  box.replaceChildren(...apps.map((app) => {
+  if (!apps.length) { box.replaceChildren(); return; }
+  const group = element('div', 'memory-group');
+  box.replaceChildren(element('h4', 'memory-table-title', 'In other apps'), group);
+  group.append(...apps.map((app) => {
     const section = document.createElement('details');
     section.className = 'claude-memory';
     const head = document.createElement('summary');
@@ -1113,13 +1116,20 @@ function renderMemoryTable() {
   const rows = memoryGroups();
   const block = (title, list) => {
     if (!list.length) return [];
-    return [element('h4', 'memory-table-title', title), ...list.map((row) => {
+    const icon = (name) => { const i = document.createElement('i'); i.className = 'ph ' + name; i.setAttribute('aria-hidden', 'true'); return i; };
+    const kindIcon = (row) => row.kind === 'group' ? (row.name === 'Profile' ? 'ph-user' : 'ph-sliders-horizontal') : row.kind === 'topic' ? 'ph-hash' : row.kind === 'project' ? 'ph-folder-simple' : 'ph-sparkle';
+    const group = element('div', 'memory-group');
+    group.append(...list.map((row) => {
       const button = element('button', 'memory-row');
       button.type = 'button';
-      button.append(element('strong', '', row.name), element('span', 'memory-about', row.about || row.members.map((note) => note.text).join(' · ')), element('time', '', updatedText(row.at)));
+      const badge = element('span', 'memory-row-icon');
+      badge.append(icon(kindIcon(row)));
+      button.append(badge, element('strong', '', row.name), element('span', 'memory-about', row.about || row.members.map((note) => note.text).join(' · ')), element('time', '', updatedText(row.at)), icon('ph-caret-right'));
+      button.title = row.members.length + ' fact' + (row.members.length === 1 ? '' : 's');
       button.addEventListener('click', () => openMemory(row));
       return button;
-    })];
+    }));
+    return [element('h4', 'memory-table-title', title), group];
   };
   const parts = [...block('You', rows.you), ...block('Topics', rows.topics), ...block('Projects', rows.projects), ...block('New', rows.loose)];
   if (!parts.length) {

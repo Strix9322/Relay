@@ -18,7 +18,6 @@
     <link rel="stylesheet" href="excel.css">
     <link rel="stylesheet" href="design3d.css">
     <link rel="stylesheet" href="pcb.css">
-    <link rel="stylesheet" href="photo-editor.css">
     <link rel="stylesheet" href="connectors.css">
     <link rel="stylesheet" href="skills.css">
     <link rel="stylesheet" href="theme-light.css">
@@ -27,7 +26,6 @@
     <link rel="stylesheet" href="motion.css">
     <link rel="stylesheet" href="glide.css">
     <link rel="stylesheet" href="browser-settings.css">
-    <link rel="stylesheet" href="team.css">
     <script src="../../node_modules/@xterm/xterm/lib/xterm.js" defer></script>
     <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js" defer></script>
     <script src="toast.js" defer></script>
@@ -80,6 +78,7 @@
     <script src="trajectory.js" defer></script>
     <script src="workspace-picker.js" defer></script>
     <script src="tasks.js" defer></script>
+    <script src="wakeups.js" defer></script>
     <script src="agents-dock.js" defer></script>
     <script src="dictation.js" defer></script>
     <script src="voice-mode.js" defer></script>
@@ -98,16 +97,12 @@
     <script src="pcb-3d.js" defer></script>
     <script src="pcb-studio.js" defer></script>
     <script src="chat-grid.js" defer></script>
-    <script src="photo-theme.js" defer></script>
-    <script src="photo-ops.js" defer></script>
-    <script src="photo-editor.js" defer></script>
     <script src="tab-model.js" defer></script>
     <script src="connectors-ui.js" defer></script>
     <script src="skills-ui.js" defer></script>
     <script src="tabs.js" defer></script>
     <script src="setup.js" defer></script>
     <script src="updater.js" defer></script>
-    <script src="team.js" defer></script>
     <script src="motion.js" defer></script>
   </head>
   <body>
@@ -129,8 +124,6 @@
           <button type="button" id="toggle-office" aria-controls="office-panel" aria-expanded="false" hidden>Office</button>
           <button type="button" id="toggle-design3d" aria-controls="design3d-panel" aria-expanded="false" hidden>3D Design</button>
           <button type="button" id="toggle-pcb" aria-controls="pcb-panel" aria-expanded="false" hidden>PCB Design</button>
-          <button type="button" id="toggle-photo" aria-controls="photo-panel" aria-expanded="false" hidden>Photo Editor</button>
-          <button type="button" id="toggle-team" aria-controls="team-panel" aria-expanded="false" hidden>Team</button>
           <button type="button" id="toggle-vm" class="icon-button" aria-label="Virtual machine" aria-controls="vm-panel" aria-expanded="false" aria-pressed="false" title="Virtual machine (Linux)"><i class="ph ph-desktop-tower" aria-hidden="true"></i></button>
           <button type="button" id="whiteboard-mode" class="icon-button" aria-label="Whiteboard" title="Whiteboard" aria-pressed="false"><i class="ph ph-chalkboard-simple" aria-hidden="true"></i></button>
         </div>
@@ -226,6 +219,7 @@
           <div id="limit-banner" class="limit-banner" role="alert" hidden></div>
           <div id="compact-banner" class="limit-banner compact-banner" role="status" aria-live="polite" hidden></div>
           <div id="question-dock" class="question-dock" role="region" aria-label="Questions" hidden></div>
+          <div id="wakeup-dock" class="limit-banner compact-banner wakeup-banner" role="status" aria-live="polite" hidden></div>
           <div id="approval-dock" class="question-dock approval-dock" role="region" aria-label="Approval needed" hidden></div>
           <div id="composer-floaters" class="composer-floaters">
             <button type="button" id="composer-changes" aria-haspopup="dialog" aria-controls="dev-dialog" hidden>
@@ -427,8 +421,6 @@
       </section>
       <section id="design3d-panel" class="design3d-panel" aria-label="3D Design Studio" hidden></section>
       <section id="pcb-panel" class="design3d-panel pcb-panel" aria-label="PCB Design" hidden></section>
-      <section id="photo-panel" class="design3d-panel photo-panel" aria-label="Photo Editor" hidden></section>
-      <section id="team-panel" class="team-panel" aria-label="Team" hidden></section>
       <section id="browser-panel" class="browser-panel" aria-label="Chromium browser" hidden>
         <div id="browser-splitter" class="splitter browser-splitter" role="separator" aria-label="Resize browser" aria-controls="browser-panel" aria-orientation="vertical" tabindex="0"></div>
         <header class="browser-tabs-bar">
@@ -954,16 +946,26 @@
         </section>
 
         <section class="settings-section memory-section" data-section="memory" hidden>
-          <div id="app-memory"></div>
           <div id="memory-home">
-            <h3>Memory</h3>
+            <div class="memory-head">
+              <h3>Memory</h3>
+              <p class="section-intro">What Relay keeps about you and your work between chats. Every model reads it before it answers.</p>
+            </div>
             <div class="settings-card">
               <label class="setting-row"><span>Automatic memory<small>The AI saves lasting preferences and facts on its own, and forgets them when you ask (“remember that…”, “forget that…”). Stored on this device.</small></span><input id="auto-memory" type="checkbox" class="switch" checked></label>
             </div>
-            <div class="memory-tabs" role="tablist" aria-label="Memory">
-              <button type="button" role="tab" data-memory-tab="chat" aria-selected="true">Chats</button>
-              <button type="button" role="tab" data-memory-tab="code" aria-selected="false">Code</button>
-              <span class="footer-spacer"></span>
+            <form id="memory-ask" class="memory-ask">
+              <div class="memory-ask-box">
+                <i class="ph ph-sparkle" aria-hidden="true"></i>
+                <input id="memory-ask-input" class="resource-input" placeholder="Ask Relay to change its memory, e.g. “forget my old address”" autocomplete="off" aria-label="Tell Relay what to change in its memory" maxlength="2000">
+                <button type="submit" id="memory-ask-send" class="memory-ask-send" aria-label="Send"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+              </div>
+            </form>
+            <div class="memory-bar">
+              <div class="memory-tabs" role="tablist" aria-label="Memory">
+                <button type="button" role="tab" data-memory-tab="chat" aria-selected="true">Chats</button>
+                <button type="button" role="tab" data-memory-tab="code" aria-selected="false">Code</button>
+              </div>
               <button type="button" id="memory-organize" class="chip-button" title="Sort the facts into topics again with the model chosen in the chat"><i class="ph ph-sparkle" aria-hidden="true"></i>Organize</button>
             </div>
             <div id="memory-table" class="memory-table"></div>
@@ -979,6 +981,7 @@
                 <button id="save-memory-home" class="action-button primary" type="button">Save memory</button>
               </div>
             </div>
+            <div id="app-memory"></div>
           </div>
           <div id="memory-detail" hidden>
             <div class="memory-detail-head">
@@ -999,12 +1002,6 @@
             </div>
           </div>
           <p id="memory-status" class="modal-note memory-status" role="status"></p>
-          <form id="memory-ask" class="memory-ask">
-            <div class="memory-ask-box">
-              <input id="memory-ask-input" class="resource-input" placeholder="Tell Relay what to change" autocomplete="off" aria-label="Tell Relay what to change in its memory" maxlength="2000">
-              <button type="submit" id="memory-ask-send" class="memory-ask-send" aria-label="Send"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
-            </div>
-          </form>
         </section>
 
         <section class="settings-section" data-section="browser" hidden>

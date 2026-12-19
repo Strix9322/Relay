@@ -271,8 +271,20 @@ function priceTitle(info) {
 }
 
 // DeepSeek's models drop the repeated "DeepSeek" prefix (the whale logo already says whose they are) while keeping the release number (e.g. V4.1 Flash 1214).
+// OpenRouter's models drop their maker's brand word the same way when the maker's logo stands beside them:
+// "Gemini Helium" → "Helium", "Mistral 5 Nano" → "5 Nano", "Claude Opus 5.5" → "Opus 5.5".
+const openrouterBrands = {
+  google: /^gemini\s+/i, mistralai: /^mistral\s+/i, anthropic: /^claude\s+/i, 'x-ai': /^grok\s+/i, moonshotai: /^kimi\s+/i,
+  minimax: /^minimax\s+/i, 'z-ai': /^glm\s+/i, qwen: /^qwen\s+/i, amazon: /^amazon\s+/i, cohere: /^cohere\s+/i, baidu: /^ernie\s+/i,
+};
 function modelDisplay(name, provider = 'local') {
   const shown = modelDisplayFull(name, provider);
+  if (provider === 'openrouter' && shown?.label && shown.logo) {
+    const vendor = String(name).split('/')[0].replace(/^~/, '').toLowerCase();
+    const brand = openrouterBrands[vendor];
+    const label = brand ? shown.label.replace(brand, '').trim() : shown.label;
+    if (label && label !== shown.label) return { ...shown, label: label[0].toUpperCase() + label.slice(1) };
+  }
   if (!shown?.label || !/deepseek/i.test(String(name) + ' ' + provider)) return shown;
   const label = shown.label.replace(/^deepseek[\s:\-]+(?:deepseek[\s\-]+)?/i, '').trim();
   return label ? { ...shown, label } : shown;

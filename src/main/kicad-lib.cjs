@@ -9,6 +9,7 @@ const path = require('node:path');
 const SOURCES = {
   footprints: { tree: 'https://api.github.com/repos/KiCad/kicad-footprints/git/trees/master?recursive=1', raw: 'https://raw.githubusercontent.com/KiCad/kicad-footprints/master/' },
   models: { tree: 'https://api.github.com/repos/KiCad/kicad-packages3D/git/trees/master?recursive=1', raw: 'https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/' },
+  step: { api: 'https://gitlab.com/api/v4/projects/kicad%2Flibraries%2Fkicad-packages3D/repository/tree', raw: 'https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/master/' },
   symbols: { api: 'https://gitlab.com/api/v4/projects/kicad%2Flibraries%2Fkicad-symbols/repository/tree', raw: 'https://gitlab.com/kicad/libraries/kicad-symbols/-/raw/master/' },
 };
 const MAX_AGE = 14 * 24 * 3600 * 1000;
@@ -283,26 +284,79 @@ function createKicadLibrary(cacheRoot) {
     const text = await cached('footprints', entry.path, () => fetchText(SOURCES.footprints.raw + entry.path.split('/').map(encodeURIComponent).join('/')));
     return text ? footprintFromKicad(text, entry.lib) : null;
   }
+  // The STEP models of one folder of the current library (GitLab): newer parts only have STEP, no VRML.
+  const stepFolders = new Map();
+  function stepList(folder) {
+    if (!stepFolders.has(folder)) {
+      stepFolders.set(folder, (async () => JSON.parse(await cached('index', 'step-' + folder + '.json', async () => {
+        const names = [];
+        for (let page = 1; page <= 40; page++) {
+          const data = JSON.parse(await fetchText(`${SOURCES.step.api}?path=${encodeURIComponent(folder)}&per_page=100&page=${page}`));
+          if (!Array.isArray(data) || !data.length) break;
+          names.push(...data.filter((e) => /\.(step|stp)$/i.test(e.name)).map((e) => folder + '/' + e.name));
+          if (data.length < 100) break;
+        }
+        return JSON.stringify(names);
+      }, MAX_AGE) ?? '[]'))().catch((error) => { stepFolders.delete(folder); throw error; }));
+    }
+    return stepFolders.get(folder);
+  }
+  async function fetchBytes(url, timeout = 90000) {
+    const res = await fetch(url, { headers: { 'User-Agent': HEADERS['User-Agent'] }, signal: AbortSignal.timeout(timeout), redirect: 'follow' });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`The KiCad library answered HTTP ${res.status}.`);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.length > 40 * 1024 * 1024) throw new Error('This 3D model is too large.');
+    return bytes;
+  }
+  function stepToMesh(bytes) {
+    const { Worker } = require('node:worker_threads');
+    return new Promise((resolve, reject) => {
+      const worker = new Worker(path.join(__dirname, 'step-mesh-worker.cjs'), { workerData: bytes });
+      const timer = setTimeout(() => { void worker.terminate(); reject(new Error('Reading the STEP model took too long.')); }, 120000);
+      worker.once('message', (message) => { clearTimeout(timer); void worker.terminate(); message?.mesh ? resolve(message.mesh) : reject(new Error(message?.error ?? 'STEP conversion failed.')); });
+      worker.once('error', (error) => { clearTimeout(timer); reject(error); });
+    });
+  }
+  // The closest model in a list: the exact name, else names cut at "_" or "-" (SOT-223-3_TabPin2 -> SOT-223), the
+  // one sharing most words with the wanted name first, then the shortest.
+  function closest(paths, folder, base, ext) {
+    const candidates = paths.filter((p) => p.startsWith(folder + '/')).map((p) => [p, p.slice(folder.length + 1).replace(ext, '')]);
+    const words = new Set(base.toLowerCase().split(/[_-]/));
+    // Most parts named without a direction lie flat; a USB-C receptacle without a pin count is the full 16-pin one.
+    if (!words.has('vertical')) words.add('horizontal');
+    if (/^USB_C_Receptacle/i.test(base) && !/_\d+P(_|$)/i.test(base)) words.add('16p').add('topmnt');
+    const shared = (name) => name.toLowerCase().split(/[_-]/).filter((w) => words.has(w)).length;
+    const cuts = [base, ...[...base.matchAll(/[_-]/g)].map((m) => base.slice(0, m.index)).reverse()].filter((c) => c.length > 3);
+    for (const [depth, cut] of cuts.entries()) {
+      const exact = candidates.find(([, b]) => b === cut);
+      if (exact) return { path: exact[0], depth };
+      const near = candidates.filter(([, b]) => b.startsWith(cut + '_') || b.startsWith(cut + '-')).sort((x, y) => shared(y[1]) - shared(x[1]) || x[1].length - y[1].length)[0];
+      if (near) return { path: near[0], depth };
+    }
+    return null;
+  }
   async function model(modelPath) {
     if (!modelPath) return null;
-    const wrl = String(modelPath).replace(/\.(step|stp)$/i, '.wrl');
-    const paths = await treeIndex('models', '.wrl');
-    let found = paths.find((p) => p === wrl);
-    if (!found) {
-      // A close relative in the same folder (SOT-223-3_TabPin2 -> SOT-223).
-      const [folder, file] = wrl.split('/');
-      const base = (file ?? '').replace(/\.wrl$/, '');
-      const candidates = paths.filter((p) => p.startsWith(folder + '/')).map((p) => [p, p.slice(folder.length + 1).replace(/\.wrl$/, '')]);
-      // Shorter and shorter names cut at "_" or "-": an exact name first, else the shortest one that starts with it.
-      const cuts = [base, ...[...base.matchAll(/[_-]/g)].map((m) => base.slice(0, m.index)).reverse()].filter((c) => c.length > 3);
-      for (const cut of cuts) {
-        found = candidates.find(([, b]) => b === cut)?.[0] ?? candidates.filter(([, b]) => b.startsWith(cut + '_')).sort((x, y) => x[1].length - y[1].length)[0]?.[0];
-        if (found) break;
-      }
+    const wanted = String(modelPath).replace(/\.(wrl|step|stp)$/i, '');
+    const [folder, file] = wanted.split('/');
+    const base = file ?? '';
+    const wrlPaths = await treeIndex('models', '.wrl').catch(() => []);
+    const stepPaths = folder ? await stepList(folder).catch(() => []) : [];
+    const wrl = closest(wrlPaths, folder, base, /\.wrl$/);
+    const step = closest(stepPaths, folder, base, /\.(step|stp)$/i);
+    // The nearer match wins; on a tie the VRML (smaller, already in colour).
+    if (wrl && (!step || wrl.depth <= step.depth)) {
+      const text = await cached('models', wrl.path, () => fetchText(SOURCES.models.raw + wrl.path.split('/').map(encodeURIComponent).join('/'), 60000));
+      if (text) return { path: wrl.path, text };
     }
-    if (!found) return null;
-    const text = await cached('models', found, () => fetchText(SOURCES.models.raw + found.split('/').map(encodeURIComponent).join('/'), 60000));
-    return text ? { path: found, text } : null;
+    if (!step) return null;
+    // Converted once and kept on disk, so the part is ready the next time on any board.
+    const json = await cached('models', step.path + '.mesh.json', async () => {
+      const bytes = await fetchBytes(SOURCES.step.raw + step.path.split('/').map(encodeURIComponent).join('/'));
+      return bytes ? JSON.stringify(await stepToMesh(bytes)) : null;
+    });
+    return json ? { path: step.path, mesh: JSON.parse(json), units: 'mm' } : null;
   }
   async function symbol(ref) {
     const raw = String(ref ?? '').trim();

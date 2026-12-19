@@ -937,7 +937,7 @@ body[data-solo] .d3-when-joined {
 /* Composer: the text on top, attach / model / send below, like the main composer. */
 .d3-compose-box { flex-direction: column; align-items: stretch; gap: 2px; padding: 6px 6px 5px; }
 .d3-compose-bar { display: flex; align-items: center; gap: 4px; }
-.d3-compose-bar .d3-model-btn { flex: 0 1 auto; margin-left: auto; max-width: calc(100% - 64px); height: 26px; padding: 0 6px; font-size: 12px; font-weight: 500; color: #d4d4d8; }
+.d3-compose-bar .d3-model-btn { flex: 0 1 auto; margin-right: auto; max-width: calc(100% - 64px); height: 26px; padding: 0 6px; font-size: 12px; font-weight: 500; color: #d4d4d8; }
 /* Live answer: thinking fold, steps, text, status. */
 .d3-live { display: flex; flex-direction: column; gap: 4px; }
 .d3-thinking-block .thinking-text { max-height: 180px; font-size: 12px; }
@@ -955,6 +955,13 @@ body[data-solo] .d3-when-joined {
 .d3-chat-body .d3-turn:hover .message-actions, .d3-chat-body .d3-turn:last-child .message-actions { opacity: 1; }
 .d3-chat-body .d3-turn .message-usage, .d3-chat-body .d3-turn .message-date { font-size: 11px; }
 .d3-chat-body { display: flex; flex-direction: column; }
+/* The user's bubble stands out from the side panel in every theme (some themes give the bubble the panel's own colour). */
+.d3-chat .d3-chat-body .chat-message.user.d3-turn { padding: 7px 11px; border: 1px solid color-mix(in srgb, currentColor 13%, transparent); border-radius: 14px; background: color-mix(in srgb, currentColor 8%, transparent); line-height: 1.45; }
+/* Even spacing: the body's gap only, plus room under a bubble for its copy / edit buttons. */
+.d3-chat .d3-chat-body .d3-turn { margin: 0; }
+.d3-chat .d3-chat-body .d3-turn + .d3-turn { margin-top: 0; }
+.d3-chat .d3-chat-body .chat-message.user.d3-turn + * { margin-top: 18px; }
+.d3-chat .d3-chat-body .chat-message.user.d3-turn .message-actions { bottom: -28px; }
 .d3-model-btn .model-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .d3-model-btn .model-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .d3-model-btn .model-logo { width: 14px; height: 14px; }

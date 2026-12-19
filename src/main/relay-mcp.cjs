@@ -17,7 +17,6 @@ const { vmToolDefinitions } = require('./vm-tools.cjs');
 const { uiToolDefinitions } = require('./ui-tools.cjs');
 const { officeToolDefinitions } = require('./office-tools.cjs');
 const { design3dToolDefinitions } = require('./design3d-tools.cjs');
-const { photoToolDefinitions } = require('./photo-tools.cjs');
 const { computerTool } = require('./computer-tools.cjs');
 const { delegationTool, waitTool, workerBuild, workerFiles, workerWeb } = require('./subagents.cjs');
 const workerMode = Boolean(process.env.RELAY_WORKER_TOOLS);
@@ -28,10 +27,11 @@ const available = (name) => workerMode ? name === 'permission' || workerTools.in
   : name === 'show_visual' || name === 'show_image' || name === 'share_file' || name === 'ask_user' ? true
   : name === 'show_video' ? process.env.RELAY_VIDEO === '1'
   : name === 'update_tasks' ? process.env.RELAY_TASKS === '1'
+  : ['schedule_wakeup', 'wait_for_process', 'cancel_wakeup'].includes(name) ? Boolean(process.env.RELAY_TURN)
   : name === 'suggest_code_mode' ? process.env.RELAY_CODE_SUGGEST === '1'
   : name === computerTool[0] ? (process.env.RELAY_COMPUTER === '1' || !limited)
   : name === 'permission' ? !hidePermission && !limited
-  : name === whiteboardTool.name || name === whiteboardDrawTool.name ? Boolean(boardTurnId) : name.startsWith('vm_') ? process.env.RELAY_VM === '1' : name === 'relay_panel' ? process.env.RELAY_UI === '1' : /^(?:sheet|doc|slide|office)_/.test(name) ? process.env.RELAY_OFFICE === '1' : (name.startsWith('design3d_') || name.startsWith('photo_')) ? process.env.RELAY_DESIGN3D === '1' : !limited;
+  : name === whiteboardTool.name || name === whiteboardDrawTool.name ? Boolean(boardTurnId) : name.startsWith('vm_') ? process.env.RELAY_VM === '1' : name === 'relay_panel' ? process.env.RELAY_UI === '1' : /^(?:sheet|doc|slide|office)_/.test(name) ? process.env.RELAY_OFFICE === '1' : name.startsWith('design3d_') ? process.env.RELAY_DESIGN3D === '1' : !limited;
 
 const integer = { type: 'integer' };
 let imageConfig = null;
@@ -67,6 +67,8 @@ const tools = [
   definition(waitTool.function),
   ...(process.env.RELAY_CODE_SUGGEST === '1' ? [definition(require('./agent-tools.cjs').codeSuggestTool)] : []),
   ...(process.env.RELAY_TASKS === '1' ? require('./agent-tools.cjs').toolsFor('auto').filter(tool => tool.function.name === 'update_tasks').map(tool => definition(tool.function)) : []),
+  // Wake-ups: start this agent again in the same chat later (a timer, or when a background process ends).
+  ...(process.env.RELAY_TURN ? require('./agent-tools.cjs').toolsFor('auto').filter(tool => ['schedule_wakeup', 'wait_for_process', 'cancel_wakeup'].includes(tool.function.name)).map(tool => definition(tool.function)) : []),
   ['ask_user', 'Ask the user 1 to 5 short clarifying questions (2 to 4 choices each) above the input box only when the request is truly ambiguous and a wrong guess would waste real work or cannot be undone. Never use for greetings, typos, short or vague messages or anything you can reasonably assume: just reply or proceed. The user can skip all questions; if skipped, proceed with sensible defaults.', { questions: { type: 'array', items: { type: 'object', properties: { question: string, options: { type: 'array', items: { type: 'object', properties: { label: string, description: string }, required: ['label'] } }, multi_select: { type: 'boolean' } }, required: ['question', 'options'] } } }, ['questions']],
   ['show_visual', 'Interactive in-chat visual: chart, slides, quiz (scored, ONLY when asked for a quiz/test), html (static HTML+CSS+SVG), interactive (live HTML+CSS+JS+SVG/Canvas simulation with sliders/controls), layers, flow, tree, timeline, or table.', visualParameters.properties, visualParameters.required],
   ['show_image', 'Display an existing PNG, JPEG or WebP file from the selected workspace directly in the reply. Use a relative path.', { path: string }, ['path']],
@@ -110,7 +112,6 @@ const tools = [
   ...(process.env.RELAY_UI === '1' ? uiToolDefinitions : []),
   ...(process.env.RELAY_OFFICE === '1' ? officeToolDefinitions : []),
   ...(process.env.RELAY_DESIGN3D === '1' ? design3dToolDefinitions : []),
-  ...(process.env.RELAY_DESIGN3D === '1' && process.env.RELAY_PHOTO === '1' ? photoToolDefinitions : []),
   computerTool,
   ...(boardTurnId ? [[whiteboardTool.name, whiteboardTool.description, whiteboardTool.parameters.properties, whiteboardTool.parameters.required],
     [whiteboardDrawTool.name, whiteboardDrawTool.description, whiteboardDrawTool.parameters.properties, whiteboardDrawTool.parameters.required]] : []),

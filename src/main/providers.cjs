@@ -305,6 +305,19 @@ function reasoningText(delta) {
   }).join('');
 }
 
+// OpenRouter streams reasoning_details in pieces; pieces of one block (same type and index) are joined back.
+function keepDetails(details, parts) {
+  if (!Array.isArray(parts)) return;
+  for (const part of parts) {
+    if (!part || typeof part !== 'object' || typeof part.type !== 'string') continue;
+    const last = details.at(-1);
+    if (last && last.type === part.type && (last.index ?? null) === (part.index ?? null) && part.type !== 'reasoning.encrypted') {
+      for (const field of ['text', 'summary']) if (typeof part[field] === 'string') last[field] = (last[field] ?? '') + part[field];
+      for (const [field, value] of Object.entries(part)) if (!['text', 'summary', 'type', 'index'].includes(field) && value != null && value !== '') last[field] = value;
+    } else details.push({ ...part });
+  }
+}
+
 function createProviders() {
   const keyFile = (id) => path.join(app.getPath('userData'), `${id}-key.bin`);
   const configFile = () => path.join(app.getPath('userData'), 'providers-config.json');
@@ -703,6 +716,8 @@ function createProviders() {
     try { return JSON.parse(text || '{}'); } catch { return null; }
   };
 
+  // Models such as DeepSeek V4.1 Flash 1214 send many independent tool calls in one reply; all of them are kept.
+  const MAX_CALLS = 32;
   async function* openaiStream(id, body, key, signal) {
     const messages = body.messages.map(({ role, content, images, thinking, tool_calls, tool_call_id }) => ({
       role,
@@ -710,6 +725,12 @@ function createProviders() {
         ? [{ type: 'text', text: content }, ...images.map((data) => ({ type: 'image_url', image_url: { url: `data:${imageMime(data)};base64,` + data } }))]
         : content,
       ...(id === 'deepseek' && thinking && { reasoning_content: thinking }),
+      // OpenRouter: the reasoning behind a round of tool calls goes back with it, as the model wrote it
+      // (reasoning_details, which also carries signed or encrypted parts) or else as plain text. Models
+      // such as DeepSeek in thinking mode and Gemini continue a tool loop from it.
+      ...(id === 'openrouter' && tool_calls?.length && (Array.isArray(tool_calls[0]?.reasoning_details)
+        ? { reasoning_details: tool_calls[0].reasoning_details }
+        : thinking && { reasoning: thinking })),
       ...(tool_call_id && { tool_call_id }),
       ...(tool_calls && { tool_calls: tool_calls.map((call, index) => ({
         id: call.id || `call_${index}`, type: 'function',
@@ -765,6 +786,7 @@ function createProviders() {
       } else throw error;
     }
     const calls = [];
+    const details = [];
     let usage;
     let reason;
     const tokenUsage = () => ({
@@ -773,8 +795,9 @@ function createProviders() {
     });
     const finish = () => ({
       done: true, done_reason: reason === 'length' ? 'length' : reason,
-      message: { tool_calls: calls.filter(Boolean).map(({ id: callId, name, args, extra }) => ({
+      message: { tool_calls: calls.filter(Boolean).map(({ id: callId, name, args, extra }, index) => ({
         id: callId, function: { name, arguments: parseArgs(args) }, ...(extra && { extra_content: extra }),
+        ...(index === 0 && details.length && { reasoning_details: details }),
       })) },
       ...tokenUsage(),
     });
@@ -794,7 +817,7 @@ function createProviders() {
       reason = choice.finish_reason ?? reason;
       for (const part of choice.delta?.tool_calls ?? []) {
         const index = Number.isInteger(part.index) ? part.index : calls.length;
-        if (index < 0 || index >= 6) continue;
+        if (index < 0 || index >= MAX_CALLS) continue;
         const call = calls[index] ??= { id: '', name: '', args: '' };
         call.id = part.id ?? call.id;
         call.extra = part.extra_content ?? call.extra;
@@ -807,6 +830,7 @@ function createProviders() {
         .map((item) => item?.url_citation ?? item).filter((item) => typeof item?.url === 'string')
         .map((item) => ({ title: String(item.title ?? item.url), url: item.url }));
       if (citations.length) yield { message: { webSearch: { sources: citations } } };
+      if (id === 'openrouter') keepDetails(details, delta.reasoning_details ?? (!hasReasoning && choice.message?.reasoning_details));
       let thinking = reasoningText(delta);
       if (!thinking && !hasReasoning && choice.message) thinking = reasoningText(choice.message);
       if (thinking) hasReasoning = true;
@@ -872,7 +896,7 @@ function createProviders() {
       }
       if (event.type === 'content_block_start') {
         blocks[event.index] = { ...event.content_block };
-        if (event.content_block.type === 'tool_use' && calls.length < 6) {
+        if (event.content_block.type === 'tool_use' && calls.length < MAX_CALLS) {
           calls.push({ index: event.index, id: event.content_block.id, name: event.content_block.name, args: '' });
         }
       }
@@ -1080,4 +1104,4 @@ function createProviders() {
   return { configure, list, status, connect, editorInfill, reasoning, openConsole, balance, modelInfo, priceList, imageModels, generateImage, visualCapabilities, ensureCapabilities, groqSpeechModel, configureGroqSpeech, transcribeGroq, ids: Object.keys(catalog) };
 }
 
-module.exports = { createProviders, providerCatalog: catalog, serverToolSteps };
+module.exports = { createProviders, providerCatalog: catalog, serverToolSteps, keepDetails };

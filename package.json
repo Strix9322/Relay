@@ -1,6 +1,6 @@
 {
   "name": "relay-workspace",
-  "version": "0.1.37",
+  "version": "0.1.38",
   "description": "A desktop workspace for AI models",
   "private": true,
   "productName": "Relay",
@@ -11,7 +11,6 @@
     "notices": "node scripts/notices.cjs",
     "theme": "node scripts/light-theme.cjs",
     "shots": "node scripts/run-shots.cjs",
-    "photo-e2e": "node scripts/run-photo-e2e.cjs",
     "dist": "electron-builder --win nsis zip --x64 --publish never",
     "dist:win": "electron-builder --win nsis zip --x64 --publish never",
     "dist:linux": "electron-builder --linux AppImage tar.gz --x64 --publish never"
@@ -30,6 +29,7 @@
     "marked": "18.2.1",
     "monaco-editor": "0.52.2",
     "node-pty": "1.1.0",
+    "occt-import-js": "0.0.23",
     "qrcode": "^1.5.4",
     "tweetnacl": "^1.0.3",
     "ws": "^8.23.2"
@@ -57,6 +57,7 @@
       "THIRD_PARTY_NOTICES.txt",
       "!node_modules/monaco-editor/{dev,esm,min-maps}/**",
       "!node_modules/node-pty/prebuilds/darwin-*/**",
+      "!node_modules/occt-import-js/{occt-import-js,test,examples,tools}/**",
       "!**/*.map"
     ],
     "win": {

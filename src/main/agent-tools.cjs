@@ -96,8 +96,6 @@ const { officeToolDefinitions, officeToolNames, readingTools: officeReadingTools
 const officeToolsFor = () => officeToolDefinitions.map(([name, description, properties, required]) => tool(name, description, properties, required));
 const { design3dToolDefinitions, design3dToolNames } = require('./design3d-tools.cjs');
 const design3dToolsFor = () => design3dToolDefinitions.map(([name, description, properties, required]) => tool(name, description, properties, required));
-const { photoToolDefinitions, photoToolNames, photoExportFormat, sniffImage, photoLabel, photoRefusal } = require('./photo-tools.cjs');
-const photoToolsFor = () => photoToolDefinitions.map(([name, description, properties, required]) => tool(name, description, properties, required));
 const { computerTool } = require('./computer-tools.cjs');
 const computerToolsFor = (mode, computer) => computer && ['chat', 'auto', 'review'].includes(mode) ? [tool(...computerTool)] : [];
 
@@ -123,7 +121,7 @@ const compactLightTool = (spec) => {
   return short ? { ...spec, function: { ...spec.function, description: short } } : spec;
 };
 
-function toolsFor(mode, { light = false, web = true, codeSuggest = false, whiteboardDraw = false, images = false, generators, defaultGenerator, autoMemory = false, commandMode = mode, whiteboard = false, vm = false, ui = false, office = false, design3d = false, photo = false, computer = false } = {}) {
+function toolsFor(mode, { light = false, web = true, codeSuggest = false, whiteboardDraw = false, images = false, generators, defaultGenerator, autoMemory = false, commandMode = mode, whiteboard = false, vm = false, ui = false, office = false, design3d = false, computer = false } = {}) {
   if (light) {
     if (mode === 'chat') {
       return web ? reads.filter(({ function: { name } }) => name === 'search_web' || name === 'fetch_url').map(compactLightTool) : [];
@@ -138,7 +136,7 @@ function toolsFor(mode, { light = false, web = true, codeSuggest = false, whiteb
   if (mode === 'chat') return [...reads.filter(({ function: { name } }) => name === 'search_web' || name === 'fetch_url' || name === 'show_web_images'), ...browserTools, visualTool, askUserTool(),
     ...(images ? [generators ? imageToolFor(generators, defaultGenerator) : imageTool] : []),
     ...(whiteboard ? [{ type: 'function', function: whiteboardTool }, { type: 'function', function: whiteboardDrawTool }] : whiteboardDraw ? [{ type: 'function', function: whiteboardDrawTool }] : []),
-    ...(office ? officeToolsFor() : []), ...(design3d ? design3dToolsFor() : []), ...(design3d && photo ? photoToolsFor() : []), ...computerToolsFor(mode, computer), tasksTool(), ...(codeSuggest ? [{ type: 'function', function: codeSuggestTool }] : [])];
+    ...(office ? officeToolsFor() : []), ...(design3d ? design3dToolsFor() : []), ...computerToolsFor(mode, computer), tasksTool(), ...wakeupTools(), ...(codeSuggest ? [{ type: 'function', function: codeSuggestTool }] : [])];
   const extra = images && mode !== 'plan' && mode !== 'ask' ? [generators ? imageToolFor(generators, defaultGenerator) : imageTool] : [];
   extra.push(...computerToolsFor(mode, computer));
   if (whiteboard) extra.push({ type: 'function', function: whiteboardTool }, { type: 'function', function: whiteboardDrawTool });
@@ -147,12 +145,12 @@ function toolsFor(mode, { light = false, web = true, codeSuggest = false, whiteb
   if (vm) extra.push(...vmToolsFor(mode));
   if (ui) extra.push(...uiToolsFor());
   if (office) extra.push(...officeToolsFor());
-  if (design3d) extra.push(...design3dToolsFor(), ...(photo ? photoToolsFor() : []));
+  if (design3d) extra.push(...design3dToolsFor());
   extra.push(tool('view_image', 'Look at a PNG, JPEG or WebP file of the workspace yourself (a render, screenshot, chart or picture you made or were given): the picture comes back to you. Nothing is opened and the user is shown nothing. Always check your own renders this way.', { path: string }, ['path']));
   extra.push(tool('show_image', 'Display an existing PNG, JPEG or WebP image from the selected workspace directly in the reply. Use a relative path.', { path: string }, ['path']));
   extra.push(tool('show_video', 'Attach an existing MP4 (H.264) or WebM video up to 60 MB from the selected workspace so the user can play it in the reply. Use a relative path.', { path: string }, ['path']));
   extra.push(tool('share_file', 'Hand the user a file of the workspace: it appears as a card under your reply. Only for a finished result they would want to open (a report, document, export, a file they asked for), never for files you merely created or edited as part of the work.', { path: string }, ['path']));
-  extra.push(tasksTool());
+  extra.push(tasksTool(), ...wakeupTools());
   if (autoMemory) extra.push(tool('remember_fact', 'Save one short fact to the user\'s long-term memory: when they ask you to remember something, or state a lasting preference or fact about themselves or their project. One self-contained sentence. Never secrets, and nothing temporary.', { text: string }, ['text']),
     tool('forget_fact', 'Remove something from the user\'s long-term memory when they ask you to forget it or say it is no longer true. Pass the topic or the wording of the fact.', { text: string }, ['text']));
   return [...baseToolsFor(mode), ...extra].filter(tool => (tool !== commandTool && !processTools.includes(tool)) || !['ask', 'plan'].includes(commandMode));
@@ -204,6 +202,18 @@ function normalizeQuestions(args) {
   return out;
 }
 
+// Wake-ups, like a background wait in T3 Code: the agent asks Relay to start it again in the same chat later, after a
+// time (once or repeating, for monitoring) or when a background process ends, and ends its reply. Relay keeps the timer
+// and sends the next message itself, with the process's exit code and output.
+function wakeupTools() {
+  return [
+    tool('schedule_wakeup', 'Have Relay start you again in this chat later: once after minutes, or every minutes with repeat true (monitoring, such as "check the printer every 5 minutes"). Each time you get a message with your prompt and do that task. Call cancel_wakeup with the id once it is no longer needed (the print or job finished). Never wait or sleep inside a command for this; end your reply after scheduling.', { minutes: { type: 'number' }, prompt: string, repeat: { type: 'boolean' }, label: string }, ['minutes', 'prompt']),
+    tool('wait_for_process', 'Have Relay wake you in this chat when a background process started with start_process ends; you then get its exit code and last output. End your reply after calling it (say what you are waiting for) instead of polling process_output.', { id: string, prompt: string }, ['id']),
+    tool('cancel_wakeup', 'Stop a wake-up set with schedule_wakeup or wait_for_process.', { id: string }, ['id']),
+  ];
+}
+
+const minutesText = (minutes) => minutes < 1 ? Math.round(minutes * 60) + ' s' : minutes >= 60 && minutes % 60 === 0 ? minutes / 60 + ' h' : (Math.round(minutes * 10) / 10) + ' min';
 function tasksTool() {
   return tool('update_tasks', 'Keep a short task list for work with several steps, shown to the user in the chat. Send the complete list in tasks once: each task has content (short, imperative) and status pending, in_progress or completed. After that send only what changed: completed (numbers of the tasks that are done, counted from 1) and current (number of the task you start now). Update it every time a task is finished, before starting the next one, and before your final answer. Skip the list for simple requests.', { completed: { type: 'array', items: { type: 'integer' } }, current: { type: 'integer' }, tasks: { type: 'array', items: { type: 'object', properties: { content: string, status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] } }, required: ['content', 'status'] } } });
 }
@@ -343,55 +353,6 @@ async function runTool(call, context) {
         ...(action === 'render' && result?.image && { displayed: { name: (result.title || '3D render') + '.jpg', mime: result.image_mime, data: result.image } }) });
       return result;
     }
-    if (photoToolNames.includes(name)) {
-      if (!context.tabsUi?.photo) return { error: 'The Photo Editor is not available here.' };
-      if (!context.photoAllowed) return { error: photoRefusal };
-      // Editing the picture changes only the open document (one undo step per batch), so it works in every mode; writing a
-      // file does not.
-      if (name === 'photo_export' && ['plan', 'ask'].includes(mode)) return { error: 'Saving the picture as a file needs Chat, Review or Auto mode. Ask the user to switch, or leave the picture in the editor.' };
-      const turn = context.turnId ? { turnId: context.turnId } : {};
-      if (name === 'photo_export') {
-        const wanted = String(args.path ?? '').trim().replace(/[\\]/g, '/');
-        const format = photoExportFormat(wanted);
-        if (format.error) return { error: format.error };
-        ensureWorkspace();
-        const fsPromises = require('node:fs/promises');
-        const parts = wanted.split('/').filter(Boolean);
-        // Folders are only created after the user agreed to the save.
-        const { target, stat } = await workspace.target(wanted, true).catch((error) => { if (error.code === 'ENOENT') return {}; throw error; });
-        if (stat && !stat.isFile()) return { error: wanted + ' is not a file.' };
-        if (commandMode !== 'auto' && !await approve({ title: 'Save image', subject: wanted, description: (stat ? 'Replace ' : 'Save the picture as ') + wanted + '?' })) return { denied: true };
-        const quality = Number.isFinite(Number(args.quality)) ? Math.min(1, Math.max(0.5, Number(args.quality))) : undefined;
-        const exported = await context.tabsUi.photo({ action: 'export_data', format: format.format, ...(quality !== undefined && { quality }), ...turn }, { signal, timeout: 60000 });
-        if (exported?.error) { report?.({ label: 'Using Photo Editor · Failed' }); return exported; }
-        let bytes = Buffer.from(String(exported?.data ?? ''), 'base64');
-        if (bytes.length < 16 || bytes.length > 80 * 1024 * 1024) return { error: 'The Photo Editor returned no usable picture.' };
-        const kind = sniffImage(bytes);
-        if (kind !== format.format) {
-          // The editor could not encode this format (WebP): PNG and JPEG are converted here.
-          const { nativeImage } = require('electron');
-          const image = kind && format.format !== 'webp' ? nativeImage.createFromBuffer(bytes) : null;
-          if (!image || image.isEmpty()) return { error: 'Could not save the picture as ' + format.format.toUpperCase() + '. Use .png or .jpg.' };
-          bytes = format.format === 'png' ? image.toPNG() : image.toJPEG(Math.round((quality ?? 0.92) * 100));
-        }
-        for (let depth = 1; depth < parts.length; depth++) {
-          const folder = await workspace.target(parts.slice(0, depth).join('/'), true);
-          if (!folder.stat) await workspace.mutate(() => fsPromises.mkdir(folder.target));
-          else if (!folder.stat.isDirectory()) return { error: parts.slice(0, depth).join('/') + ' is a file, not a folder.' };
-        }
-        const place = target ?? (await workspace.target(wanted, true)).target;
-        await workspace.mutate(() => fsPromises.writeFile(place, bytes));
-        const result = { saved: wanted, format: format.format, width: exported.width, height: exported.height, bytes: bytes.length };
-        report?.({ label: 'Using Photo Editor · ' + photoLabel(name, result) });
-        return result;
-      }
-      const action = name.replace(/^photo_/, '');
-      // AI edits wait for an image model; plain edits finish in moments.
-      const slow = action === 'edit' && Array.isArray(args.steps) && args.steps.some((step) => /^(?:ai_edit|ai_generate|remove_background)$/.test(String(step?.op ?? '')));
-      const result = await context.tabsUi.photo({ ...args, action, ...turn }, { signal, timeout: slow ? 360000 : 120000 });
-      report?.({ label: 'Using Photo Editor · ' + photoLabel(name, result) });
-      return result;
-    }
     if (name === 'relay_panel') {
       if (!['auto', 'review'].includes(mode)) return { error: 'Opening and closing Relay panels needs Review or Auto mode.' };
       const panel = String(args.panel ?? '');
@@ -495,6 +456,36 @@ async function runTool(call, context) {
         ...(skippedCount > 0 && { skipped_count: skippedCount }),
         answers,
       };
+    }
+    if (name === 'schedule_wakeup') {
+      const minutes = Number(args.minutes);
+      if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 1440) return { error: 'minutes must be between 0.5 and 1440.' };
+      const prompt = String(args.prompt ?? '').trim().slice(0, 2000);
+      if (!prompt) return { error: 'Say in prompt what to do at the wake-up.' };
+      const repeat = args.repeat === true;
+      const id = 'w' + require('node:crypto').randomUUID().slice(0, 8);
+      const label = (String(args.label ?? '').trim() || prompt).replace(/\s+/g, ' ').slice(0, 80);
+      report({ wakeup: { id, kind: 'timer', minutes, repeat, prompt, label }, label: `Using Schedule · ${repeat ? 'Every' : 'In'} ${minutesText(minutes)} · ${label}` });
+      return { scheduled: true, id, repeat, minutes, note: 'Relay will start you again in this chat' + (repeat ? ' every ' + minutesText(minutes) : ' in ' + minutesText(minutes)) + '. End your reply now.' };
+    }
+    if (name === 'wait_for_process') {
+      const processes = require('./processes.cjs');
+      const item = processes.list().find((entry) => entry.id === String(args.id ?? ''));
+      if (!item) return { error: 'No such process. Start it with start_process first, or use list_processes.' };
+      if (item.status !== 'running') {
+        const done = await processes.output(item.id, { tail: 4000 });
+        return { already_ended: true, status: done.status, exit_code: done.exitCode, output: done.text };
+      }
+      const id = 'w' + require('node:crypto').randomUUID().slice(0, 8);
+      const prompt = String(args.prompt ?? '').trim().slice(0, 2000);
+      report({ wakeup: { id, kind: 'process', processId: item.id, command: item.name, prompt }, label: 'Using Shell · Waiting for ' + item.name });
+      return { waiting: true, id, note: 'Relay will wake you in this chat when ' + item.name + ' ends. End your reply now.' };
+    }
+    if (name === 'cancel_wakeup') {
+      const id = String(args.id ?? '').trim();
+      if (!id) return { error: 'Pass the id of the wake-up.' };
+      report({ wakeupCancel: id, label: 'Using Schedule · Stopped' });
+      return { cancelled: true, id };
     }
     if (name === 'update_tasks') {
       const changes = !Array.isArray(args.tasks);

@@ -2290,6 +2290,9 @@ aiService.onTool((id, action) => {
     return;
   }
   if (action.todos) { window.setTasks?.(action.todos, turn.owner ?? currentConversation); return; }
+  // A wake-up the agent set (a timer or a wait for a background process): kept for its chat, shown above the composer.
+  if (action.wakeup) window.relayWakeups?.add(turn.owner ?? currentConversation, action.wakeup);
+  if (action.wakeupCancel) window.relayWakeups?.cancel(action.wakeupCancel);
   if (action.workspaceEdit?.path && turn.owner) {
     window.relayChatChanges.noteFile(turn.owner, action.workspaceEdit.path);
     turn.owner.edited = true;
@@ -2318,8 +2321,6 @@ aiService.onTool((id, action) => {
       window.relayChatTools.setActive(turn.owner, 'office:slide');
     } else if (/^Using 3D Design\b/i.test(lbl)) {
       window.relayChatTools.setActive(turn.owner, 'design3d');
-    } else if (/^Using Photo\b/i.test(lbl)) {
-      window.relayChatTools.setActive(turn.owner, 'photo');
     } else if (/^Using VM\b/i.test(lbl)) {
       window.relayChatTools.setActive(turn.owner, 'vm', { key: 'vm', kind: 'vm', name: 'Virtual Machine' });
     } else if (/^Using Code Editor\b/i.test(lbl)) {
@@ -2367,7 +2368,8 @@ aiService.onTool((id, action) => {
     return;
   }
   if (action.memoryNote) {
-    if (!settingsControls['auto-memory'].checked || !settingsControls['use-memory'].checked || (action.project && action.project !== currentProject())) return;
+    // Only offered when automatic memory is on or the user asked in words, so an explicit request is saved either way.
+    if (!settingsControls['use-memory'].checked || (action.project && action.project !== currentProject())) return;
     const before = savedNotes.length;
     const error = remember(action.memoryNote, action.project ? 'project' : 'global');
     if (error) action.label = error;

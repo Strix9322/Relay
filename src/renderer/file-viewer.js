@@ -661,7 +661,7 @@
   };
   // Where a file from the chat can be opened. HTML opens in the browser by default; the choice is remembered per kind of file.
   // "Run" opens a terminal beside the chat and starts the program in it.
-  const openMethods = { browser: { label: 'Browser', icon: 'globe' }, editor: { label: 'Code editor', icon: 'code' }, viewer: { label: 'Preview', icon: 'eye' }, photo: { label: 'Photo Editor', icon: 'paint-brush' },
+  const openMethods = { browser: { label: 'Browser', icon: 'globe' }, editor: { label: 'Code editor', icon: 'code' }, viewer: { label: 'Preview', icon: 'eye' },
     run: { label: 'Run in terminal', icon: 'play', title: 'Run in a terminal beside the chat' } };
   const openWithKey = 'relay.openWith.v1';
   const extOf = (path) => baseName(path).split('.').at(-1).toLowerCase();
@@ -686,8 +686,6 @@
     const ext = extOf(path);
     if (officeKinds[ext]) return [];
     if (ext === 'html' || ext === 'htm') return ['browser', 'viewer', 'editor'];
-    // Pictures the Photo Editor can edit; the preview stays the default.
-    if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].includes(ext) && window.relayPhoto) return ['viewer', 'photo', 'editor'];
     const base = window.isViewableFile(path) ? ['viewer', 'editor'] : [];
     if (!runners[ext]) return base;
     return base.length ? [...base, 'run'] : ['editor', 'run'];
@@ -716,10 +714,6 @@
       window.relayTabs?.open?.('editor');
       window.hideViewerNow?.();
       await window.relayEditor?.openFromWindow(fullPathOf(path));
-    } else if (method === 'photo') {
-      window.hideViewerNow?.();
-      await window.relayPhoto.ensureOpen();
-      await window.relayPhoto.openImage(fullPathOf(path));
     } else if (method === 'run') {
       const file = fullPathOf(path);
       const command = runCommandFor(file);

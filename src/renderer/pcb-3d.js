@@ -101,7 +101,7 @@
   function create(host, engine) {
     const { THREE, OrbitControls, RoomEnvironment, RoundedBoxGeometry, GLTFExporter } = window.relayThreeStudio;
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
@@ -164,15 +164,37 @@
       obj?.traverse?.((node) => { if (node.isMesh) found = true; });
       return found;
     }
+    // A STEP model the main process turned into triangles, one mesh per colour (metal shell, plastic, pins).
+    function meshFromStep(mesh) {
+      const group = new THREE.Group();
+      for (const part of mesh?.parts ?? []) {
+        if (!part.index?.length) continue;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(part.position, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(part.normal, 3));
+        geo.setIndex(part.index);
+        const [r, g, b] = part.color ?? [0.62, 0.62, 0.64];
+        const color = new THREE.Color(r, g, b);
+        const hsl = color.getHSL({});
+        // Grey and light colours are metal (shells, pins); the rest plastic.
+        const metallic = hsl.s < 0.15 && hsl.l > 0.45;
+        const mesh3 = new THREE.Mesh(geo, std('#' + color.getHexString(), metallic ? 0.32 : 0.55, metallic ? 0.85 : 0));
+        mesh3.castShadow = true;
+        group.add(mesh3);
+      }
+      return group;
+    }
     function kicadModel(model) {
       const path = model?.path;
       if (!path || !window.relayAI?.kicadModel) return null;
       if (!models.has(path)) {
         models.set(path, null);
         window.relayAI.kicadModel(path).then((found) => {
-          if (!found?.text) { models.set(path, false); return; }
+          if (!found?.text && !found?.mesh) { models.set(path, false); return; }
           try {
-            const parsed = parseWrl(found.text, THREE);
+            const parsed = found.mesh ? meshFromStep(found.mesh) : parseWrl(found.text, THREE);
+            // STEP models are in millimetres, VRML in 0.1 inch.
+            if (parsed) parsed.userData.mm = Boolean(found.mesh);
             models.set(path, hasMeshes(parsed) ? parsed : false);
           } catch {
             models.set(path, false);
@@ -186,7 +208,8 @@
       const copy = parsed.clone(true);
       // VRML units are 0.1 inch; then the footprint's own offset (mm), rotation and scale, as KiCad applies them.
       const sc = model.scale?.length === 3 ? model.scale.map((v) => (Number.isFinite(+v) && +v > 0 ? +v : 1)) : [1, 1, 1];
-      copy.scale.set(2.54 * sc[0], 2.54 * sc[1], 2.54 * sc[2]);
+      const unit = parsed.userData.mm ? 1 : 2.54;
+      copy.scale.set(unit * sc[0], unit * sc[1], unit * sc[2]);
       const r = model.rotate?.length === 3 ? model.rotate.map((v) => (Number.isFinite(+v) ? +v : 0)) : [0, 0, 0];
       holder.rotation.set((-r[0] * Math.PI) / 180, (-r[1] * Math.PI) / 180, (-r[2] * Math.PI) / 180, 'ZYX');
       const o = model.offset?.length === 3 ? model.offset.map((v) => (Number.isFinite(+v) ? +v : 0)) : [0, 0, 0];
@@ -313,7 +336,38 @@
           break;
         }
         case 'usb-c': {
-          group.add(boxMesh(W, H, Z, metal(), ox, oy - 0.6, 0.15, 1.2));
+          // The real shape: a stadium-shaped steel shell, open away from its SMD leads (towards the board edge), a plastic tongue
+          // with gold contacts inside, shell tabs through the board and SMD leads at the back.
+          const sw = Math.min(W, 8.94), sh = Math.min(Z, 3.26), depth = Math.max(4, H), wall = 0.22;
+          const stadium = (w, h) => {
+            const r = h / 2, s = new THREE.Shape();
+            s.moveTo(-w / 2 + r, -r); s.lineTo(w / 2 - r, -r); s.absarc(w / 2 - r, 0, r, -Math.PI / 2, Math.PI / 2, false);
+            s.lineTo(-w / 2 + r, r); s.absarc(-w / 2 + r, 0, r, Math.PI / 2, Math.PI * 1.5, false);
+            return s;
+          };
+          const outer = stadium(sw, sh);
+          outer.holes.push(stadium(sw - 2 * wall, sh - 2 * wall));
+          const shellGeo = new THREE.ExtrudeGeometry(outer, { depth, bevelEnabled: false, curveSegments: 18 });
+          const shell = new THREE.Mesh(shellGeo, metal());
+          // Extruded along z; turn it so the tube runs along y and sits on the board.
+          shell.rotation.x = -Math.PI / 2;
+          shell.position.set(ox, oy - depth / 2, sh / 2 + 0.02);
+          shell.castShadow = true;
+          group.add(shell);
+          // Closed back plate.
+          const back = new THREE.Mesh(new THREE.ShapeGeometry(stadium(sw, sh), 18), metal());
+          back.rotation.x = Math.PI / 2;
+          back.position.set(ox, oy + depth / 2, sh / 2 + 0.02);
+          group.add(back);
+          // Tongue and contacts.
+          group.add(boxMesh(sw * 0.74, depth * 0.85, 0.7, blackPlastic(), ox, oy + depth * 0.05, sh / 2 - 0.33));
+          for (let i = 0; i < 12; i++) {
+            const x = ox + (i - 5.5) * 0.5;
+            group.add(boxMesh(0.25, depth * 0.55, 0.02, gold(), x, oy - depth * 0.12, sh / 2 + 0.37));
+            group.add(boxMesh(0.25, depth * 0.55, 0.02, gold(), x, oy - depth * 0.12, sh / 2 - 0.35));
+          }
+          // Shell tabs into the board.
+          for (const pad of pads) if (pad.type === 'thru') group.add(boxMesh(0.5, Math.max(0.6, pad.h * 0.6), 1.6 + sh * 0.5, metal(), pad.x, pad.y, -1.6));
           legs(0.1);
           break;
         }
@@ -451,6 +505,59 @@
       return group;
     }
 
+    // Speed: a board is thousands of small meshes (every track segment, letter stroke, pad and pin). Drawing each one
+    // on its own makes the view lag, so all meshes with the same material become one mesh (a few dozen draw calls).
+    function bake(group) {
+      group.updateMatrixWorld(true);
+      const toGroup = new THREE.Matrix4().copy(group.matrixWorld).invert();
+      const buckets = new Map();
+      group.traverse((node) => {
+        if (!node.isMesh || Array.isArray(node.material) || !node.geometry?.attributes?.position || node.userData.keep) return;
+        const key = node.material.uuid + (node.castShadow ? '|s' : '');
+        if (!buckets.has(key)) buckets.set(key, { material: node.material, shadow: node.castShadow, list: [] });
+        buckets.get(key).list.push(node);
+      });
+      const matrix = new THREE.Matrix4(), normalMatrix = new THREE.Matrix3(), v = new THREE.Vector3();
+      for (const { material, shadow, list } of buckets.values()) {
+        if (list.length < 2) continue;
+        let count = 0;
+        for (const mesh of list) count += mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.attributes.position.count;
+        const position = new Float32Array(count * 3), normal = new Float32Array(count * 3);
+        let o = 0;
+        for (const mesh of list) {
+          const geo = mesh.geometry;
+          if (!geo.attributes.normal) geo.computeVertexNormals();
+          matrix.multiplyMatrices(toGroup, mesh.matrixWorld);
+          normalMatrix.getNormalMatrix(matrix);
+          // A mirrored part turns its triangles inside out: swap two corners to keep them facing out.
+          const flip = matrix.determinant() < 0;
+          const pos = geo.attributes.position, nor = geo.attributes.normal, index = geo.index;
+          const n = index ? index.count : pos.count;
+          for (let k = 0; k < n; k++) {
+            const corner = flip ? k - (k % 3) + [0, 2, 1][k % 3] : k;
+            const i = index ? index.getX(corner) : corner;
+            v.fromBufferAttribute(pos, i).applyMatrix4(matrix);
+            position[o * 3] = v.x; position[o * 3 + 1] = v.y; position[o * 3 + 2] = v.z;
+            v.fromBufferAttribute(nor, i).applyMatrix3(normalMatrix).normalize();
+            normal[o * 3] = v.x; normal[o * 3 + 1] = v.y; normal[o * 3 + 2] = v.z;
+            o++;
+          }
+        }
+        const merged = new THREE.BufferGeometry();
+        merged.setAttribute('position', new THREE.BufferAttribute(position, 3));
+        merged.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+        merged.computeBoundingSphere();
+        const mesh = new THREE.Mesh(merged, material);
+        mesh.castShadow = shadow; mesh.receiveShadow = true;
+        mesh.userData.baked = true;
+        for (const old of list) old.parent?.remove(old);
+        group.add(mesh);
+      }
+      // Empty groups left behind.
+      const prune = (node) => { for (const child of [...node.children]) { prune(child); if (!child.isMesh && !child.children.length) node.remove(child); } };
+      prune(group);
+    }
+
     let lastKey = '';
     function show(project, options = {}) {
       const { showParts = true } = options;
@@ -571,6 +678,7 @@
           } catch { /* keep drawing the remaining 3D parts */ }
         }
       }
+      bake(root);
       if (first) fit(project);
       wake();
     }

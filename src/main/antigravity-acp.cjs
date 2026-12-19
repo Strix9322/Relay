@@ -181,7 +181,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio
   let startedInfo = null;
   let sessionId = resumeId;
   let content = '', newMessage = false, thinking = false, live = false, contextTokens = 0, contextWindow = null;
-  let suppressText = false, nudgeDidWork = false, planTodos = [];
+  let suppressText = false, nudgeDidWork = false, planTodos = [], providerError = null;
   const started = Date.now();
   let firstOutput = null;
   const tools = new Map();
@@ -200,6 +200,8 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio
           ? textOf(update.content)
           : (typeof update.text === 'string' ? update.text : '');
       if (!part) return;
+      // A failed model request ("INVALID_ARGUMENT (code 400): ...") arrives as reply text; it is retried below instead of shown.
+      if ((newMessage || !content || content.endsWith('\n')) && /^\W*[A-Z][A-Z_]{4,} \(code \d{3}\):/.test(part)) { providerError = part.replace(/^\W+/, '').trim(); return; }
       firstOutput ??= Date.now();
       const text = (newMessage && content ? '\n\n' : '') + part;
       newMessage = false;
@@ -287,6 +289,14 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio
       ...audio.map(({ data, ext }) => ({ type: 'audio', mimeType: audioMime[ext] ?? 'audio/wav', data })),
       { type: 'text', text }] }, 0);
     signal.throwIfAborted();
+    // Google's API sometimes refuses one request mid-turn; the same session usually goes on when asked to continue.
+    for (let tries = 0; providerError && tries < 2; tries++) {
+      providerError = null;
+      report({ label: 'Retrying…' });
+      result = await connection.call('session/prompt', { sessionId, prompt: [{ type: 'text', text: '[Relay] Your last model request failed with a temporary provider error. Continue the task from where you stopped; do not repeat finished steps.' }] }, 0);
+      signal.throwIfAborted();
+    }
+    if (providerError && !content) throw new Error(providerError);
     if (!content && Array.isArray(result?.content)) {
       const fallback = textOf(result.content);
       if (fallback) { content = fallback; progress(fallback); }

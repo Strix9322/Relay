@@ -283,7 +283,7 @@
   }
 
   // ----- Autorouter: a two-layer (or more) grid router with A*, vias and clearance -----
-  function autoroute(project, { nets: only, grid: gridSize, maxMs = 20000, onProgress } = {}) {
+  function autoroute(project, { nets: only, grid: gridSize, maxMs = 20000, onProgress, priority, order } = {}) {
     const rules = rulesOf(project);
     const layers = copperLayers(project);
     const outline = boardOutline(project);
@@ -613,7 +613,11 @@
     const afterFanout = result.tracks.length || result.vias.length
       ? connectivity({ ...project, tracks: [...(project.tracks ?? []), ...result.tracks], vias: [...(project.vias ?? []), ...result.vias] })
       : initialConn;
-    const todo = afterFanout.ratsnest.filter((link) => !only || only.includes(link.net)).sort((a, b) => a.length - b.length);
+    // Short links first (they leave room for the rest); nets that failed in an earlier attempt go before everything.
+    // priority: net names, or a Map of net to weight (how often it failed before), the heaviest first.
+    const first = priority instanceof Map ? priority : new Map((priority ?? []).map((net) => [net, 1]));
+    const weight = (net) => first.get(net) ?? 0;
+    const todo = afterFanout.ratsnest.filter((link) => !only || only.includes(link.net)).sort((a, b) => (weight(b.net) - weight(a.net)) || (order === 'long' ? b.length - a.length : a.length - b.length));
     const routeLink = (link, forceThin = false) => {
       const id = idOf(link.net);
       const baseWidth = classWidth(link.net);
@@ -637,6 +641,43 @@
     }
     for (const track of result.tracks) track.points = simplify(track.points);
     return result;
+  }
+  // The autorouter several ways within one time budget, keeping the best result: the normal order, then the nets that
+  // failed routed first (they usually lose space to the nets routed before them), then a finer grid for fine-pitch
+  // pads, then the longest links first.
+  function autorouteBest(project, opts = {}) {
+    const budget = opts.maxMs ?? 25000;
+    const started = Date.now();
+    const left = () => budget - (Date.now() - started);
+    const score = (r) => new Set(r.failed).size * 1000 + r.failed.length;
+    let best = autoroute(project, { ...opts, maxMs: Math.max(3000, budget * 0.4) });
+    const layers = copperLayers(project);
+    const outline = boardOutline(project);
+    const xs = outline.map((p) => p[0]), ys = outline.map((p) => p[1]);
+    const area = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+    const normalGrid = Math.max(0.2, Math.min(0.5, Math.sqrt(area / 160000)));
+    const fineGrid = Math.max(0.1, Math.round(normalGrid * 0.6 * 100) / 100);
+    const attempts = [
+      (failed) => ({ priority: failed }),
+      (failed) => ({ priority: failed, grid: fineGrid }),
+      (failed) => ({ priority: failed, order: 'long', grid: fineGrid }),
+    ];
+    // Every net that ever failed keeps a weight, so the nets that keep losing their space are routed earlier and
+    // earlier (a simple form of negotiated routing); the attempts go on while time is left.
+    const history = new Map();
+    const remember = (r) => { for (const net of new Set(r.failed)) history.set(net, (history.get(net) ?? 0) + 1); };
+    remember(best);
+    const fineOk = (area / (fineGrid * fineGrid)) * layers.length <= 6e6;
+    for (let round = 0; best.failed.length && left() > 2500 && round < 12; round++) {
+      const make = attempts[round] ?? ((failed) => ({ priority: new Map(history), ...(round % 2 && fineOk ? { grid: fineGrid } : {}) }));
+      const extra = make([...new Set(best.failed)]);
+      // A very large fine grid would take too long (and too much memory) on a big board.
+      if (extra.grid && !fineOk) continue;
+      const result = autoroute(project, { ...opts, ...extra, maxMs: Math.min(left(), Math.max(4000, budget * 0.3)) });
+      remember(result);
+      if (score(result) < score(best)) best = result;
+    }
+    return best;
   }
   function simplify(points) {
     const out = [];
@@ -863,7 +904,7 @@
     return files;
   }
 
-  const api = { copperLayers, rulesOf, DEFAULT_RULES, boardOutline, pads, trackSegments, viaItems, connectivity, drc, erc, autoroute, gerber, excellon, bom, placement, kicad, fabricationFiles, textStrokes, refPosition, textAngle, place, rectPoly, inPoly, pointSeg, gap, footprintOf, netIndex };
+  const api = { copperLayers, rulesOf, DEFAULT_RULES, boardOutline, pads, trackSegments, viaItems, connectivity, drc, erc, autoroute, autorouteBest, gerber, excellon, bom, placement, kicad, fabricationFiles, textStrokes, refPosition, textAngle, place, rectPoly, inPoly, pointSeg, gap, footprintOf, netIndex };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.relayPcbEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

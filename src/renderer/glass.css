@@ -22,7 +22,7 @@
   .model-menu, .mode-menu, .tab-menu, .composer-tools, .toast,
   .browser-pop, .downloads-pop, .extensions-pop, .cookie-popover, .browser-find, .update-pop,
   .limit-popover, .thinking-menu, .workspace-menu, .chat-view-menu, .board-shape-menu,
-  #context-menu, .photo-ask, .d3-export-menu, .agents-dock, .results-panel
+  #context-menu, .d3-export-menu, .agents-dock, .results-panel
 ) {
   background: var(--glass-sheen), color-mix(in srgb, var(--surface-2) 62%, transparent);
   border-color: var(--glass-edge);
@@ -157,7 +157,7 @@
     #composer-changes, #scroll-latest,
     .browser-pop, .downloads-pop, .extensions-pop, .cookie-popover, .browser-find, .update-pop,
     .limit-popover, .thinking-menu, .workspace-menu, .chat-view-menu, .board-shape-menu,
-    #context-menu, .photo-ask, .d3-export-menu, .agents-dock, .results-panel
+    #context-menu, .d3-export-menu, .agents-dock, .results-panel
   ) { backdrop-filter: none; background: var(--surface-2); }
   :root:root :is(.modal, .home-attach-preview)::backdrop { backdrop-filter: none; }
 }
@@ -174,7 +174,7 @@
   .model-menu, .mode-menu, .tab-menu, .composer-tools, .toast, .modal, .home-attach-preview,
   .browser-pop, .downloads-pop, .extensions-pop, .cookie-popover, .browser-find, .update-pop,
   .limit-popover, .thinking-menu, .workspace-menu, .chat-view-menu, .board-shape-menu,
-  #context-menu, .photo-ask, .d3-export-menu, .agents-dock, .results-panel,
+  #context-menu, .d3-export-menu, .agents-dock, .results-panel,
   .browser-address input, .home-search, .home-search:focus-within,
   .home-attach-card, .conn-app, .skill-card, .skills-cli-row, .skills-empty, .memory-empty, .memory-add-card,
   .skills-filter-chip, .skills-btn:not(.primary), .skills-provider-pill,

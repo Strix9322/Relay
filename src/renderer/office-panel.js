@@ -13,11 +13,11 @@
 
   const docs = new Map(); // docId -> { id, kind, title, path, editor, container, dirty, ready }
   let currentId = null;
-  // The documents follow the app's theme (a light app theme: light pages, a dark one: dark pages). The sun/moon button flips
-  // them for the time being; the next change of the app theme brings them back in step.
+  // The sun/moon button's choice of light or dark pages is remembered. A light app theme keeps the documents light too,
+  // without changing the saved choice.
+  const savedOfficeTheme = () => { try { return localStorage.getItem('relay-office-theme') === 'light' ? 'light' : 'dark'; } catch { return 'dark'; } };
   const appIsLight = () => document.documentElement.hasAttribute('data-light');
-  const savedOfficeTheme = () => (appIsLight() ? 'light' : 'dark');
-  let officeTheme = savedOfficeTheme();
+  let officeTheme = appIsLight() ? 'light' : savedOfficeTheme();
   const syncThemeButton = (btn) => {
     if (!btn) return;
     const isLight = officeTheme === 'light';
@@ -41,6 +41,7 @@
     officeTheme = next === 'light' ? 'light' : 'dark';
     panel.dataset.officeTheme = officeTheme;
     document.body.dataset.officeTheme = officeTheme;
+    try { if (remember) localStorage.setItem('relay-office-theme', officeTheme); } catch { /* ignore */ }
     for (const doc of docs.values()) applyDocTheme(doc);
   };
   const attachThemeToggle = (doc) => {

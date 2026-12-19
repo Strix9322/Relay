@@ -4,7 +4,7 @@
 // A group shows two different views, or up to four conversations (plus one tool, which floats above them).
 
 const mainKinds = ['chat', 'code'];
-const panelKinds = ['browser', 'whiteboard', 'vm', 'editor', 'design3d', 'pcb', 'photo', 'team'];
+const panelKinds = ['browser', 'whiteboard', 'vm', 'editor', 'design3d', 'pcb'];
 const soloKinds = [];
 const maxChats = 4;
 

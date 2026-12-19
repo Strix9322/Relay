@@ -636,6 +636,142 @@ function MdInner({ t, blocks, fallback, muted, depth = 0 }) {
   );
 }
 
+// A code block like on the desktop: a header with the language and Copy, the code below in a monospace font that
+// keeps its lines (long lines scroll sideways instead of wrapping).
+function MdCode({ t, part, live }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const text = String(part.text ?? '').replace(/\n+$/, '');
+  const lang = String(part.lang || '').trim().split(/\s+/)[0] || 'text';
+  const copy = async () => {
+    try { await Clipboard.setStringAsync(text); } catch { return; }
+    setCopied(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1500);
+  };
+  const border = t.light ? t.line : '#2e2e2e';
+  return (
+    <BlockFade live={live}>
+      <View style={{ borderWidth: 1, borderColor: border, borderRadius: 10, overflow: 'hidden', backgroundColor: t.light ? t.card : '#121212' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 14, paddingRight: 6, paddingVertical: 4, backgroundColor: t.light ? t.line : '#1e1e1e' }}>
+          <Label muted size={12}>{lang}</Label>
+          <Pressable onPress={copy} hitSlop={8} accessibilityLabel="Copy code" style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7 }}>
+            {copied ? <Check color={t.success} size={13} /> : <Copy size={13} color={t.muted} />}
+            <Label muted size={12}>{copied ? 'Copied' : 'Copy'}</Label>
+          </Pressable>
+        </View>
+        <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 12 }}>
+          <Label selectable size={12.5} style={{ fontFamily: 'monospace', lineHeight: 19 }}>{text}</Label>
+        </ScrollView>
+      </View>
+    </BlockFade>
+  );
+}
+
+// A table fits the screen: columns share the width by how much text they hold and their text wraps; only a table
+// with too many columns to fit scrolls sideways.
+function MdTable({ t, part, live }) {
+  const [avail, setAvail] = useState(0);
+  const headers = part.header || [];
+  const body = part.rows || [];
+  const aligns = part.align || [];
+  const colWidths = headers.map((h, ci) => {
+    let maxLen = String(h?.text || '').length;
+    for (const r of body) {
+      const len = String(r[ci]?.text || '').length;
+      if (len > maxLen) maxLen = len;
+    }
+    return Math.max(68, Math.min(320, maxLen * 8 + 20));
+  });
+  const minCol = 64;
+  const borders = headers.length + 1;
+  const natural = colWidths.reduce((a, b) => a + b, 0);
+  if (avail > 0 && natural + borders > avail && headers.length * minCol + borders <= avail) {
+    // Too wide for the screen: every column keeps the minimum, and wide columns give up the most width.
+    const room = avail - borders - headers.length * minCol;
+    const extra = colWidths.map((w) => w - minCol);
+    const totalExtra = extra.reduce((a, b) => a + b, 0) || 1;
+    for (let ci = 0; ci < colWidths.length; ci++) colWidths[ci] = Math.floor(minCol + (extra[ci] / totalExtra) * room);
+  }
+  const fits = avail > 0 && colWidths.reduce((a, b) => a + b, 0) + borders <= avail;
+  const gridColor = t.light ? t.line : '#454545';
+  return (
+    <BlockFade live={live}>
+      <View onLayout={(e) => { const w = Math.floor(e.nativeEvent.layout.width); if (w && w !== avail) setAvail(w); }}>
+      <ScrollView
+        horizontal
+        scrollEnabled={!fits}
+        nestedScrollEnabled
+        showsHorizontalScrollIndicator={false}
+        style={{ maxWidth: '100%' }}
+        contentContainerStyle={{ paddingRight: 4 }}
+      >
+        <View style={{ alignSelf: 'flex-start', borderWidth: 1, borderColor: gridColor }}>
+          <View style={{ flexDirection: 'row' }}>
+            {headers.map((cell, ci) => (
+              <View
+                key={ci}
+                style={{
+                  width: colWidths[ci],
+                  paddingHorizontal: 9,
+                  paddingVertical: 6,
+                  borderLeftWidth: ci > 0 ? 1 : 0,
+                  borderLeftColor: gridColor,
+                }}
+              >
+                <Label
+                  selectable
+                  strong
+                  size={13.5}
+                  style={{ lineHeight: 18.5, textAlign: aligns[ci] || 'left' }}
+                >
+                  {inlineMd(t, cell.tokens, cell.text)}
+                </Label>
+              </View>
+            ))}
+          </View>
+          {body.map((rowCells, ri) => (
+            <View
+              key={ri}
+              style={{
+                flexDirection: 'row',
+                borderTopWidth: 1,
+                borderTopColor: gridColor,
+              }}
+            >
+              {headers.map((_, ci) => {
+                const cell = rowCells[ci];
+                return (
+                  <View
+                    key={ci}
+                    style={{
+                      width: colWidths[ci],
+                      paddingHorizontal: 9,
+                      paddingVertical: 6,
+                      borderLeftWidth: ci > 0 ? 1 : 0,
+                      borderLeftColor: gridColor,
+                    }}
+                  >
+                    <Label
+                      selectable
+                      size={13.5}
+                      style={{ lineHeight: 18.5, textAlign: aligns[ci] || 'left' }}
+                    >
+                      {cell ? inlineMd(t, cell.tokens, cell.text) : ''}
+                    </Label>
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+      </View>
+    </BlockFade>
+  );
+}
+
 function MdList({ t, list, depth = 0, muted }) {
   const start = Number(list.start) || 1;
   return (
@@ -665,24 +801,7 @@ const MdBlock = memo(
     if (part.type === 'paragraph' && part.tokens?.length && part.tokens.every((tk) => tk.type === 'image' || (tk.type === 'text' && !tk.text?.trim()))) {
       return null;
     }
-    if (part.type === 'code')
-      return (
-        <BlockFade live={live}>
-          <Label
-            selectable
-            size={13}
-            style={{
-              fontFamily: 'monospace',
-              padding: 13,
-              backgroundColor: t.card,
-              borderRadius: 12,
-              lineHeight: 20,
-            }}
-          >
-            {part.text}
-          </Label>
-        </BlockFade>
-      );
+    if (part.type === 'code') return <MdCode t={t} part={part} live={live} />;
     if (part.type === 'hr')
       return <View style={{ height: 1, backgroundColor: t.line, marginVertical: 4 }} />;
     if (part.type === 'blockquote')
@@ -693,91 +812,7 @@ const MdBlock = memo(
           </View>
         </BlockFade>
       );
-    if (part.type === 'table') {
-      const headers = part.header || [];
-      const body = part.rows || [];
-      const aligns = part.align || [];
-      const colWidths = headers.map((h, ci) => {
-        let maxLen = String(h?.text || '').length;
-        for (const r of body) {
-          const len = String(r[ci]?.text || '').length;
-          if (len > maxLen) maxLen = len;
-        }
-        return Math.max(68, Math.min(200, maxLen * 8 + 20));
-      });
-      const gridColor = t.light ? t.line : '#454545';
-      return (
-        <BlockFade live={live}>
-          <ScrollView
-            horizontal
-            nestedScrollEnabled
-            showsHorizontalScrollIndicator={false}
-            style={{ maxWidth: '100%' }}
-            contentContainerStyle={{ paddingRight: 4 }}
-          >
-            <View style={{ alignSelf: 'flex-start', borderWidth: 1, borderColor: gridColor }}>
-              <View style={{ flexDirection: 'row' }}>
-                {headers.map((cell, ci) => (
-                  <View
-                    key={ci}
-                    style={{
-                      width: colWidths[ci],
-                      paddingHorizontal: 9,
-                      paddingVertical: 6,
-                      borderLeftWidth: ci > 0 ? 1 : 0,
-                      borderLeftColor: gridColor,
-                    }}
-                  >
-                    <Label
-                      selectable
-                      strong
-                      size={13.5}
-                      style={{ lineHeight: 18.5, textAlign: aligns[ci] || 'left' }}
-                    >
-                      {inlineMd(t, cell.tokens, cell.text)}
-                    </Label>
-                  </View>
-                ))}
-              </View>
-              {body.map((rowCells, ri) => (
-                <View
-                  key={ri}
-                  style={{
-                    flexDirection: 'row',
-                    borderTopWidth: 1,
-                    borderTopColor: gridColor,
-                  }}
-                >
-                  {headers.map((_, ci) => {
-                    const cell = rowCells[ci];
-                    return (
-                      <View
-                        key={ci}
-                        style={{
-                          width: colWidths[ci],
-                          paddingHorizontal: 9,
-                          paddingVertical: 6,
-                          borderLeftWidth: ci > 0 ? 1 : 0,
-                          borderLeftColor: gridColor,
-                        }}
-                      >
-                        <Label
-                          selectable
-                          size={13.5}
-                          style={{ lineHeight: 18.5, textAlign: aligns[ci] || 'left' }}
-                        >
-                          {cell ? inlineMd(t, cell.tokens, cell.text) : ''}
-                        </Label>
-                      </View>
-                    );
-                  })}
-                </View>
-              ))}
-            </View>
-          </ScrollView>
-        </BlockFade>
-      );
-    }
+    if (part.type === 'table') return <MdTable t={t} part={part} live={live} />;
     if (part.type === 'list')
       return (
         <BlockFade live={live}>

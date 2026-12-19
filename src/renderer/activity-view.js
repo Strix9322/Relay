@@ -41,7 +41,7 @@ const stepIcons = [
 ];
 // Labels read "Using <Tool> · <what happened>": the tool is shown as a small tag, the rest as the step itself, and the
 // icon follows what happened (or the tool, when that says nothing).
-const toolIcons = { Relay: 'ph-app-window', VM: 'ph-desktop', Browser: 'ph-browser', Web: 'ph-globe-simple', Shell: 'ph-terminal-window', Workspace: 'ph-folder-simple', 'Code Editor': 'ph-code-block', Whiteboard: 'ph-pencil-simple',
+const toolIcons = { Relay: 'ph-app-window', Schedule: 'ph-alarm', Antigravity: 'ph-planet', 'Claude Code': 'ph-asterisk', Codex: 'ph-terminal', VM: 'ph-desktop', Browser: 'ph-browser', Web: 'ph-globe-simple', Shell: 'ph-terminal-window', Workspace: 'ph-folder-simple', 'Code Editor': 'ph-code-block', Whiteboard: 'ph-pencil-simple',
   Canvas: 'ph-chart-bar', Memory: 'ph-brain', MCP: 'ph-plugs-connected', Image: 'ph-image', Vision: 'ph-eye', Viewer: 'ph-image', Subagent: 'ph-tree-structure', Planner: 'ph-list-checks', Chats: 'ph-chats', Spreadsheet: 'ph-table', Document: 'ph-file-text', Presentation: 'ph-presentation-chart', '3D Design': 'ph-cube' };
 // The same icons for the steps of a subagent (in the agents dock).
 if (typeof window !== 'undefined') window.stepIconFor = (label) => stepIcons.find(([pattern]) => pattern.test(String(label)))?.[1] ?? (/^Writing findings|^Report ready/i.test(String(label)) ? 'ph-note-pencil' : 'ph-dot-outline');

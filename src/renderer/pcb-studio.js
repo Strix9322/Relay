@@ -209,10 +209,10 @@
   // The autorouter runs in a worker, so the window stays responsive.
   let worker = null, workerJobs = new Map(), workerId = 0;
   function routeInWorker(project, opts = {}) {
-    try { worker ??= new Worker('pcb-worker.js'); } catch { return Promise.resolve(eng.autoroute(project, opts)); }
+    try { worker ??= new Worker('pcb-worker.js'); } catch { return Promise.resolve(eng.autorouteBest(project, opts)); }
     worker.onmessage = (event) => { const job = workerJobs.get(event.data.id); if (!job) return; if (event.data.progress) job.progress?.(event.data.progress); else { workerJobs.delete(event.data.id); event.data.error ? job.reject(new Error(event.data.error)) : job.resolve(event.data.result); } };
     const id = ++workerId;
-    return new Promise((resolve, reject) => { workerJobs.set(id, { resolve, reject, progress: opts.onProgress }); worker.postMessage({ id, task: 'autoroute', project, opts: { nets: opts.nets, maxMs: opts.maxMs ?? 25000 } }); });
+    return new Promise((resolve, reject) => { workerJobs.set(id, { resolve, reject, progress: opts.onProgress }); worker.postMessage({ id, task: 'autoroute', project, opts: { nets: opts.nets, maxMs: opts.maxMs ?? 45000 } }); });
   }
 
   // ----- The official KiCad library: each footprint (and symbol) a part names is fetched once and kept in the project -----
@@ -1752,6 +1752,22 @@
     if (!entry.usage) { entry.usage = { ...usage, at: Date.now() }; return; }
     for (const key of ['input', 'output', 'cached', 'cacheWrite']) entry.usage[key] = (entry.usage[key] ?? 0) + (usage[key] ?? 0);
   }
+  // Every track and via removed and the board routed again; kept only when fewer connections stay open and no new
+  // clearance errors appear (a route the AI drew by hand on purpose stays when the new one is not better).
+  async function rerouteFromScratch(s) {
+    const before = connOf(s).ratsnest.length;
+    if (!before) return false;
+    const bare = { ...s.project, tracks: [], vias: [] };
+    let result;
+    try { result = await routeInWorker(bare, {}); } catch { return false; }
+    if (s.stopRequested) return false;
+    const trial = { ...bare, tracks: result.tracks, vias: result.vias };
+    const copperErrors = (p) => eng.drc(p).filter((i) => i.severity === 'error' && ['short', 'clearance', 'edge', 'hole'].includes(i.type)).length;
+    if (eng.connectivity(trial).ratsnest.length >= before || copperErrors(trial) > copperErrors(s.project)) return false;
+    change(s, (p) => { p.tracks = result.tracks; p.vias = result.vias; });
+    runChecks(s);
+    return true;
+  }
   async function applyAndVerifyBoard(s, parsed, entry, { model, messages, rawText }) {
     const before = JSON.stringify(s.project);
     change(s, (p) => Object.assign(p, parsed.project ? normalize({ ...parsed.project, schematic: { positions: {} } }) : applyPatch(p, parsed.patch)));
@@ -1766,7 +1782,12 @@
       const result = await autoroute(s, Array.isArray(parsed.autoroute) ? parsed.autoroute : undefined);
       if (result) liveStep(s, `Using PCB · Routed ${result.routed} connections${result.failed.length ? ' · ' + result.failed.length + ' failed' : ''}`);
     }
-    // Automatic multi-pass DRC/ERC + unrouted fix loop (no re-searching): iterate until clean or max 4 passes.
+    // Routing the whole board again from scratch often connects what routing around the first tracks could not.
+    if (connOf(s).ratsnest.length && !s.stopRequested) {
+      liveStep(s, `Using PCB · Rerouting the board from scratch (${connOf(s).ratsnest.length} unrouted)`);
+      if (await rerouteFromScratch(s)) liveStep(s, `Using PCB · Rerouted · ${connOf(s).ratsnest.length} unrouted`);
+    }
+    // Automatic multi-pass DRC/ERC + unrouted fix loop (no re-searching): iterate until clean or max 6 passes.
     let found = runChecks(s);
     let errors = found.filter((i) => i.severity === 'error');
     let unrouted = connOf(s).ratsnest;
@@ -1774,7 +1795,7 @@
 
     const fixHistory = [...messages, { role: 'assistant', content: String(rawText || entry.text || '').slice(0, 50000) }];
     let stalledPasses = 0;
-    for (let pass = 1; pass <= 4 && (errors.length > 0 || unrouted.length > 0) && model && model.provider !== 'local' && !s.stopRequested; pass++) {
+    for (let pass = 1; pass <= 6 && (errors.length > 0 || unrouted.length > 0) && model && model.provider !== 'local' && !s.stopRequested; pass++) {
       const prevScore = errors.length + unrouted.length;
       const errLines = errors.slice(0, 60).map((i) => '- [' + i.type + '] ' + i.message + (i.x || i.y ? ` at (${i.x.toFixed(2)}, ${i.y.toFixed(2)})` : '')).join('\n');
       const unroutedNets = [...new Set(unrouted.map((u) => `${u.net} (${u.fromPad.ref}.${u.fromPad.num} -> ${u.toPad.ref}.${u.toPad.num})`))].slice(0, 30);
@@ -1791,7 +1812,7 @@
           renderChat(s);
         }
       }
-      liveStep(s, `Using PCB · Auto-fixing DRC/routing (pass ${pass}/4 · ${errors.length} errors, ${unrouted.length} unrouted)`);
+      liveStep(s, `Using PCB · Auto-fixing DRC/routing (pass ${pass}/6 · ${errors.length} errors, ${unrouted.length} unrouted)`);
       const fixPrompt = `Relay applied your answer and ran DRC/ERC + autorouting. Do NOT claim "Fixed all DRC errors" — Relay will verify automatically.\n\nCurrent board JSON:\n${boardForAi(s.project)}\n\nRemaining DRC/ERC errors (${errors.length}):\n${errLines || '(none)'}\n\nUnrouted connections (${unrouted.length}):\n${unroutedNets.join('\n') || '(none)'}${userSteerNote}\n\nFix ALL remaining errors and unrouted connections with a patch: spread overlapping/crowded parts apart (>= 0.8 mm between courtyards), expand board width/height slightly if cramped, move pads >= edgeClearance from edges, fix missing pins/nets, include "removeTracks" for affected nets (or all routed nets) and set "autoroute": true. Answer ONLY valid JSON {"say": "short note on what this patch changed", "patch": {...}, "autoroute": true}.`;
       const fix = await ask(s, [...fixHistory.slice(-6), { role: 'user', content: fixPrompt }], { noLookup: true });
       addUsage(entry, fix.res?.usage);
@@ -1817,6 +1838,7 @@
       if (fixed.autoroute || (fixed.autoroute !== false && connOf(s).ratsnest.length > 0)) {
         await autoroute(s, Array.isArray(fixed.autoroute) ? fixed.autoroute : undefined);
       }
+      if (connOf(s).ratsnest.length && !s.stopRequested) await rerouteFromScratch(s);
       found = runChecks(s);
       errors = found.filter((i) => i.severity === 'error');
       unrouted = connOf(s).ratsnest;

@@ -280,11 +280,15 @@ function guessPastedKind(text) {
     [/^\s*[.#]?[\w-][\w\s.#>:,-]*\{\s*$[\s\S]*:\s*[^;]+;/m, 'css'],
   ];
   if (/^\s*[{[]/.test(head) && (() => { try { JSON.parse(text); return true; } catch { return false; } })()) return { kind: 'code', ext: 'json' };
-  for (const [pattern, ext] of by) if (pattern.test(head)) return { kind: 'code', ext };
-  // Not a known language: still code when most lines end like code does or are indented.
+  if (/^\s*<!doctype html|^\s*<html[\s>]/i.test(head) || /^#!/.test(head)) return { kind: 'code', ext: by.find(([pattern]) => pattern.test(head))?.[1] ?? 'txt' };
+  // Text with a snippet of code in it (a task list, a question, an article) is text: it is code only when most of its lines
+  // look like code (indented, ending like a statement, a comment, or starting with a keyword).
   const used = lines.filter((line) => line.trim());
-  const codeLike = used.filter((line) => /[;{}()]\s*$|^\s{2,}\S|^\s*(?:\/\/|#|\/\*)/.test(line)).length;
-  return used.length >= 5 && codeLike / used.length > 0.6 ? { kind: 'code', ext: 'txt' } : { kind: 'text', ext: 'txt' };
+  const codeLine = /[;{}()[\]:,]\s*$|^\s{2,}\S|^\t|^\s*(?:\/\/|#|\/\*|\*|<\/?\w|@\w)|^\s*(?:def|class|import|from|return|if|elif|else|for|while|try|except|catch|finally|function|const|let|var|public|private|protected|static|fn|use|package|func|SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|FROM|WHERE|ORDER|GROUP|HAVING|LIMIT|JOIN|LEFT|INNER|VALUES|SET|AND|OR)\b/;
+  const codeLike = used.filter((line) => codeLine.test(line)).length;
+  if (!used.length || codeLike / used.length < 0.6) return { kind: 'text', ext: 'txt' };
+  for (const [pattern, ext] of by) if (pattern.test(head)) return { kind: 'code', ext };
+  return used.length >= 5 ? { kind: 'code', ext: 'txt' } : { kind: 'text', ext: 'txt' };
 }
 promptField.addEventListener('paste', (event) => {
   const fromFiles = [...(event.clipboardData?.files ?? [])];

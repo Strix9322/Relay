@@ -1325,6 +1325,9 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 4px;
 .limit-banner-close { width: 24px; height: 24px; border-radius: 999px; color: var(--text-muted); }
 .compact-banner { padding: 5px 8px 19px 14px; gap: 8px; }
 .compact-banner .limit-banner-text strong { font-variant-numeric: tabular-nums; }
+/* A wake-up an agent set (wakeups.js): calm, in the accent colour. */
+.wakeup-banner .limit-banner-icon { color: var(--accent, #d97757); }
+.wakeup-banner .limit-banner-text small { font-variant-numeric: tabular-nums; }
 .compact-spinner { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--text-muted) 32%, transparent); border-top-color: var(--accent); animation: activity-spin .85s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .compact-spinner { animation: none; border-color: var(--accent); } }
 .limit-banner-btn > .limit-action-icon { display: none; }
@@ -2989,53 +2992,75 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 /* While searching, only the settings themselves (no lists, notes or forms around them). */
 .settings-dialog[data-searching='1'] .settings-section > :not(h3, .settings-card, .shortcut-list, .section-head, #memory-home) { display: none; }
 .settings-dialog[data-searching='1'] #memory-home { display: block !important; }
-.settings-dialog[data-searching='1'] #memory-home > :not(h3, .settings-card) { display: none; }
+.settings-dialog[data-searching='1'] #memory-home > :not(.memory-head, .settings-card) { display: none; }
+.settings-dialog[data-searching='1'] .memory-head .section-intro { display: none; }
 .settings-dialog[data-searching='1'] .section-head > :not(h3) { display: none; }
 .settings-dialog[data-searching='1'] .settings-nav button[aria-current='page'] { background: transparent; }
 
 /* MCP servers: cards with on/off, test, edit and delete; the add form; servers found on this computer. */
 
-/* Memory, as in Claude: tabs, "You" and Topics as rows (name, what it is about, when it changed), and the request box at the bottom. */
-/* The memory of each model app, shown read-only above Relay's notes. */
-#app-memory:not(:empty) { flex: none; margin-bottom: 14px; }
-.claude-memory { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; }
-.claude-memory > summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-weight: 600; cursor: pointer; }
-.claude-memory > summary small { color: var(--text-muted); font-weight: 500; }
+/* Memory: the switch, a box to ask Relay for a change, Chats / Code, the facts in cards (You, Topics, Projects, New),
+   adding a fact, and the memory each model app keeps for itself. */
+.memory-section { display: flex; flex-direction: column; min-height: 100%; }
+.memory-section:not([hidden]) { display: flex; }
+#memory-home, #memory-detail { display: flex; flex-direction: column; padding-bottom: 6px; }
+#memory-home[hidden], #memory-detail[hidden] { display: none; }
+.memory-head h3 { margin-bottom: 6px; }
+.memory-head .section-intro { margin: 0 0 18px; }
+#memory-home > .settings-card { margin-bottom: 12px; }
+/* Ask Relay: one quiet line, like a search field. */
+.memory-ask { margin: 0 0 22px; }
+.memory-ask-box { position: relative; display: flex; align-items: center; width: 100%; }
+.memory-ask-box > .ph { position: absolute; left: 14px; color: var(--text-muted); font-size: 15px; pointer-events: none; }
+.memory-ask input { width: 100%; height: 40px; padding: 0 46px 0 38px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--text); font-size: 13px; transition: border-color 120ms; }
+.memory-ask input::placeholder { color: var(--text-muted); }
+.memory-ask input:focus { outline: none; border-color: var(--line-strong); }
+.memory-ask-send { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: var(--surface-3); color: var(--text); font-size: 14px; transition: background-color 120ms, opacity 120ms; }
+.memory-ask-send:hover:enabled { background: var(--line-strong); }
+.memory-ask-send:disabled { opacity: .4; }
+/* Chats / Code as a segmented switch, Organize on the right. */
+.memory-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.memory-tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); }
+.memory-tabs [role='tab'] { height: 26px; padding: 0 14px; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font-size: 12.5px; font-weight: 500; transition: background-color 120ms, color 120ms; }
+.memory-tabs [role='tab']:hover { color: var(--text); }
+.memory-tabs [role='tab'][aria-selected='true'] { background: var(--surface-3); color: var(--text); box-shadow: 0 0 0 1px var(--line-strong) inset; }
+/* The facts: a small heading per group and its rows in one card. */
+.memory-table { display: grid; }
+.memory-table-title { margin: 18px 0 7px; padding: 0 2px; color: var(--text-muted); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.memory-group { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.memory-row { display: grid; grid-template-columns: 30px minmax(110px, 190px) minmax(0, 1fr) auto 14px; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 8px 12px; border: 0; border-radius: 0; background: none; color: var(--text); font-size: 13px; text-align: left; transition: background-color 100ms; }
+.memory-table .memory-group > .memory-row + .memory-row, #app-memory .memory-group > .claude-memory + .claude-memory { border-top: 1px solid color-mix(in srgb, var(--text, #e8e8e8) 9%, transparent); }
+.memory-add-card .memory-add-foot select { flex: 0 0 auto; width: auto; min-width: 150px; margin-right: auto; }
+.memory-row:hover { background: var(--surface-hover); }
+.memory-row-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--surface-3); color: var(--text-muted); font-size: 15px; }
+.memory-row strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.memory-about { overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.memory-row time { color: var(--text-muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.memory-row > .ph-caret-right { color: var(--text-muted); font-size: 12px; }
+@media (max-width: 720px) { .memory-row { grid-template-columns: 30px minmax(0, 1fr) 14px; } .memory-row .memory-about, .memory-row time { display: none; } }
+.memory-table .memory-empty { margin-top: 14px; }
+/* The memory of each model app (read-only): rows in one card that open to show the notes. */
+#app-memory:empty { display: none; }
+.claude-memory > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 14px; font-weight: 500; list-style: none; cursor: pointer; transition: background-color 100ms; }
+.claude-memory > summary::-webkit-details-marker { display: none; }
+.claude-memory > summary:hover { background: var(--surface-hover); }
+.claude-memory > summary small { padding: 1px 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
 .claude-memory > summary span { margin-left: auto; color: var(--text-muted); font-size: 12px; font-weight: 400; }
-.claude-notes { max-height: 360px; overflow: auto; border-top: 1px solid var(--line); }
-.claude-notes > p { margin: 0; padding: 10px 12px; }
-.claude-note { padding: 8px 12px; }
+.claude-memory > summary::after { content: '\203A'; color: var(--text-muted); font-size: 16px; line-height: 1; transition: transform 120ms; }
+.claude-memory[open] > summary::after { transform: rotate(90deg); }
+.claude-notes { max-height: 360px; overflow: auto; border-top: 1px solid var(--line); background: var(--surface-1); }
+.claude-notes > p { margin: 0; padding: 10px 14px; }
+.claude-note { padding: 9px 14px; }
 .claude-note + .claude-note { border-top: 1px solid var(--line); }
 .claude-note summary { display: grid; gap: 2px; cursor: pointer; }
 .claude-note summary span, .claude-note small { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
 .claude-note pre { margin: 8px 0; font: inherit; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.memory-section { display: flex; flex-direction: column; min-height: 100%; }
-.memory-section:not([hidden]) { display: flex; }
-#memory-home, #memory-detail { padding-bottom: 10px; }
-.memory-tabs { display: flex; align-items: center; gap: 18px; margin: 10px 0 6px; border-bottom: 1px solid var(--line); }
-.memory-tabs [role='tab'] { padding: 8px 2px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--text-muted); font-size: 13px; font-weight: 500; transition: color 120ms, border-color 120ms; }
-.memory-tabs [role='tab']:hover { color: var(--text); }
-.memory-tabs [role='tab'][aria-selected='true'] { border-color: var(--text); color: var(--text); }
-.memory-tabs .chip-button { margin-bottom: 4px; }
-.memory-table { display: grid; }
-.memory-table-title { margin: 18px 0 4px; padding: 0 4px; color: var(--text); font-size: 13px; font-weight: 600; }
-.memory-row { display: grid; grid-template-columns: minmax(130px, 210px) minmax(0, 1fr) auto; align-items: center; gap: 16px; width: 100%; padding: 11px 6px; border: 0; border-top: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text); font-size: 13px; text-align: left; transition: background-color 100ms; }
-.memory-row:hover { background: #ffffff0a; }
-.memory-row strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.memory-about { overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
-.memory-row time { color: var(--text-muted); font-size: 12.5px; text-align: right; white-space: nowrap; }
+/* One fact list opened. */
 .memory-detail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .memory-detail-head h3 { margin: 0; }
 .memory-crumb { color: var(--text-muted); }
-.memory-status { margin: 8px 0 0; min-height: 0; }
+.memory-status { margin: 10px 0 0; min-height: 0; }
 .memory-status:empty { display: none; }
-.memory-ask { position: sticky; bottom: -28px; z-index: 2; margin: auto 0 -28px; padding: 18px 0 22px; background: linear-gradient(to bottom, transparent, var(--surface-1, #0f0f0f) 28%); }
-.memory-ask-box { position: relative; display: flex; align-items: center; width: 100%; }
-.memory-ask input { width: 100%; height: 44px; padding: 0 48px 0 18px; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--surface-2); color: var(--text); font-size: 13.5px; }
-.memory-ask input:focus { outline: none; border-color: var(--text-muted); }
-.memory-ask-send { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--surface-3); color: var(--text); transition: background-color 120ms, opacity 120ms; }
-.memory-ask-send:hover:enabled { background: var(--line-strong); }
-.memory-ask-send:disabled { opacity: .45; }
 .settings-dialog[data-searching='1'] .memory-ask, .settings-dialog[data-searching='1'] .memory-status { display: none; }
 
 /* Expandable preview chevron on generated / saved image steps */
@@ -3264,7 +3289,7 @@ main.compact-sources .chat-side-cards > .agents-dock:not([data-expanded]) { widt
   .activity-state, .compact-spinner, .chat-state[data-state='working'] i, .spin,
   .task-item[data-status='in_progress'] i, .agents-pulse, .agent-row[data-status='running'] .agent-main > i,
   .connector-call[data-status='Running'] i, .connector-call[data-status='Running'] .connector-logo,
-  .scroll-latest-dots i, .team-dots i, .tab-sound-icon .wave, .dl-dot, .update-pill.busy > i),
+  .scroll-latest-dots i, .tab-sound-icon .wave, .dl-dot, .update-pill.busy > i),
 :root[data-background] .home-badge[data-busy]::after,
 :root[data-background] .chat-tool-btn[data-ai-active='true']::after {
   animation-play-state: paused !important;
@@ -3384,7 +3409,7 @@ main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) .composer
 [data-theme='terracotta'] .action-button:hover:enabled { background: #4f4f4f; }
 [data-theme='terracotta'] .action-button.primary { background: #d97757; color: #ffffff; }
 [data-theme='terracotta'] .action-button.primary:hover:enabled { background: #e0896c; }
-[data-theme='terracotta'] input:not([type=checkbox]):not([type=radio]):not([type=range]), [data-theme='terracotta'] select, [data-theme='terracotta'] textarea:not(#prompt) { background-color: #2a2a2a; border-color: #404040; }
+[data-theme='terracotta'] input:not([type=checkbox]):not([type=radio]):not([type=range]), [data-theme='terracotta'] select, [data-theme='terracotta'] textarea:not(#prompt):not(.d3-compose-box textarea):not(.oa-input) { background-color: #2a2a2a; border-color: #404040; }
 [data-theme='terracotta'] ::-webkit-scrollbar-thumb { background: #4d4d4d; }
 /* The search field of the model menu: one rounded box, the text field inside it has no own fill or glow. */
 .model-search input { background: transparent !important; background-image: none !important; box-shadow: none !important; border: 0 !important; }

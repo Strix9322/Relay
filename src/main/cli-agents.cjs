@@ -29,6 +29,20 @@ function cliToolLabel(name, target) {
     }
     return 'Using Chats · Looking through recent chats';
   }
+  // A tool of an agent's own app that Relay has no name for: said in words by what it does (schedules, timers,
+  // background tasks, questions), never "Antigravity: Run schedule Run schedule".
+  if (name.startsWith('Antigravity: ')) {
+    const title = name.slice('Antigravity: '.length).trim();
+    const detail = text && text !== title ? ' · ' + text : '';
+    if (/schedul|timer|cron|wake|remind/i.test(title)) return 'Using Schedule · ' + title.replace(/^run\s+/i, '').replace(/^\w/, (c) => c.toUpperCase()) + detail;
+    if (/question/i.test(title)) return 'Using Question · ' + title + detail;
+    if (/sidecar|background|task output|terminal/i.test(title)) return 'Using Shell · ' + title + detail;
+    return 'Using Antigravity · ' + (title || 'Tool') + detail;
+  }
+  const own = { Monitor: 'Shell · Watching', TaskOutput: 'Shell · Read output', BashOutput: 'Shell · Read output', TaskStop: 'Shell · Stopped task', KillShell: 'Shell · Stopped task',
+    ScheduleWakeup: 'Schedule · Wake-up set', CronCreate: 'Schedule · Created', CronDelete: 'Schedule · Removed', CronList: 'Schedule · Listed',
+    Skill: 'Skill · Using', ToolSearch: 'Tools · Loaded', EnterWorktree: 'Git · Entered worktree', ExitWorktree: 'Git · Left worktree', Workflow: 'Workflow · Running' };
+  if (own[name]) return ('Using ' + own[name] + (text ? ' ' + text : '')).trim();
   const verbs = { Read: 'Workspace · Read', Write: 'Workspace · Wrote', Edit: 'Workspace · Edited', MultiEdit: 'Workspace · Edited', NotebookEdit: 'Workspace · Edited notebook',
     Glob: 'Workspace · Matched files', Grep: 'Workspace · Searched for', LS: 'Workspace · Listed', WebFetch: 'Web · Fetched', Task: 'Subagent · Delegated', Agent: 'Subagent · Delegated',
     TodoWrite: 'Planner · Updated Plan' };

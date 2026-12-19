@@ -49,10 +49,6 @@ function attachUi(contents, pagePath) {
   function design3d(request = {}, { signal, timeout = 40000 } = {}) {
     return ask({ design3d: request }, { signal, timeout });
   }
-  // The Photo Editor: read, edit, look at or export the picture in the window (see photo-ops.js).
-  function photo(request = {}, { signal, timeout = 120000 } = {}) {
-    return ask({ photo: request }, { signal, timeout });
-  }
   // A picture of a part of the window (page pixels).
   async function picture(rect = {}) {
     const box = Object.fromEntries(['x', 'y', 'width', 'height'].map((key) => [key, Math.max(0, Math.round(Number(rect[key]) || 0))]));
@@ -64,7 +60,7 @@ function attachUi(contents, pagePath) {
     if (image.getSize().width > 1100) image = image.resize({ width: 1100 });
     return { image: image.toJPEG(72).toString('base64'), image_mime: 'image/jpeg' };
   }
-  return { panel, tabs, office, design3d, photo, picture };
+  return { panel, tabs, office, design3d, picture };
 }
 
 module.exports = { attachUi };

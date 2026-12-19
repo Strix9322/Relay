@@ -357,7 +357,8 @@ function attachComputer(owner) {
       for (let i = 1; i < dipPoints.length; i++) {
         dragDist += Math.hypot(dipPoints[i].x - dipPoints[i - 1].x, dipPoints[i].y - dipPoints[i - 1].y);
       }
-      request.dragMs = Math.round(Math.max(60, Math.min(550, dragDist * 0.3)));
+      // Slow enough for drawing apps to record the whole stroke (a fast flick is smoothed away or dropped).
+      request.dragMs = Math.round(Math.max(250, Math.min(2500, dragDist * 1.2)));
       const inside = cursor.x >= view.bounds.x && cursor.y >= view.bounds.y && cursor.x < view.bounds.x + view.bounds.width && cursor.y < view.bounds.y + view.bounds.height;
       movePointerPath(view, inside ? { x: cursor.x - view.bounds.x, y: cursor.y - view.bounds.y } : point, dipPoints.map(({ x, y }) => ({ x, y })), inside ? request.glide : 0, request.dragMs);
     } else if (pointerActions.has(action)) {
