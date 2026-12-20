@@ -237,6 +237,7 @@
 :root[data-light] .chat-code { border: 1px solid var(--line); background: color-mix(in srgb, var(--tone-ink) 3%, var(--tone-paper)); }
 :root[data-light] .chat-code-header { background: var(--surface-2); color: var(--text-muted); }
 :root[data-light] .formatted-message .chat-code pre { border: 0; }
+:root[data-light] .formatted-message .chat-code pre { background: transparent; }
 :root[data-light] .chat-code pre code.hljs { background: transparent; }
 :root[data-light] .code-copy { border: 1px solid transparent; background: transparent; color: inherit; }
 :root[data-light] .code-copy:hover { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -1704,6 +1705,39 @@
 :root[data-light] .memory-empty-icon { border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); color: var(--accent); }
 :root[data-light] .memory-empty small { color: var(--text-muted); }
 :root[data-light] .memory-add-card { border: 1px solid var(--line); background: var(--surface-2); }
+/* addons.css */
+:root[data-light] .addon-card { border: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+:root[data-light] .addon-card:hover { border-color: var(--line-strong); }
+:root[data-light] .addon-card[data-installed] { border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
+:root[data-light] .addon-art { border-bottom: 1px solid var(--line); background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%), var(--surface-1); color: var(--accent); }
+:root[data-light] .addon-art[data-type='style'] { background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%), var(--surface-1); }
+:root[data-light] .addon-art.theme { background: var(--p); }
+:root[data-light] .addon-art.theme .addon-art-bar { background: color-mix(in srgb, var(--i) 8%, var(--p)); }
+:root[data-light] .addon-art.theme .addon-art-line { background: color-mix(in srgb, var(--i) 22%, var(--p)); }
+:root[data-light] .addon-art.theme .addon-art-line.short { background: color-mix(in srgb, var(--i) 12%, var(--p)); }
+:root[data-light] .addon-art.theme .addon-art-dot { background: var(--a); }
+:root[data-light] .addon-badge { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+:root[data-light] .addon-badge.ok { background: color-mix(in srgb, var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))) 8%, transparent); color: var(--text-muted); }
+:root[data-light] .addon-meta { color: var(--text-muted); }
+:root[data-light] .addon-desc { color: color-mix(in srgb, var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))) 82%, transparent); }
+:root[data-light] .addon-warn { color: var(--text-muted); }
+:root[data-light] .addon-warn i { color: hsl(37 72.7% 43%); }
+:root[data-light] .addon-warn.strong { background: color-mix(in srgb, hsl(37 72.7% 43%) 12%, transparent); color: var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))); }
+:root[data-light] .addon-spin { border: 2px solid currentColor; border-right-color: transparent; }
+:root[data-light] .addon-empty { border: 1px dashed var(--line-strong); color: var(--text-muted); }
+:root[data-light] .addon-empty strong { color: var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))); }
+:root[data-light] .addon-error { color: hsl(8 79.7% 43%); }
+:root[data-light] .addon-from-url { border: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+:root[data-light] .addon-from-url-head small { color: var(--text-muted); }
+:root[data-light] .addon-from-url-row input { border: 1px solid var(--line-strong); background: var(--surface-1); color: inherit; outline: 0; }
+:root[data-light] .addon-from-url-row input:focus { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); }
+:root[data-light] .addon-sources { border: 1px solid var(--line); }
+:root[data-light] .addon-sources > summary small { color: var(--text-muted); }
+:root[data-light] .addon-sources > p { color: var(--text-muted); }
+:root[data-light] .addon-source-row { border-top: 1px solid var(--line); }
+:root[data-light] .addon-source-row small { color: var(--text-muted); }
+:root[data-light] .composer .toolbar .addon-button { color: var(--text-muted); }
+:root[data-light] .composer .toolbar .addon-button:hover { color: var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))); }
 /* browser-settings.css */
 :root[data-light] .bsp { background: var(--surface-1); color: inherit; }
 :root[data-light] .bsp-nav { border-right: 1px solid var(--line); }
@@ -1952,6 +1986,7 @@
 :root[data-palette] .chat-code { border: 1px solid var(--line); background: color-mix(in srgb, var(--tone-ink) 3%, var(--tone-paper)); }
 :root[data-palette] .chat-code-header { background: var(--surface-2); color: var(--text-muted); }
 :root[data-palette] .formatted-message .chat-code pre { border: 0; }
+:root[data-palette] .formatted-message .chat-code pre { background: transparent; }
 :root[data-palette] .chat-code pre code.hljs { background: transparent; }
 :root[data-palette] .code-copy { border: 1px solid transparent; background: transparent; color: inherit; }
 :root[data-palette] .code-copy:hover { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -3419,6 +3454,39 @@
 :root[data-palette] .memory-empty-icon { border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); color: var(--accent); }
 :root[data-palette] .memory-empty small { color: var(--text-muted); }
 :root[data-palette] .memory-add-card { border: 1px solid var(--line); background: var(--surface-2); }
+/* addons.css, dark palettes */
+:root[data-palette] .addon-card { border: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+:root[data-palette] .addon-card:hover { border-color: var(--line-strong); }
+:root[data-palette] .addon-card[data-installed] { border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
+:root[data-palette] .addon-art { border-bottom: 1px solid var(--line); background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%), var(--surface-1); color: var(--accent); }
+:root[data-palette] .addon-art[data-type='style'] { background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%), var(--surface-1); }
+:root[data-palette] .addon-art.theme { background: var(--p); }
+:root[data-palette] .addon-art.theme .addon-art-bar { background: color-mix(in srgb, var(--i) 8%, var(--p)); }
+:root[data-palette] .addon-art.theme .addon-art-line { background: color-mix(in srgb, var(--i) 22%, var(--p)); }
+:root[data-palette] .addon-art.theme .addon-art-line.short { background: color-mix(in srgb, var(--i) 12%, var(--p)); }
+:root[data-palette] .addon-art.theme .addon-art-dot { background: var(--a); }
+:root[data-palette] .addon-badge { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+:root[data-palette] .addon-badge.ok { background: color-mix(in srgb, var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))) 8%, transparent); color: var(--text-muted); }
+:root[data-palette] .addon-meta { color: var(--text-muted); }
+:root[data-palette] .addon-desc { color: color-mix(in srgb, var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))) 82%, transparent); }
+:root[data-palette] .addon-warn { color: var(--text-muted); }
+:root[data-palette] .addon-warn i { color: rgb(224 162 59); }
+:root[data-palette] .addon-warn.strong { background: color-mix(in srgb, rgb(224 162 59) 12%, transparent); color: var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))); }
+:root[data-palette] .addon-spin { border: 2px solid currentColor; border-right-color: transparent; }
+:root[data-palette] .addon-empty { border: 1px dashed var(--line-strong); color: var(--text-muted); }
+:root[data-palette] .addon-empty strong { color: var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))); }
+:root[data-palette] .addon-error { color: rgb(240 138 122); }
+:root[data-palette] .addon-from-url { border: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+:root[data-palette] .addon-from-url-head small { color: var(--text-muted); }
+:root[data-palette] .addon-from-url-row input { border: 1px solid var(--line-strong); background: var(--surface-1); color: inherit; outline: 0; }
+:root[data-palette] .addon-from-url-row input:focus { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); }
+:root[data-palette] .addon-sources { border: 1px solid var(--line); }
+:root[data-palette] .addon-sources > summary small { color: var(--text-muted); }
+:root[data-palette] .addon-sources > p { color: var(--text-muted); }
+:root[data-palette] .addon-source-row { border-top: 1px solid var(--line); }
+:root[data-palette] .addon-source-row small { color: var(--text-muted); }
+:root[data-palette] .composer .toolbar .addon-button { color: var(--text-muted); }
+:root[data-palette] .composer .toolbar .addon-button:hover { color: var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))); }
 /* browser-settings.css, dark palettes */
 :root[data-palette] .bsp { background: var(--surface-1); color: inherit; }
 :root[data-palette] .bsp-nav { border-right: 1px solid var(--line); }

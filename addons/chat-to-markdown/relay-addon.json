@@ -1,0 +1,12 @@
+{
+  "id": "chat-to-markdown",
+  "type": "plugin",
+  "name": "Chat to Markdown",
+  "version": "1.0.0",
+  "description": "/markdown copies the whole chat as Markdown; /markdown save downloads it as a file.",
+  "author": "Relay",
+  "icon": "file-md",
+  "scripts": [
+    "main.js"
+  ]
+}

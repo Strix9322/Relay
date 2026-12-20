@@ -1,0 +1,18 @@
+{
+  "id": "amber-night",
+  "type": "theme",
+  "name": "Amber Night",
+  "version": "1.0.0",
+  "description": "Warm charcoal with a glowing amber accent.",
+  "author": "Relay",
+  "icon": "moon-stars",
+  "theme": {
+    "light": false,
+    "tones": {
+      "paper": "#141210",
+      "ink": "#ece6da",
+      "accent": "#f0a33a",
+      "accentInk": "#141210"
+    }
+  }
+}

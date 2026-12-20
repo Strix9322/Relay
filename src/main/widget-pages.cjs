@@ -13,7 +13,11 @@ const FONT_FILES = new Set(['dm-sans-latin-wght-normal.woff2', 'dm-sans-latin-ex
 let serving = false;
 
 function registerScheme() {
-  require('electron').protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+  require('electron').protocol.registerSchemesAsPrivileged([
+    { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+    // The files of installed add-ons (addons.cjs); one call registers every scheme, a second call would replace the first.
+    { scheme: 'relay-addon', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  ]);
 }
 
 // The address of a page. The same page keeps its address, so its own storage stays with it while Relay runs.

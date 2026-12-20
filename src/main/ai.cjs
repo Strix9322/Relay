@@ -1226,7 +1226,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     const memoryTools = autoMemory || memoryAsked;
     // Relay's wake-ups reach Claude Code, Codex and Antigravity through Relay's MCP server; their own schedulers end with the turn.
     const hasWakeups = ['claude', 'codex', 'antigravity'].includes(provider) && !incognito;
-    const wakeupGuidance = 'To check something again later ("every 5 minutes", "in an hour") or to continue when a long background command ends, use the schedule_wakeup or wait_for_process tools of the relay MCP server and end your reply: Relay starts you again in this chat with the result. Do not use your own app schedules, timers or sleeping commands for this, because they do not reach Relay. Call cancel_wakeup when the monitoring is no longer needed.';
+    const wakeupGuidance = 'To check something again later ("every 5 minutes", "in an hour") or to continue when a long background command ends, use the schedule_wakeup or wait_for_process tools of the relay MCP server and end your reply: Relay starts you again in this chat with the result. Do not use your own app schedules, timers or sleeping commands for this, because they do not reach Relay. A repeating wake-up keeps running by itself: when Relay wakes you for a check, only report and do not schedule it again. Call cancel_wakeup when the monitoring is no longer needed.';
     const earlierUserPrompts = messages.slice(0, -1).filter(message => message.role === 'user').map(message => message.promptText ?? '');
     const helperPrompt = /^\s*(?:this one|ten|tego|ten model)[.!\s]*$/iu.test(latestPrompt)
       ? earlierUserPrompts.at(-1) ?? latestPrompt : latestPrompt;

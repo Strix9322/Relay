@@ -1,0 +1,12 @@
+{
+  "id": "reading-comfort",
+  "type": "style",
+  "name": "Reading Comfort",
+  "version": "1.0.0",
+  "description": "Larger, airier reply text and a narrower column for long answers.",
+  "author": "Relay",
+  "icon": "text-aa",
+  "styles": [
+    "style.css"
+  ]
+}

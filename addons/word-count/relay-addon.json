@@ -1,0 +1,12 @@
+{
+  "id": "word-count",
+  "type": "plugin",
+  "name": "Word Count",
+  "version": "1.0.0",
+  "description": "Shows words, characters and an estimate of tokens while you type.",
+  "author": "Relay",
+  "icon": "hash",
+  "scripts": [
+    "main.js"
+  ]
+}

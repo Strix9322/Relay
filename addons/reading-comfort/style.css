@@ -1,0 +1,6 @@
+/* Reading Comfort: larger, airier reply text in a narrower column. */
+.chat-log { padding-inline: max(4px, calc((100% - 720px) / 2 + 4px)); }
+.chat-message.assistant .formatted-message { font-size: 16.2px; line-height: 1.72; letter-spacing: .003em; }
+.chat-message.assistant .formatted-message :is(p, ul, ol) { margin-bottom: .9em; }
+.chat-message.assistant .formatted-message li + li { margin-top: .3em; }
+.chat-message.assistant .formatted-message :is(h1, h2, h3) { margin-top: 1.2em; }

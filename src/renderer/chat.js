@@ -201,6 +201,8 @@ function rememberView() {
   const top = chatLog.getBoundingClientRect().top;
   keepView.atEnd = followChatBottom || chatLog.scrollHeight - chatLog.clientHeight - chatLog.scrollTop <= 2;
   keepView.anchor = null;
+  // Read further up, the browser keeps the view still while pictures and older replies above it load and change size.
+  chatLog.toggleAttribute('data-anchored', !keepView.atEnd);
   if (keepView.atEnd) return;
   for (const element of chatLog.children) {
     const box = element.getBoundingClientRect();
@@ -990,7 +992,7 @@ function selectConversation(conversation) {
           restoreWorkSummary(view, message);
           if (message.interrupted && typeof showInterrupted === 'function') showInterrupted(view.row, message);
         }
-        if (message.silent) view.row.dataset.silent = '';
+        if (message.silent) view.row.dataset.silent = message.silent === 'wake' ? 'wake' : '';
         if (message.generatedImages?.length) void restoreGeneratedImages(view.row, message);
         if (message.videos?.length) showChatVideos(view.row, message.videos, conversation);
         for (const widget of message.widgets ?? []) window.relayWidgets?.attach(view.row, widget);
@@ -2927,7 +2929,7 @@ async function submitPrompt(options) {
     if (!resume) {
       outgoing.promptText = typedText;
       if (options?.fromMobile) outgoing.fromMobile = true;
-      if (silent) outgoing.silent = true;
+      if (silent) outgoing.silent = silent === 'wake' ? 'wake' : true;
       if (hiddenContext) outgoing.hidden = hiddenContext.slice(0, 16000);
       if (picture) outgoing.hidden = [outgoing.hidden, window.relayImageMode.order(picture)].filter(Boolean).join('\n\n');
       if (replyingTo) outgoing.replyTo = replyingTo.text;
@@ -2942,7 +2944,7 @@ async function submitPrompt(options) {
     followChatBottom = true;
     if (!resume) {
       turn.user = appendMessage('user', typedText, files, [], options?.fromMobile ? { fromMobile: true } : undefined);
-      if (silent) turn.user.row.dataset.silent = '';
+      if (silent) turn.user.row.dataset.silent = silent === 'wake' ? 'wake' : '';
     }
     // The lists sort by the last edit: a chat moves to the top when it is written to, not only when the answer ends.
     turn.previousUpdatedAt = owner.updatedAt;

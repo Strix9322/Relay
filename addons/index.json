@@ -1,0 +1,190 @@
+{
+  "name": "Relay add-ons",
+  "addons": [
+    {
+      "id": "ocean",
+      "type": "theme",
+      "name": "Ocean",
+      "version": "1.0.0",
+      "description": "Deep navy with a sea-blue accent.",
+      "author": "Relay",
+      "icon": "compass",
+      "path": "addons/ocean",
+      "tags": [
+        "dark",
+        "blue"
+      ],
+      "theme": {
+        "light": false,
+        "tones": {
+          "paper": "#0f1a24",
+          "ink": "#d6e6f2",
+          "accent": "#4fb3d9",
+          "accentInk": "#0f1a24"
+        }
+      }
+    },
+    {
+      "id": "forest",
+      "type": "theme",
+      "name": "Forest",
+      "version": "1.0.0",
+      "description": "Dark pine green with a fresh leaf accent.",
+      "author": "Relay",
+      "icon": "tree",
+      "path": "addons/forest",
+      "tags": [
+        "dark",
+        "green"
+      ],
+      "theme": {
+        "light": false,
+        "tones": {
+          "paper": "#17201b",
+          "ink": "#dfe7d8",
+          "accent": "#7fbf6a",
+          "accentInk": "#17201b"
+        }
+      }
+    },
+    {
+      "id": "amber-night",
+      "type": "theme",
+      "name": "Amber Night",
+      "version": "1.0.0",
+      "description": "Warm charcoal with a glowing amber accent.",
+      "author": "Relay",
+      "icon": "moon-stars",
+      "path": "addons/amber-night",
+      "tags": [
+        "dark",
+        "warm"
+      ],
+      "theme": {
+        "light": false,
+        "tones": {
+          "paper": "#141210",
+          "ink": "#ece6da",
+          "accent": "#f0a33a",
+          "accentInk": "#141210"
+        }
+      }
+    },
+    {
+      "id": "sakura",
+      "type": "theme",
+      "name": "Sakura",
+      "version": "1.0.0",
+      "description": "Soft pink paper with a cherry-blossom accent.",
+      "author": "Relay",
+      "icon": "flower",
+      "path": "addons/sakura",
+      "tags": [
+        "light",
+        "pink"
+      ],
+      "theme": {
+        "light": true,
+        "tones": {
+          "paper": "#fbf1f3",
+          "ink": "#3d2a31",
+          "accent": "#d6487e",
+          "accentInk": "#ffffff"
+        }
+      }
+    },
+    {
+      "id": "paper",
+      "type": "theme",
+      "name": "Paper",
+      "version": "1.0.0",
+      "description": "Calm off-white with an ink-blue accent, easy on the eyes in daylight.",
+      "author": "Relay",
+      "icon": "book-open",
+      "path": "addons/paper",
+      "tags": [
+        "light",
+        "calm"
+      ],
+      "theme": {
+        "light": true,
+        "tones": {
+          "paper": "#f6f4ee",
+          "ink": "#24272e",
+          "accent": "#2f6fb3",
+          "accentInk": "#ffffff"
+        }
+      }
+    },
+    {
+      "id": "reading-comfort",
+      "type": "style",
+      "name": "Reading Comfort",
+      "version": "1.0.0",
+      "description": "Larger, airier reply text and a narrower column for long answers.",
+      "author": "Relay",
+      "icon": "text-aa",
+      "path": "addons/reading-comfort",
+      "tags": [
+        "reading",
+        "text"
+      ]
+    },
+    {
+      "id": "compact-chat",
+      "type": "style",
+      "name": "Compact Chat",
+      "version": "1.0.0",
+      "description": "Tighter messages and smaller text, so more of the chat fits on screen.",
+      "author": "Relay",
+      "icon": "arrows-in-line-vertical",
+      "path": "addons/compact-chat",
+      "tags": [
+        "compact",
+        "density"
+      ]
+    },
+    {
+      "id": "word-count",
+      "type": "plugin",
+      "name": "Word Count",
+      "version": "1.0.0",
+      "description": "Shows words, characters and an estimate of tokens while you type.",
+      "author": "Relay",
+      "icon": "hash",
+      "path": "addons/word-count",
+      "tags": [
+        "composer",
+        "stats"
+      ]
+    },
+    {
+      "id": "quick-prompts",
+      "type": "plugin",
+      "name": "Quick Prompts",
+      "version": "1.0.0",
+      "description": "Save prompts you use often and insert them with one click or /qp.",
+      "author": "Relay",
+      "icon": "lightning",
+      "path": "addons/quick-prompts",
+      "tags": [
+        "composer",
+        "productivity"
+      ]
+    },
+    {
+      "id": "chat-to-markdown",
+      "type": "plugin",
+      "name": "Chat to Markdown",
+      "version": "1.0.0",
+      "description": "/markdown copies the whole chat as Markdown; /markdown save downloads it as a file.",
+      "author": "Relay",
+      "icon": "file-md",
+      "path": "addons/chat-to-markdown",
+      "tags": [
+        "export",
+        "markdown"
+      ]
+    }
+  ]
+}

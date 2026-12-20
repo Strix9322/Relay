@@ -1,0 +1,12 @@
+{
+  "id": "quick-prompts",
+  "type": "plugin",
+  "name": "Quick Prompts",
+  "version": "1.0.0",
+  "description": "Save prompts you use often and insert them with one click or /qp.",
+  "author": "Relay",
+  "icon": "lightning",
+  "scripts": [
+    "main.js"
+  ]
+}

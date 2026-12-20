@@ -13,6 +13,18 @@ contextBridge.exposeInMainWorld('relayTerminal', {
   },
 });
 
+contextBridge.exposeInMainWorld('relayAddons', {
+  list: () => ipcRenderer.invoke('addons:list'),
+  catalog: () => ipcRenderer.invoke('addons:catalog'),
+  install: (target) => ipcRenderer.invoke('addons:install', target),
+  installUrl: (url) => ipcRenderer.invoke('addons:install-url', url),
+  uninstall: (id) => ipcRenderer.invoke('addons:uninstall', id),
+  enable: (id, enabled) => ipcRenderer.invoke('addons:enable', id, enabled),
+  addSource: (source) => ipcRenderer.invoke('addons:add-source', source),
+  removeSource: (source) => ipcRenderer.invoke('addons:remove-source', source),
+  updateAll: () => ipcRenderer.invoke('addons:update-all'),
+});
+
 contextBridge.exposeInMainWorld('relayHistory', {
   load: () => ipcRenderer.sendSync('history:load'),
   save: (records) => ipcRenderer.invoke('history:save', records),

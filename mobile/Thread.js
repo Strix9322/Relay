@@ -661,7 +661,7 @@ function MdCode({ t, part, live }) {
             <Label muted size={12}>{copied ? 'Copied' : 'Copy'}</Label>
           </Pressable>
         </View>
-        <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 12 }}>
+        <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} style={{ marginHorizontal: 14 }} contentContainerStyle={{ paddingVertical: 12 }}>
           <Label selectable size={12.5} style={{ fontFamily: 'monospace', lineHeight: 19 }}>{text}</Label>
         </ScrollView>
       </View>
@@ -1207,11 +1207,23 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
     lastTyped.current = next;
     setSpoken((prev) => ({ key: threadKey, n: (prev?.n || 0) + 1, text: next }));
   }, [relay, threadKey]);
+  // Android keeps a multiline field as tall as its last text after clear(), so a sent message left an empty, tall box with
+  // the placeholder at the bottom. The field is drawn anew instead (and gets the keyboard back if it had it).
+  const [cleared, setCleared] = useState(0);
+  const refocus = useRef(false);
   useLayoutEffect(() => {
     if (draftState !== 'empty' || relay.getDraft() || !lastTyped.current) return;
     lastTyped.current = '';
+    refocus.current = Boolean(inputRef.current?.isFocused?.());
     inputRef.current?.clear();
+    setCleared((n) => n + 1);
   }, [draftState, relay.getDraft]);
+  useEffect(() => {
+    if (!cleared || !refocus.current) return;
+    refocus.current = false;
+    const id = setTimeout(() => inputRef.current?.focus(), 0);
+    return () => clearTimeout(id);
+  }, [cleared]);
   // Coordinate-independent keyboard overlap compensation:
   // Works on both Android 15 edge-to-edge (no window resize) and adjustResize (window shrinks),
   // without measureInWindow/screenY status-bar mismatches.
@@ -1527,14 +1539,14 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                   <Plus color={t.text} size={30} />
                 </Tap>
                 <TextInput
-                  key={spokenHere ? threadKey + ':' + spokenHere.n : threadKey}
+                  key={(spokenHere ? threadKey + ':' + spokenHere.n : threadKey) + '#' + cleared}
                   ref={inputRef}
                   underlineColorAndroid="transparent"
                   cursorColor={t.text}
                   selectionColor={t.accent + '55'}
                   multiline
                   maxLength={4000}
-                  defaultValue={spokenHere ? spokenHere.text : initialDraft}
+                  defaultValue={spokenHere ? spokenHere.text : cleared ? relay.getDraft() : initialDraft}
                   onChangeText={(text) => {
                     lastTyped.current = text;
                     relay.setDraft(text);
@@ -1553,6 +1565,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                   }}
                   placeholder="Ask anything…"
                   placeholderTextColor={t.muted}
+                  textAlignVertical="top"
                   style={{
                     flex: 1,
                     paddingHorizontal: 3,

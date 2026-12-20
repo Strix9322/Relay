@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; img-src 'self' data: blob:; media-src blob:; frame-src 'self' blob: relay-widget:; worker-src 'self' blob:; connect-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' relay-addon:; style-src 'self' 'unsafe-inline' relay-addon:; font-src 'self' data: blob: relay-addon:; img-src 'self' data: blob: relay-addon:; media-src blob:; frame-src 'self' blob: relay-widget:; worker-src 'self' blob:; connect-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
     <title>Relay</title>
     <link rel="stylesheet" href="../../node_modules/@phosphor-icons/web/src/regular/style.css">
     <link rel="stylesheet" href="../../node_modules/@phosphor-icons/web/src/fill/style.css">
@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="pcb.css">
     <link rel="stylesheet" href="connectors.css">
     <link rel="stylesheet" href="skills.css">
+    <link rel="stylesheet" href="addons.css">
     <link rel="stylesheet" href="theme-light.css">
     <link rel="stylesheet" href="mobile-panel.css">
     <link rel="stylesheet" href="glass.css">
@@ -79,6 +80,7 @@
     <script src="workspace-picker.js" defer></script>
     <script src="tasks.js" defer></script>
     <script src="wakeups.js" defer></script>
+    <script src="composer-docks.js" defer></script>
     <script src="agents-dock.js" defer></script>
     <script src="dictation.js" defer></script>
     <script src="voice-mode.js" defer></script>
@@ -100,6 +102,7 @@
     <script src="tab-model.js" defer></script>
     <script src="connectors-ui.js" defer></script>
     <script src="skills-ui.js" defer></script>
+    <script src="addons.js" defer></script>
     <script src="tabs.js" defer></script>
     <script src="setup.js" defer></script>
     <script src="updater.js" defer></script>
@@ -790,6 +793,7 @@
         <label class="settings-search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><input id="settings-search" type="search" placeholder="Search" aria-label="Search settings" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>
         <button type="button" data-section="general" aria-current="page"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i>General</button>
         <button type="button" data-section="appearance"><i class="ph ph-palette" aria-hidden="true"></i>Appearance</button>
+        <button type="button" data-section="addons"><i class="ph ph-puzzle-piece" aria-hidden="true"></i>Add-ons</button>
         <button type="button" data-section="chat"><i class="ph ph-chat-circle" aria-hidden="true"></i>Chat</button>
         <button type="button" data-section="shortcuts"><i class="ph ph-keyboard" aria-hidden="true"></i>Keybindings</button>
         <button type="button" data-section="voice"><i class="ph ph-microphone" aria-hidden="true"></i>Voice</button>
@@ -938,6 +942,11 @@
             <p id="download-status" class="modal-note" role="status" hidden></p>
             <p class="modal-note">Browse names at ollama.com/library. Smaller models (1–4B) run on most laptops.</p>
           </form>
+        </section>
+
+        <section class="settings-section addons-section" data-section="addons" hidden>
+          <h3>Add-ons</h3>
+          <div id="settings-addons-mount"></div>
         </section>
 
         <section class="settings-section skills-section" data-section="skills" hidden>

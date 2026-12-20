@@ -1,0 +1,18 @@
+{
+  "id": "ocean",
+  "type": "theme",
+  "name": "Ocean",
+  "version": "1.0.0",
+  "description": "Deep navy with a sea-blue accent.",
+  "author": "Relay",
+  "icon": "compass",
+  "theme": {
+    "light": false,
+    "tones": {
+      "paper": "#0f1a24",
+      "ink": "#d6e6f2",
+      "accent": "#4fb3d9",
+      "accentInk": "#0f1a24"
+    }
+  }
+}

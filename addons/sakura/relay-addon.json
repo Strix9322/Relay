@@ -1,0 +1,18 @@
+{
+  "id": "sakura",
+  "type": "theme",
+  "name": "Sakura",
+  "version": "1.0.0",
+  "description": "Soft pink paper with a cherry-blossom accent.",
+  "author": "Relay",
+  "icon": "flower",
+  "theme": {
+    "light": true,
+    "tones": {
+      "paper": "#fbf1f3",
+      "ink": "#3d2a31",
+      "accent": "#d6487e",
+      "accentInk": "#ffffff"
+    }
+  }
+}

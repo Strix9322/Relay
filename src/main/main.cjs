@@ -130,6 +130,7 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
   window.webContents.setMaxListeners(16);
   attachHistory(window.webContents, pagePath, { app });
   require('./mobile.cjs').attachMobile(window, pagePath);
+  require('./addons.cjs').attachAddons(window, pagePath);
   const getWorkspace = attachWorkspace(window.webContents, pagePath, workspaceRoot);
   window.webContents.ipc.handle('editor:open-window', async (event, file) => {
     if (event.senderFrame?.parent !== null || event.senderFrame.url !== require('node:url').pathToFileURL(pagePath).href) throw new Error('Invalid editor request.');
@@ -155,9 +156,12 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
   attachAI(window.webContents, pagePath, { getWorkspace, search, browser, changes, whiteboard, vm, ui, computer: attachComputer(window) });
   const overlay = { relay: { color: '#000000', symbolColor: '#ffffff' }, graphite: { color: '#1c1c1f', symbolColor: '#e8e8ea' }, violet: { color: '#000000', symbolColor: '#e3c7ff' }, carbon: { color: '#000000', symbolColor: '#ffffff' }, slate: { color: '#0b0b0b', symbolColor: '#e6e6e6' }, whiteout: { color: '#ffffff', symbolColor: '#101114' }, dune: { color: '#f4e8d0', symbolColor: '#352513' }, mocha: { color: '#1e1e2e', symbolColor: '#cdd6f4' }, latte: { color: '#eff1f5', symbolColor: '#4c4f69' }, tokyo: { color: '#1a1b26', symbolColor: '#c0caf5' }, rosepine: { color: '#191724', symbolColor: '#e0def4' }, nord: { color: '#2e3440', symbolColor: '#eceff4' }, gruvbox: { color: '#282828', symbolColor: '#ebdbb2' }, everforest: { color: '#2d353b', symbolColor: '#d3c6aa' }, dracula: { color: '#282a36', symbolColor: '#f8f8f2' }, terracotta: { color: '#191919', symbolColor: '#ffffff' } };
   window.webContents.ipc.on('app:theme', (event, theme) => {
-    if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href || !overlay[theme]) return;
-    window.setBackgroundColor(overlay[theme].color);
-    if (process.platform !== 'darwin') window.setTitleBarOverlay?.({ ...overlay[theme], height: 42 });
+    if (event.senderFrame?.url !== require('node:url').pathToFileURL(pagePath).href) return;
+    // An add-on theme sends its own two colors.
+    const colors = typeof theme === 'object' && theme && /^#[0-9a-f]{6}$/i.test(theme.color) && /^#[0-9a-f]{6}$/i.test(theme.symbolColor) ? { color: theme.color, symbolColor: theme.symbolColor } : overlay[theme];
+    if (!colors) return;
+    window.setBackgroundColor(colors.color);
+    if (process.platform !== 'darwin') window.setTitleBarOverlay?.({ ...colors, height: 42 });
   });
   // /exit: quit completely instead of hiding to the tray.
   window.webContents.ipc.on('app:quit', (event) => {

@@ -1,0 +1,12 @@
+{
+  "id": "compact-chat",
+  "type": "style",
+  "name": "Compact Chat",
+  "version": "1.0.0",
+  "description": "Tighter messages and smaller text, so more of the chat fits on screen.",
+  "author": "Relay",
+  "icon": "arrows-in-line-vertical",
+  "styles": [
+    "style.css"
+  ]
+}

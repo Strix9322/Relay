@@ -1,0 +1,18 @@
+{
+  "id": "paper",
+  "type": "theme",
+  "name": "Paper",
+  "version": "1.0.0",
+  "description": "Calm off-white with an ink-blue accent, easy on the eyes in daylight.",
+  "author": "Relay",
+  "icon": "book-open",
+  "theme": {
+    "light": true,
+    "tones": {
+      "paper": "#f6f4ee",
+      "ink": "#24272e",
+      "accent": "#2f6fb3",
+      "accentInk": "#ffffff"
+    }
+  }
+}

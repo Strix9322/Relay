@@ -1,0 +1,68 @@
+/* Settings → Add-ons: the store of themes, styles and plugins (addons.js). */
+.addon-store { display: grid; gap: 14px; align-content: start; }
+.addon-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.addon-tabs { flex: none; }
+.addon-search { flex: 1 1 220px; }
+
+.addon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.addon-card { display: grid; grid-template-rows: auto 1fr; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--surface-2) 60%, transparent); transition: border-color 140ms ease, transform 140ms ease; }
+.addon-card:hover { border-color: var(--line-strong); }
+.addon-card[data-installed] { border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
+
+.addon-art { position: relative; display: grid; place-items: center; height: 92px; border-bottom: 1px solid var(--line); background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%), var(--surface-1); color: var(--accent); font-size: 34px; }
+.addon-art[data-type='style'] { background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%), var(--surface-1); }
+/* A theme shows a small window drawn in its own colors. */
+.addon-art.theme { display: block; background: var(--p); }
+.addon-art.theme .addon-art-bar { position: absolute; inset: 14px auto 14px 14px; width: 54px; border-radius: 8px; background: color-mix(in srgb, var(--i) 8%, var(--p)); }
+.addon-art.theme .addon-art-line { position: absolute; left: 82px; right: 18px; top: 22px; height: 9px; border-radius: 5px; background: color-mix(in srgb, var(--i) 22%, var(--p)); }
+.addon-art.theme .addon-art-line.short { top: 40px; right: 40%; background: color-mix(in srgb, var(--i) 12%, var(--p)); }
+.addon-art.theme .addon-art-dot { position: absolute; right: 18px; bottom: 14px; width: 46px; height: 20px; border-radius: 999px; background: var(--a); }
+
+.addon-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px 12px; }
+.addon-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.addon-title strong { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.addon-badge { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-size: 11px; font-weight: 600; }
+.addon-badge.ok { background: color-mix(in srgb, var(--text, #e8e8e8) 8%, transparent); color: var(--text-muted); }
+.addon-meta { color: var(--text-muted); font-size: 11.5px; }
+.addon-desc { flex: 1; margin: 0; color: color-mix(in srgb, var(--text, #e8e8e8) 82%, transparent); font-size: 12.5px; line-height: 1.45; }
+.addon-warn { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--text-muted); font-size: 11.5px; line-height: 1.4; }
+.addon-warn i { flex: none; margin-top: 1px; color: #e0a23b; }
+.addon-warn.strong { padding: 8px 10px; border-radius: 9px; background: color-mix(in srgb, #e0a23b 12%, transparent); color: var(--text, #e8e8e8); }
+.addon-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.addon-actions .skills-btn { height: 30px; }
+.addon-source { margin-left: auto; max-width: 48%; overflow: hidden; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.addon-remove { padding: 6px 7px; }
+.addon-toggle { display: inline-flex; align-items: center; height: 30px; padding: 0 4px; cursor: pointer; }
+.addon-spin { width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: addon-spin 800ms linear infinite; }
+@keyframes addon-spin { to { transform: rotate(360deg); } }
+
+.addon-empty { display: grid; justify-items: center; gap: 6px; padding: 36px 16px; border: 1px dashed var(--line-strong); border-radius: 14px; color: var(--text-muted); text-align: center; }
+.addon-empty i { font-size: 30px; }
+.addon-empty .ph-circle-notch { animation: addon-spin 900ms linear infinite; }
+.addon-empty strong { color: var(--text, #e8e8e8); font-size: 13.5px; font-weight: 600; }
+.addon-error { display: flex; align-items: center; gap: 6px; margin: 0; color: #f08a7a; font-size: 12px; }
+
+.addon-from-url { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+.addon-from-url-head { display: flex; align-items: flex-start; gap: 10px; }
+.addon-from-url-head > i { margin-top: 2px; font-size: 20px; }
+.addon-from-url-head div { display: grid; gap: 2px; }
+.addon-from-url-head strong { font-size: 13.5px; font-weight: 600; }
+.addon-from-url-head small { color: var(--text-muted); font-size: 12px; }
+.addon-from-url-row { display: flex; gap: 8px; }
+.addon-from-url-row input { flex: 1; min-width: 0; height: 34px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-1); color: inherit; font: inherit; font-size: 12.5px; outline: 0; }
+.addon-from-url-row input:focus { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); }
+.addon-from-url-row .skills-btn { height: 34px; }
+
+.addon-sources { border: 1px solid var(--line); border-radius: 12px; }
+.addon-sources > summary { display: flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer; font-size: 13px; font-weight: 500; list-style: none; }
+.addon-sources > summary::-webkit-details-marker { display: none; }
+.addon-sources > summary small { margin-left: auto; color: var(--text-muted); }
+.addon-sources > p { margin: 0; padding: 0 14px 12px; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
+.addon-source-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; border-top: 1px solid var(--line); }
+.addon-source-row span { display: grid; gap: 1px; min-width: 0; }
+.addon-source-row strong { font-size: 12.5px; font-weight: 600; }
+.addon-source-row small { color: var(--text-muted); font-size: 11.5px; }
+
+/* Buttons that plugins put in the input box toolbar. */
+.composer .toolbar .addon-button { color: var(--text-muted); }
+.composer .toolbar .addon-button:hover { color: var(--text, #e8e8e8); }

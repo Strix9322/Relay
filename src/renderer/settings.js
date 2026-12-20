@@ -31,6 +31,22 @@ const historyKey = 'relay.conversations.v1';
 const currentProject = () => document.getElementById('workspace-root').dataset.root;
 const historyEnabled = () => settingsControls['save-history'].checked;
 
+// Themes from installed add-ons (addons.js keeps this list), offered before the saved choice is restored.
+const addonThemesKey = 'relay.addon-themes.v1';
+function syncAddonThemeOptions() {
+  const select = document.getElementById('app-theme');
+  const themes = readLocal(addonThemesKey, {});
+  select.querySelector('optgroup[data-addons]')?.remove();
+  const ids = Object.keys(themes);
+  if (!ids.length) return;
+  const group = document.createElement('optgroup');
+  group.label = 'Add-ons';
+  group.dataset.addons = '';
+  for (const id of ids) group.append(new Option(themes[id].name + (themes[id].description ? ' · ' + themes[id].description : ''), 'addon:' + id));
+  select.append(group);
+}
+syncAddonThemeOptions();
+
 for (const [id, field] of Object.entries(settingsControls)) {
   const checkbox = field.type === 'checkbox';
   if (checkbox && typeof relaySettings[id] === 'boolean') field.checked = relaySettings[id];
@@ -49,6 +65,25 @@ for (const [id, field] of Object.entries(settingsControls)) {
 
 // Theme
 function applyTheme(theme) {
+  const root = document.documentElement;
+  for (const tone of ['paper', 'ink', 'accent', 'accent-ink']) root.style.removeProperty('--tone-' + tone);
+  delete root.dataset.addonTheme;
+  const addon = String(theme || '').startsWith('addon:') ? readLocal(addonThemesKey, {})[theme.slice(6)] : null;
+  if (addon) {
+    // An add-on theme is drawn by the palette rules (theme-light.css) from its four tones.
+    root.dataset.theme = 'addon';
+    root.dataset.addonTheme = theme.slice(6);
+    root.style.setProperty('--tone-paper', addon.tones.paper);
+    root.style.setProperty('--tone-ink', addon.tones.ink);
+    root.style.setProperty('--tone-accent', addon.tones.accent);
+    root.style.setProperty('--tone-accent-ink', addon.tones.accentInk);
+    root.toggleAttribute('data-light', Boolean(addon.light));
+    root.toggleAttribute('data-palette', !addon.light);
+    window.relayApp?.setTheme({ color: addon.tones.paper, symbolColor: addon.tones.ink });
+    if (settingsControls['app-transparent']) applyTransparent(settingsControls['app-transparent'].checked);
+    window.dispatchEvent(new Event('relay:theme'));
+    return;
+  }
   document.documentElement.dataset.theme = ['graphite', 'violet', 'carbon', 'slate', 'whiteout', 'dune', 'mocha', 'latte', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula', 'terracotta'].includes(theme) ? theme : 'relay';
   document.documentElement.toggleAttribute('data-light', ['whiteout', 'dune', 'latte'].includes(theme));
   document.documentElement.toggleAttribute('data-palette', ['mocha', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula'].includes(theme));

@@ -25,6 +25,13 @@
     if (!spec?.id || list.some((w) => w.id === spec.id)) return;
     const convId = idOf(owner ?? currentConversation);
     if (!convId) return;
+    // An agent that schedules the same repeating check again (often from inside a check) replaces the old one, so
+    // the chat never gets the same report twice.
+    if (spec.kind === 'timer' && spec.repeat) {
+      const same = (w) => w.convId === convId && w.kind === 'timer' && w.repeat && (w.label === spec.label || Number(w.minutes) === Number(spec.minutes));
+      list = list.filter((w) => !same(w));
+    }
+    if (spec.kind === 'process') list = list.filter((w) => !(w.convId === convId && w.kind === 'process' && w.processId === spec.processId));
     const entry = { ...spec, convId, created: Date.now(), runs: 0 };
     if (spec.kind === 'timer') entry.dueAt = Date.now() + Math.max(minMs, Number(spec.minutes) * 60000);
     list.push(entry);
@@ -51,7 +58,7 @@
     }
     return {
       shown: (w.repeat ? 'Scheduled check' : 'Scheduled wake-up') + ': ' + w.label,
-      hidden: `[Relay wake-up ${w.id}${w.repeat ? ', repeats every ' + minutesText(w.minutes) + ' until you call cancel_wakeup with this id' : ''}] ${w.prompt}`,
+      hidden: `[Relay wake-up ${w.id}${w.repeat ? ', repeats every ' + minutesText(w.minutes) + ' until you call cancel_wakeup with this id; it is already scheduled, so do not call schedule_wakeup again' : ''}] ${w.prompt}`,
     };
   }
   // A wake-up goes out when its chat is on screen and not answering; until then it waits (and shows as due).
@@ -65,7 +72,8 @@
     try {
       const { shown, hidden } = await messageFor(w);
       if (conversation !== currentConversation || activeTurn) return false;
-      if (!window.relayChatSend(shown, hidden)) return false;
+      // No message bubble: the answer carries on the previous reply, like a background task finishing in T3.
+      if (!window.relayChatSend(shown, hidden, { silent: 'wake' })) return false;
       w.runs++;
       w.lastRun = Date.now();
       if (w.kind === 'timer' && w.repeat) w.dueAt = Date.now() + every(w);
@@ -103,7 +111,7 @@
     const convId = currentConversation?.id;
     const mine = convId ? list.filter((w) => w.convId === convId) : [];
     dock.hidden = !mine.length;
-    if (!mine.length) { dock.replaceChildren(); return; }
+    if (!mine.length) { delete dock.dataset.key; return; } // the content stays while the bar slides away
     const w = [...mine].sort((a, b) => (a.kind === 'process' ? 0 : a.dueAt) - (b.kind === 'process' ? 0 : b.dueAt))[0];
     const key = mine.map((item) => item.id + (item.ended ? '!' : '')).join(',');
     const due = w.kind === 'timer' && w.dueAt <= Date.now();

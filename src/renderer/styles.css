@@ -167,7 +167,7 @@ main:has(.chat-log:not([hidden])) {
 }
 
 .chat-log {
-  overflow-anchor: none;
+  overflow-anchor: none; /* on only while reading further up (chat.js data-anchored) */
   /* The whole width of the pane; the 825px text column is centered by the padding, so a wide visual can reach into it. */
   width: 100%;
   min-height: 0;
@@ -175,6 +175,8 @@ main:has(.chat-log:not([hidden])) {
   overflow: auto;
   scrollbar-width: none;
 }
+
+.chat-log[data-anchored] { overflow-anchor: auto; }
 
 .chat-message {
   width: fit-content;
@@ -921,7 +923,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 .formatted-message pre { position: relative; padding: 12px 14px; border: 1px solid var(--line); background: #121212; font: 400 13px/1.5 'Cascadia Code', Consolas, monospace; }
 .chat-code { max-width: 100%; min-width: 0; margin: .65em 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #121212; }
 .chat-code-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 8px 5px 14px; background: var(--surface-2); color: var(--text-muted); font: 500 12px 'DM Sans Variable', 'Segoe UI', sans-serif; }
-.formatted-message .chat-code pre { margin: 0; border: 0; border-radius: 0; }
+/* The code scrolls inside an inset box, so it is cut the same 14px from both edges. */
+.formatted-message .chat-code pre { margin: 0 14px; padding: 12px 0; border: 0; border-radius: 0; }
+:root .formatted-message .chat-code pre { background: transparent; }
 .chat-code pre code.hljs { padding: 0; background: transparent; }
 .code-copy { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: inherit; font-size: 12px; }
 .code-copy:hover { background: var(--surface-hover); color: #fff; }
@@ -1103,7 +1107,7 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { grid-template
 [data-theme='graphite'] .settings-nav, [data-theme='graphite'] .model-rail, [data-theme='graphite'] .model-footer { background: #1d1d20; }
 [data-theme='graphite'] :is(.settings-card, .provider-list, .provider-detail, .ollama-models, .shortcut-list, .memory-list li, .settings-text) { background: #29292d; }
 [data-theme='graphite'] .provider-row:hover, [data-theme='graphite'] .provider-row[aria-current='true'] { background: #2f2f34; }
-[data-theme='graphite'] .formatted-message pre, [data-theme='graphite'] .command-output { background: #26262a; }
+[data-theme='graphite'] .formatted-message pre, [data-theme='graphite'] .chat-code, [data-theme='graphite'] .command-output { background: #26262a; }
 [data-theme='graphite'] .formatted-message :not(pre) > code { background: #34343a; }
 [data-theme='graphite'] .link-button { color: #8fb0ff; }
 [data-theme='graphite'] .browser-panel, [data-theme='graphite'] .terminal-panel { background: #1c1c1f; border-left-color: #2a2a2e; }
@@ -1879,7 +1883,7 @@ main:has(.chat-log:not([hidden])) { padding-bottom: 0; }
 [data-theme='violet'] .settings-nav, [data-theme='violet'] .model-rail, [data-theme='violet'] .model-footer { background: #000; }
 [data-theme='violet'] :is(.settings-card, .provider-list, .provider-detail, .ollama-models, .shortcut-list, .memory-list li, .settings-text) { background: #07040d; border-color: #1c1230; }
 [data-theme='violet'] .provider-row:hover, [data-theme='violet'] .provider-row[aria-current='true'] { background: #14091f; }
-[data-theme='violet'] .formatted-message pre, [data-theme='violet'] .command-output { background: #07040d; border-color: #1c1230; }
+[data-theme='violet'] .formatted-message pre, [data-theme='violet'] .chat-code, [data-theme='violet'] .command-output { background: #07040d; border-color: #1c1230; }
 [data-theme='violet'] .formatted-message :not(pre) > code { background: #1a0f2e; color: #e3c7ff; }
 [data-theme='violet'] .link-button { color: #c98bff; }
 [data-theme='violet'] .browser-panel, [data-theme='violet'] .terminal-panel, [data-theme='violet'] .whiteboard-panel { background: #000; border-left-color: #1c1230; }
@@ -2606,7 +2610,7 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 [data-theme='carbon'] .settings-nav, [data-theme='carbon'] .model-rail, [data-theme='carbon'] .model-footer { background: #000; }
 [data-theme='carbon'] :is(.settings-card, .provider-list, .provider-detail, .ollama-models, .shortcut-list, .memory-list li, .settings-text) { background: #0a0a0a; border-color: #262626; }
 [data-theme='carbon'] .provider-row:hover, [data-theme='carbon'] .provider-row[aria-current='true'] { background: #141414; }
-[data-theme='carbon'] .formatted-message pre, [data-theme='carbon'] .command-output { background: #0a0a0a; border-color: #262626; }
+[data-theme='carbon'] .formatted-message pre, [data-theme='carbon'] .chat-code, [data-theme='carbon'] .command-output { background: #0a0a0a; border-color: #262626; }
 [data-theme='carbon'] .formatted-message :not(pre) > code { background: #1a1a1a; color: #fff; }
 [data-theme='carbon'] .link-button { color: #6aa3ff; }
 [data-theme='carbon'] :is(.browser-panel, .terminal-panel, .whiteboard-panel, .vm-panel, .viewer-panel, .viewer-panel[data-kind='pdf']) { background: #000; border-left-color: #262626; }
@@ -3091,8 +3095,36 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 
 /* A message Relay sends for the user (to go on in Code mode) has no bubble. */
 #chat-log .chat-message[data-silent] { display: none; }
+/* A wake-up (schedule_wakeup, wait_for_process) continues the previous reply: no gap and no footer between the two. */
+#chat-log .chat-message.assistant:has(+ .chat-message[data-silent='wake']) .message-actions { display: none; }
+#chat-log .chat-message.assistant:has(+ .chat-message[data-silent='wake']) { padding-bottom: 0; }
+#chat-log .chat-message[data-silent='wake'] + .chat-message.assistant { margin-top: 0; padding-top: 4px; }
+/* It has no "Working for" line of its own: the steps and text simply carry on the reply. */
+#chat-log .chat-message[data-silent='wake'] + .chat-message.assistant > .work-status { display: none; }
+
+/* The bars above the input box overlay the chat instead of making the box taller (composer-docks.js stacks them). */
+.composer > :is(.limit-banner, .question-dock) { position: absolute; left: 0; right: 0; bottom: calc(100% - 8px); margin: 0; z-index: -1; }
+/* A plain bar (wake-up, limit, compaction) is a line of text just above the box: no tab outline. */
+:root .composer > .limit-banner { padding-bottom: 12px; }
+:root .composer > .limit-banner::after { display: none; }
+/* A bar slides down under the top edge of the input box when it goes away (Stop, compaction done...) and rises out of
+   it when it appears. The clip moves with the slide, so the part already under the edge is never drawn over the box. */
+@media (prefers-reduced-motion: no-preference) {
+  .composer > :is(.limit-banner, .question-dock) {
+    clip-path: inset(-24px -24px 8px -24px);
+    transition: transform 480ms cubic-bezier(.32, .72, 0, 1), clip-path 480ms cubic-bezier(.32, .72, 0, 1), opacity 420ms ease, display 480ms allow-discrete;
+  }
+  .composer > :is(.limit-banner, .question-dock)[hidden] { display: none; transform: translateY(100%); clip-path: inset(-24px -24px calc(100% + 8px) -24px); opacity: 0; }
+  /* The room the chat keeps for the bars grows and shrinks with them, at the same pace. */
+  .chat-log { transition: padding-bottom 480ms cubic-bezier(.32, .72, 0, 1); }
+  .composer-floaters { transition: bottom 480ms cubic-bezier(.32, .72, 0, 1); }
+  @starting-style {
+    .composer > :is(.limit-banner, .question-dock):not([hidden]) { transform: translateY(100%); clip-path: inset(-24px -24px calc(100% + 8px) -24px); opacity: 0; }
+  }
+}
+.chat-log { padding-bottom: calc(12px + var(--composer-dock, 0px)); scroll-padding-bottom: var(--composer-dock, 0px); }
 /* Over the composer, in the middle: the changes pill and, when the log is scrolled up, a round way back to the newest message. */
-.composer-floaters { position: absolute; left: 50%; bottom: calc(100% + 7px); display: flex; align-items: center; gap: 6px; max-width: 100%; pointer-events: none; }
+.composer-floaters { position: absolute; left: 50%; bottom: calc(100% + 7px + var(--composer-dock, 0px)); display: flex; align-items: center; gap: 6px; max-width: 100%; pointer-events: none; }
 .composer-floaters > * { pointer-events: auto; }
 #scroll-latest { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-1); color: var(--text-muted); font-size: 13px; cursor: pointer; }
 #scroll-latest[hidden] { display: none; }
@@ -3390,7 +3422,7 @@ main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) .composer
 [data-theme='terracotta'] .settings-nav, [data-theme='terracotta'] .model-rail, [data-theme='terracotta'] .model-footer { background: #1f1f1f; }
 [data-theme='terracotta'] :is(.settings-card, .provider-list, .provider-detail, .ollama-models, .shortcut-list, .memory-list li, .settings-text) { background: #2a2a2a; }
 [data-theme='terracotta'] .provider-row:hover, [data-theme='terracotta'] .provider-row[aria-current='true'] { background: #303030; }
-[data-theme='terracotta'] .formatted-message pre, [data-theme='terracotta'] .command-output { background: #252525; }
+[data-theme='terracotta'] .formatted-message pre, [data-theme='terracotta'] .chat-code, [data-theme='terracotta'] .command-output { background: #252525; }
 [data-theme='terracotta'] .formatted-message :not(pre) > code { background: #2a2a2a; }
 [data-theme='terracotta'] .message-files .file-card { background: #2a2a2a; border-color: #404040; }
 [data-theme='terracotta'] .link-button { color: #e0896c; }

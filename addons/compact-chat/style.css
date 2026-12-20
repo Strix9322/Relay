@@ -1,0 +1,6 @@
+/* Compact Chat: tighter messages and smaller text. */
+.chat-message { padding: 6px 10px; font-size: 14px; }
+.chat-message + .chat-message { margin-top: 6px; }
+.chat-message .formatted-message { line-height: 1.45; }
+.formatted-message :is(p, ul, ol, pre, blockquote, table) { margin-bottom: .45em; }
+.chat-message.user { border-radius: 11px; }

@@ -184,8 +184,9 @@
     let glide = glides.get(node);
     if (!glide) glides.set(node, glide = { target: node.scrollTop, position: node.scrollTop, frame: 0, ease: 0.1 });
     if (!glide.frame) glide.target = glide.position = node.scrollTop;
-    glide.target += pixels * between(1.05, 1.25); // a notch carries a little further, by a different amount each time
-    glide.ease = between(0.085, 0.13); // how fast the view closes in on where it should end up: a looser or tighter glide each time
+    // Every notch carries the same distance at the same pace, so a long continuous scroll keeps an even speed.
+    glide.target += pixels * 1.15;
+    glide.ease = 0.11;
     if (glide.frame) return;
     let last = 0;
     const step = (time) => {
@@ -193,7 +194,11 @@
       glide.target = Math.max(0, Math.min(room, glide.target));
       // Something else moved the view meanwhile (the arrow to the newest message, the bar, the keyboard): that takes over,
       // and this glide must not drag the view back toward where it was heading.
-      if (Math.abs(node.scrollTop - glide.position) > 3) { glide.frame = 0; return; }
+      const moved = node.scrollTop - glide.position;
+      // The chat kept the view still while something above it changed size (chat.js data-anchored): the glide moves along
+      // with it instead of stopping.
+      if (Math.abs(moved) > 3 && node.hasAttribute('data-anchored')) { glide.position += moved; glide.target += moved; }
+      else if (Math.abs(moved) > 3) { glide.frame = 0; return; }
       const gap = glide.target - glide.position;
       if (Math.abs(gap) < 0.75) { node.scrollTop = glide.target; glide.frame = 0; return; }
       // The pace is set by time, not by frames, so a 60 Hz and a 240 Hz screen glide alike. The position is kept

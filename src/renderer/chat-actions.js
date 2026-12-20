@@ -131,6 +131,20 @@ function showMessageUsage(row, usage) {
   }
   const { tokenText, costText, helpers, mainCost, helperCosts, cost } = messageUsageText(usage);
   meta.textContent = tokenText + (costText ? ' · ' + costText : '');
+  // A reply continued by wake-ups shows one footer, at its end, with the tokens and cost of every part.
+  const parts = [usage];
+  for (let part = row; part.previousElementSibling?.dataset.silent === 'wake';) {
+    part = part.previousElementSibling.previousElementSibling;
+    if (!part?.classList.contains('assistant')) break;
+    const earlier = assistantMessagesByRow.get(part)?.usage;
+    if (earlier) parts.push(earlier);
+  }
+  if (parts.length > 1) {
+    const all = parts.map(messageUsageText);
+    const tokens = parts.reduce((sum, entry) => sum + (entry.input ?? 0) + (entry.output ?? 0) + (entry.sub ?? []).reduce((s, h) => s + (h.input ?? 0) + (h.output ?? 0), 0), 0);
+    const total = all.every((entry) => entry.cost === null) ? null : all.reduce((sum, entry) => sum + (entry.cost ?? 0), 0);
+    meta.textContent = `${usageFormat.format(tokens)} tokens` + (total === null ? '' : ' · ' + (total === 0 ? 'Free' : money(total)));
+  }
   if (usage.at) {
     let when = bar.querySelector('.message-date');
     if (!when) { when = document.createElement('span'); when.className = 'message-date'; bar.append(when); }
