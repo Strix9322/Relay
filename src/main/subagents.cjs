@@ -13,33 +13,15 @@ const workerWeb = ['search_web', 'fetch_url'];
 const workerBuild = ['write_file', 'replace_text', 'make_directory', 'run_command'];
 const usageFields = ['inputTokens', 'outputTokens', 'cachedTokens', 'cacheWriteTokens'];
 
-// At most 500 subagents in a turn. When the user names no number, at most 5: the number they say (up to 500) is the limit.
+// At most 500 subagents in a turn. On its own the AI may use at most 5; when the user explicitly asks for more,
+// the AI sets user_requested_count: true (no keyword matching) to raise the turn cap up to 500.
 const MAX_SUBAGENTS = 500;
 const DEFAULT_SUBAGENTS = 5;
-const numberWords = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20, thirty: 30, fifty: 50, hundred: 100,
-  jeden: 1, dwa: 2, dwóch: 2, trzy: 3, cztery: 4, pięć: 5, sześć: 6, siedem: 7, osiem: 8, dziewięć: 9, dziesięć: 10, dwadzieścia: 20, trzydzieści: 30, pięćdziesiąt: 50, sto: 100 };
-function namedSubagentCount(userText) {
-  const text = String(userText ?? '').toLowerCase();
-  const said = [...(text.match(/\d+/g) ?? []).map(Number), ...(text.match(/[a-ząćęłńóśźż]+/g) ?? []).map((word) => numberWords[word]).filter(Boolean)].filter((n) => n >= 1);
-  return said.length ? Math.min(MAX_SUBAGENTS, Math.max(...said)) : null;
-}
-function subagentLimit(userText) {
-  return namedSubagentCount(userText) ?? DEFAULT_SUBAGENTS;
-}
-// The number the user last named in this chat: a follow-up like "continue" keeps the "use 10 subagents" they said before.
-function subagentLimitFor(messages) {
-  const users = (Array.isArray(messages) ? messages : []).filter((message) => message?.role === 'user').slice(-8);
-  for (const message of users.reverse()) {
-    const named = namedSubagentCount(message.promptText || message.content);
-    if (named) return named;
-  }
-  return DEFAULT_SUBAGENTS;
-}
 
 const delegationTool = {
   type: 'function', function: {
     name: 'delegate_subagents',
-    description: 'Run up to 500 independent assignments in parallel ONLY when the user explicitly asks to delegate or use subagents/other models. Role answer has no tools and works from the brief alone. Roles explore, research and review are read-only; role build may change files and run commands in the shared workspace, like you. Each subagent gets only its brief and returns findings with evidence. Waits for the batch and returns the reports.',
+    description: 'Run up to 500 independent assignments in parallel ONLY when the user explicitly asks to delegate or use subagents/other models. Max 5 when choosing the count yourself; set user_requested_count: true only when the user explicitly asks for more than 5 (up to 500). Role answer has no tools and works from the brief alone. Roles explore, research and review are read-only; role build may change files and run commands in the shared workspace, like you. Each subagent gets only its brief and returns findings with evidence. Waits for the batch and returns the reports.',
     parameters: { type: 'object', properties: { tasks: {
       type: 'array', minItems: 1, maxItems: 500, items: { type: 'object', properties: {
         role: { type: 'string', enum: Object.keys(roles) },
@@ -49,11 +31,12 @@ const delegationTool = {
         effort: { type: 'string', description: 'Optional thinking level for this worker (for example low, medium, high), as far as the model offers it. Match it to how hard the task is.' },
         provider: { type: 'string', description: 'Optional provider for this worker. Only when the user explicitly asked for another provider or model (for example DeepSeek or Claude).' },
       }, required: ['role', 'title', 'brief'] },
-    }, wait: { type: 'boolean', description: 'true: return only when every subagent is done. Leave out to get reports one by one as they finish.' } }, required: ['tasks'] },
+    }, wait: { type: 'boolean', description: 'true: return only when every subagent is done. Leave out to get reports one by one as they finish.' },
+      user_requested_count: { type: 'boolean', description: 'True ONLY if user explicitly asked for >5 subagents (up to 500). Else omit (max 5).' } }, required: ['tasks'] },
   },
 };
 
-const delegationGuidance = 'NEVER call delegate_subagents on your own. Do not spawn subagents unless the user explicitly asks you to delegate, use subagents/helpers/parallel agents, or explicitly asks to run or consult another model (for example "use subagents", "delegate this", "ask DeepSeek", or "have Claude review it"). Without direct delegation from the user, do all exploration, research, coding, verification and answering yourself in the main context. When the user DOES explicitly ask for subagents: pick the helper by difficulty (trivial lookups go to a fast model with low effort; normal investigation or review to a mid model with medium effort; hard reasoning, bugs, security or architecture to the strongest model with high effort). Leave model and effort out to use your own. You choose the helper\'s model and provider yourself; prefer the user\'s connected subscriptions (claude, codex, antigravity) over API providers. Use role answer for text-only work such as choosing a digit, independent samples, or transforming supplied text. Include any input in its brief. Give workers that need evidence a clear question, relevant paths or sources, applicable constraints, and a concrete deliverable. If the user does not say how many subagents to use, use at most 5; if they name a number, that number (up to 500) is the limit. A single batch runs assignments in parallel. After it returns, reconcile or verify the important evidence before making decisions. You own edits, tests that execute code, and the final answer. Use role build when a part of the work can be done independently (a module, a test suite, a document): the helper changes files and runs commands in the same workspace as you, so give parallel build helpers different files or areas, and never two the same file. A build report comes back for your review: read what changed, run the tests yourself, fix or redo what is not good, and only then tell the user; you stay responsible for the result. Talk about helpers in plain language, the way a colleague would: give the result and what it means for the user. Do not announce that you are about to delegate, and do not recite how it was run (no provider or model identifiers, raw report fields, aliases or fallbacks) unless the user asked which model ran. If a model the user asked for could not be used, say that in one short sentence and give the result anyway.';
+const delegationGuidance = 'NEVER call delegate_subagents on your own. Do not spawn subagents unless the user explicitly asks you to delegate, use subagents/helpers/parallel agents, or explicitly asks to run or consult another model (for example "use subagents", "delegate this", "ask DeepSeek", or "have Claude review it"). Without direct delegation from the user, do all exploration, research, coding, verification and answering yourself in the main context. When the user DOES explicitly ask for subagents: pick the helper by difficulty (trivial lookups go to a fast model with low effort; normal investigation or review to a mid model with medium effort; hard reasoning, bugs, security or architecture to the strongest model with high effort). Leave model and effort out to use your own. You choose the helper\'s model and provider yourself; prefer the user\'s connected subscriptions (claude, codex, antigravity) over API providers. Use role answer for text-only work such as choosing a digit, independent samples, or transforming supplied text. Include any input in its brief. Give workers that need evidence a clear question, relevant paths or sources, applicable constraints, and a concrete deliverable. When deciding how many subagents to use on your own, use at most 5. When the user explicitly asks for more than 5 subagents (any number up to 500, in digits, words, or by asking for the maximum), set user_requested_count: true so you can run up to 500. A single batch runs assignments in parallel. After it returns, reconcile or verify the important evidence before making decisions. You own edits, tests that execute code, and the final answer. Use role build when a part of the work can be done independently (a module, a test suite, a document): the helper changes files and runs commands in the same workspace as you, so give parallel build helpers different files or areas, and never two the same file. A build report comes back for your review: read what changed, run the tests yourself, fix or redo what is not good, and only then tell the user; you stay responsible for the result. Talk about helpers in plain language, the way a colleague would: give the result and what it means for the user. Do not announce that you are about to delegate, and do not recite how it was run (no provider or model identifiers, raw report fields, aliases or fallbacks) unless the user asked which model ran. If a model the user asked for could not be used, say that in one short sentence and give the result anyway.';
 
 // Also classify older callers' briefs that use Explore for independent binary samples.
 const binaryAnswer = /^(?:(?:please|proszę)[, ]+)?(?:return|reply(?: with)?|output|choose|pick|zwróć|odpowiedz|podaj|wybierz)\s+(?:(?:only|just|exactly|wyłącznie|tylko|dokładnie)\s+)?(?:(?:the digit|a digit|digit|cyfrę|liczbę|bit)\s+)?["'`]?([01])["'`]?\s*(?:or|albo|lub|\/|bądź)\s*["'`]?([01])["'`]?(?:[,. ]+(?:without (?:any )?(?:extra|additional) text|bez (?:żadnego )?(?:dodatkowego )?tekstu))?[.!\s]*$/iu;
@@ -242,11 +225,12 @@ const waitTool = { type: 'function', function: {
 // The helpers of one reply. next() hands over reports as they finish (one is enough), so the main agent decides whether
 // to wait for the rest. inLoop is Relay's own tool loop: delegate() answers at once and the loop keeps the reply open
 // while helpers work. A CLI agent's loop is not Relay's, so there delegate() itself waits for the first report.
-function createDelegator({ helpers, signal, inLoop, precheck, started, waiting, limit }) {
+function createDelegator({ helpers, signal, inLoop, precheck, started, waiting }) {
   const working = new Map(); // number -> title
   const done = new Map();    // report id -> report
   const sleepers = [];
   let count = 0;
+  let userRequestedMore = false;
   let shown = false;
   const wake = () => { for (const resolve of sleepers.splice(0)) resolve(); };
   async function next(all = false) {
@@ -265,10 +249,13 @@ function createDelegator({ helpers, signal, inLoop, precheck, started, waiting, 
   }
   return {
     async delegate(args) {
-      const allowed = limit?.();
-      if (allowed && Array.isArray(args?.tasks) && count + args.tasks.length > allowed) {
+      if (args?.user_requested_count === true) userRequestedMore = true;
+      const allowed = userRequestedMore ? MAX_SUBAGENTS : DEFAULT_SUBAGENTS;
+      if (Array.isArray(args?.tasks) && count + args.tasks.length > allowed) {
         const left = Math.max(0, allowed - count);
-        return { error: `The user asked for ${allowed === DEFAULT_SUBAGENTS ? 'no particular number of subagents, so at most ' + DEFAULT_SUBAGENTS + ' may be used' : 'at most ' + allowed + ' subagents'} in this turn, and ${count} already ran. ${left ? 'Send at most ' + left + ' more assignments.' : 'Do the rest yourself or with the reports you have.'}` };
+        return { error: userRequestedMore
+          ? `This turn allows at most ${MAX_SUBAGENTS} subagents, and ${count} already ran. ${left ? 'Send at most ' + left + ' more assignments.' : 'Do the rest yourself or with the reports you have.'}`
+          : `When deciding on your own, at most ${DEFAULT_SUBAGENTS} subagents may be used in this turn (${count} already ran; ${left} left). If the user explicitly asked for more than ${DEFAULT_SUBAGENTS}, call delegate_subagents with user_requested_count: true (up to ${MAX_SUBAGENTS}).` };
       }
       const refused = (await precheck?.(args)) || helpers.check(args);
       if (refused) return refused;
@@ -385,5 +372,5 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
   }
 }
 
-module.exports = { MAX_SUBAGENTS, subagentLimit, subagentLimitFor, activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, namedHelperModel, waitTool,
+module.exports = { MAX_SUBAGENTS, DEFAULT_SUBAGENTS, activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, namedHelperModel, waitTool,
   runToolWorker, workerBuild, workerFiles, workerInstructions, workerWeb };

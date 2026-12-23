@@ -25,7 +25,7 @@ const { createWidgetHost } = require('./widget-host.cjs');
 const widgetPages = require('./widget-pages.cjs');
 const { apps: connectorApps, createAppConnectors } = require('./app-connectors.cjs');
 const { readClaudeMemory, readAppMemory, memoryPointer, isMemoryFile } = require('./claude-memory.cjs');
-const { subagentLimitFor, activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
+const { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
   runToolWorker, createDelegator, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
 const { normalizeServers, createMcpTurn, tools: mcpToolDefinitions } = require('./mcp-client.cjs');
 const { whiteboardInstructions, whiteboardTool, whiteboardDrawTool } = require('./whiteboard-bridge.cjs');
@@ -221,11 +221,57 @@ async function* ndjson(body) {
   if (buffer.trim()) yield JSON.parse(buffer);
 }
 
+// Generous IPC sanity ceiling matching the composer's 100-file cap and 20 MB per-image API ceiling.
+// Per-provider and per-harness limits are enforced separately by checkImageLimits().
+const MAX_IPC_IMAGES = 100;
+const MAX_IPC_IMAGE_CHARS = 28 * 1024 * 1024; // ~20 MB binary in base64
+const base64Bytes = (data) => {
+  const len = data.length;
+  const pad = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((len * 3) / 4) - pad);
+};
+function imageLimitsFor(provider) {
+  switch (provider) {
+    case 'anthropic':
+    case 'claude':
+      return { maxCount: 100, maxBytes: 5 * 1024 * 1024, label: provider === 'claude' ? 'Claude Code' : 'Anthropic API', total: true };
+    case 'openai':
+    case 'codex':
+      return { maxCount: 50, maxBytes: 20 * 1024 * 1024, label: provider === 'codex' ? 'Codex' : 'OpenAI API', total: false };
+    case 'gemini':
+    case 'antigravity':
+      return { maxCount: 100, maxBytes: 20 * 1024 * 1024, label: provider === 'antigravity' ? 'Antigravity' : 'Google Gemini API', total: false };
+    case 'openrouter':
+      return { maxCount: 50, maxBytes: 20 * 1024 * 1024, label: 'OpenRouter', total: false };
+    case 'xai_api':
+      return { maxCount: 50, maxBytes: 20 * 1024 * 1024, label: 'xAI API', total: false };
+    default:
+      return { maxCount: 100, maxBytes: 20 * 1024 * 1024, label: provider === 'xai' ? 'Grok CLI' : String(provider || 'this model'), total: false };
+  }
+}
+function checkImageLimits(provider, messages) {
+  const limits = imageLimitsFor(provider);
+  const latest = messages.at(-1)?.images ?? [];
+  if (latest.length > limits.maxCount) {
+    return `${limits.label} supports up to ${limits.maxCount} images per message (you attached ${latest.length}). Remove some images or switch models.`;
+  }
+  const checked = limits.total ? messages.flatMap((m) => m.images ?? []) : latest;
+  if (limits.total && checked.length > limits.maxCount) {
+    return `${limits.label} supports up to ${limits.maxCount} images per request (${checked.length} in this conversation). Start a new chat or remove some images.`;
+  }
+  const tooLarge = checked.find((img) => base64Bytes(img) > limits.maxBytes);
+  if (tooLarge) {
+    const mb = (limits.maxBytes / (1024 * 1024)).toFixed(0);
+    return `${limits.label} supports images up to ${mb} MB each. Attach a smaller image or switch models.`;
+  }
+  return null;
+}
+
 function validMessages(messages) {
   return Array.isArray(messages) && messages.length > 0 && messages.every((message) => (
     message && ['user', 'assistant'].includes(message.role) && typeof message.content === 'string'
-    && (message.images === undefined || (Array.isArray(message.images) && message.images.length <= 8
-      && message.images.every((image) => typeof image === 'string' && image.length <= 6 * 1024 * 1024)))
+    && (message.images === undefined || (Array.isArray(message.images) && message.images.length <= MAX_IPC_IMAGES
+      && message.images.every((image) => typeof image === 'string' && image.length <= MAX_IPC_IMAGE_CHARS)))
     && (message.audio === undefined || (Array.isArray(message.audio) && message.audio.length <= 4
       && message.audio.every((clip) => clip && typeof clip.data === 'string' && clip.data.length <= 64 * 1024 * 1024 && typeof clip.ext === 'string' && clip.ext.length <= 5)))
   ));
@@ -923,7 +969,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
   handleStream('officeAsk', async ({ model, provider, kind, messages, think }, signal) => {
     if (!Object.hasOwn(panelActions, kind)) throw new Error('Unknown kind of document.');
     if (!Array.isArray(messages) || !messages.length || messages.length > 60 || !messages.every((entry) => ['user', 'assistant'].includes(entry?.role) && typeof entry.content === 'string'
-      && (entry.images === undefined || (Array.isArray(entry.images) && entry.images.length <= 8 && entry.images.every((img) => typeof img === 'string' && img.length <= 8 * 1024 * 1024))))) throw new Error('Invalid request.');
+      && (entry.images === undefined || (Array.isArray(entry.images) && entry.images.length <= MAX_IPC_IMAGES && entry.images.every((img) => typeof img === 'string' && img.length <= MAX_IPC_IMAGE_CHARS))))) throw new Error('Invalid request.');
+    const officeImgErr = checkImageLimits(provider, messages);
+    if (officeImgErr) throw new Error(officeImgErr);
     if (messages.reduce((sum, entry) => sum + entry.content.length, 0) > 600000) throw new Error('The document is too long for one request. Select a part of it.');
     const generated = await generate({ provider, model, system: panelInstructions(kind), messages, think, withUsage: true, track: true, signal: AbortSignal.any([signal, AbortSignal.timeout(300000)]) });
     if (generated === null || generated?.text === null) throw new Error('This model cannot be used here. Choose another one in the chat.');
@@ -1017,7 +1065,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
   // One AI request of a design tab (3D Design, PCB Design): streamed, stopped only when the model goes quiet, with web research on offer.
   const designAsk = ({ system, what, offer = designResearchOffer, photos = true, build = 'Now build the model', lookup = null }) => async ({ model, provider, messages, think, research, noLookup }, signal, progress) => {
     if (!Array.isArray(messages) || !messages.length || messages.length > 60 || !messages.every((entry) => ['user', 'assistant'].includes(entry?.role) && typeof entry.content === 'string'
-      && (entry.images === undefined || (Array.isArray(entry.images) && entry.images.length <= 8 && entry.images.every((img) => typeof img === 'string' && img.length <= 8 * 1024 * 1024))))) throw new Error('Invalid request.');
+      && (entry.images === undefined || (Array.isArray(entry.images) && entry.images.length <= MAX_IPC_IMAGES && entry.images.every((img) => typeof img === 'string' && img.length <= MAX_IPC_IMAGE_CHARS))))) throw new Error('Invalid request.');
+    const officeImgErr = checkImageLimits(provider, messages);
+    if (officeImgErr) throw new Error(officeImgErr);
     if (messages.reduce((sum, entry) => sum + entry.content.length, 0) > 600000) throw new Error(`The ${what} is too large for one request.`);
     // A big model can think and write for many minutes. It is stopped only when it goes quiet (15 minutes before its first sign of life,
     // since some providers send nothing until the end, then 6 minutes), or after 40 minutes in all.
@@ -1519,7 +1569,6 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       });
       const delegator = createDelegator({
         helpers: turnHelpers, signal, inLoop: Boolean(stream),
-        limit: () => subagentLimitFor(messages),
         started: (count) => report({ label: `Using Subagents \u00b7 Creating ${count} Subagent${count === 1 ? '' : 's'}` }),
         waiting: (count) => report({ waitingSubagents: count }),
       });
@@ -2010,7 +2059,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       const content = index === lastUser && typeof message.content === 'string' ? momentNote() + '\n\n' + message.content : message.content;
       conversation.push({ role, content, images });
       if (role === 'assistant' && canSeeImages && Array.isArray(genImages) && genImages.length) {
-        const previews = genImages.filter((d) => typeof d === 'string' && d.length > 0 && d.length <= 6 * 1024 * 1024).slice(0, 4).map(shrinkGeneratedPreview);
+        const previews = genImages.filter((d) => typeof d === 'string' && d.length > 0 && d.length <= MAX_IPC_IMAGE_CHARS).slice(0, 4).map(shrinkGeneratedPreview);
         if (previews.length) {
           conversation.push({ role: 'user', content: `[Relay] ${previews.length === 1 ? 'Image' : `${previews.length} images`} generated in the previous assistant message (in order):`, images: previews });
         }
@@ -2019,6 +2068,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     if (!canSeeImages && messages.some(message => message.images?.length)) {
       return { error: `${model} cannot read images. Choose a model with vision (for example a GPT, Claude or Gemini model, or a local vision model).` };
     }
+    const imageLimitError = checkImageLimits(provider, messages);
+    if (imageLimitError) return { error: imageLimitError };
     const earlierEvidence = query === null && !canCallTools ? priorEvidence(messages) : null;
     const explicitCtx = [2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144].includes(settings?.context) ? settings.context : undefined;
     // The engine fits the window to the free graphics memory, so it is asked (loading the model) rather than guessed.

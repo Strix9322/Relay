@@ -1190,8 +1190,7 @@ function updateTokens(result) {
 
 // A picture goes to the model at a size it can use: a phone photo of 4-12 MB becomes about 0.3-0.8 MB (long side 2048 px,
 // JPEG), small pictures are sent as they are. Returns base64.
-async function prepareImage(file) {
-  const longSide = 2048;
+async function prepareImage(file, longSide = 2048) {
   const bitmap = await createImageBitmap(file);
   try {
     if (file.size <= 1.5 * 1024 * 1024 && Math.max(bitmap.width, bitmap.height) <= longSide) return new Uint8Array(await file.arrayBuffer()).toBase64();
@@ -1218,7 +1217,7 @@ const attachmentTexts = new WeakMap();
 const attachmentPaths = new WeakMap();
 const isPicture = (file) => /^image\/(?:png|jpeg|webp|gif|bmp|avif|x-icon)$/.test(file.type) || /\.(?:png|jpe?g|webp|gif|bmp|avif|ico)$/i.test(file.name);
 
-async function addPictureToMessage(message, file) {
+async function addPictureToMessage(message, file, longSide = 2048) {
   message.thumbnails ??= [];
   const bitmap = await createImageBitmap(file);
   const ratio = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height));
@@ -1229,7 +1228,7 @@ async function addPictureToMessage(message, file) {
   bitmap.close();
   message.thumbnails.push({ name: file.name, src: canvas.toDataURL('image/webp', 0.68) });
   message.images ??= [];
-  message.images.push(await prepareImage(file));
+  message.images.push(await prepareImage(file, longSide));
 }
 
 // A file that goes along with the message is saved in the workspace (when there is one), so the AI can open, run or unpack it.
@@ -1276,9 +1275,12 @@ async function addMediaToMessage(message, file) {
 async function buildMessage(text, files) {
   checkAttachmentLimits(files);
 
+  const pictureCount = files.filter((file) => isPicture(file)).length;
+  // Anthropic / Claude Code allow up to 100 images per request when each image stays within 2000×2000 px.
+  const longSide = pictureCount > 20 ? 1920 : 2048;
   const message = { role: 'user', content: text, promptText: text };
   for (const file of files) {
-    if (isPicture(file)) { await addPictureToMessage(message, file); continue; }
+    if (isPicture(file)) { await addPictureToMessage(message, file, longSide); continue; }
     if (window.relayMedia?.isAudio(file) || window.relayMedia?.isVideo(file)) { await addMediaToMessage(message, file); continue; }
     // Everything else is read for its text when it has any (documents, PDFs, sheets, slides, archives, code, plain text),
     // and is saved in the workspace: nothing is refused, the AI is told what the file is and where it is.
@@ -2407,6 +2409,11 @@ aiService.onTool((id, action) => {
       const text = block.querySelector('.thinking-text');
       const prevTop = text.scrollTop;
       const shouldFollow = text.dataset.follow !== '0' && (text.scrollHeight - prevTop - text.clientHeight <= 24);
+      const isPlaceholder = text.dataset.placeholder === 'true' || text.textContent.trim() === 'This model did not share its reasoning.';
+      if (isPlaceholder) {
+        text.textContent = '';
+        delete text.dataset.placeholder;
+      }
       const current = text.textContent;
       const next = (current + action.thinkingText).replace(/^\s*\[Activity\][ \t]*/i, '').slice(-60000);
       if (next.startsWith(current)) {
@@ -3120,7 +3127,9 @@ async function submitPrompt(options) {
         window.renderOfficeCards?.(turn.response.row, response.officeDocs);
       }
       if (turn.designs?.size) response.designs = [...turn.designs.values()];
-      const thinkingText = turn.activityList?.querySelector('.thinking-text')?.textContent?.trim()?.slice(-20000) || '';
+      const thinkingNode = turn.activityList?.querySelector('.thinking-text');
+      const rawThinking = thinkingNode && thinkingNode.dataset.placeholder !== 'true' ? thinkingNode.textContent.trim() : '';
+      const thinkingText = rawThinking && rawThinking !== 'This model did not share its reasoning.' ? rawThinking.slice(-20000) : '';
       response.trajectory = { start: turn.wallStart, end: Date.now(), main: result.trajectory ?? [], steps: turn.steps ?? [], ...(thinkingText ? { thinking: thinkingText } : {}) };
       if (result.toolLog?.length) response.toolLog = result.toolLog;
       // A resumed run is folded into the message it carried on (in place, so the row and the history keep pointing at it).
@@ -3211,6 +3220,7 @@ async function submitPrompt(options) {
     } else if (turn.continueInCode && !turn.stopRequested) setTimeout(() => { void window.relayCodeSuggest.proceed(owner); }, 0);
     if (turn.wroteFiles) window.noteChatChanges?.(turn, true);
     if (owner.turn === turn) owner.turn = null;
+    if (!shown()) window.settleTasks?.(owner);
     // For voice mode. It must never stop the turn from finishing, so it cannot throw here.
     try { document.dispatchEvent(new CustomEvent('relay:turn-finished', { detail: { conversation: owner, reply: turn.reply, stopped: Boolean(turn.stopRequested), error: !String(turn.reply ?? '').trim() } })); } catch { /* voice mode only */ }
     if (!turn.stopRequested && turn.reply) setTimeout(() => compactBetweenMessages(owner), 0);

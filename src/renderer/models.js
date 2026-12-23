@@ -426,7 +426,7 @@ function unfoldedPromptRoom(composer, prompt, text) {
 }
 // Whether the name has finished folding or unfolding.
 function modelLabelSettled() {
-  const text = modelPicker.querySelector('#active-model > span:last-child');
+  const text = modelPicker.querySelector('#active-model > span:last-child:not(.model-switch-slot)');
   if (!text) return true;
   const width = text.getBoundingClientRect().width;
   return modelPicker.closest('[data-model-short]') ? width < 1 : Math.abs(width - text.scrollWidth) < 1;
@@ -440,7 +440,7 @@ function fitModelPicker() {
   const composer = modelPicker.closest('.composer');
   const prompt = document.getElementById('prompt');
   if (!composer || !prompt || !composer.getClientRects().length) return;
-  const text = modelPicker.querySelector('#active-model > span:last-child');
+  const text = modelPicker.querySelector('#active-model > span:last-child:not(.model-switch-slot)');
   // Only a model with a mark can fold into it.
   if (!text || !modelPicker.querySelector('.model-logo, .model-logo-icon, .model-logo-letter')) { composer.removeAttribute('data-model-short'); return; }
   // While typing, the name folds as soon as the text no longer fits beside it on one line, and comes back as soon as it does.
@@ -527,8 +527,20 @@ function updatePickerLabel() {
 const slideLabel = (text, from, to) => text.animate([{ width: from + 'px' }, { width: to + 'px' }], { duration: 360, easing: 'cubic-bezier(.22, 1, .36, 1)' });
 let labelSlide = null;
 let activeModelAnim = null;
+let activeModelCleanup = null;
 let pendingLabelRedraw = false;
 let drawnLabel = { model: null, provider: null, tags: [], effortText: '', effortClass: '', effortIndex: -1, effortWidth: 0, html: '', totalWidth: 0 };
+function clearActiveModelAnim() {
+  const cleanup = activeModelCleanup;
+  activeModelCleanup = null;
+  if (activeModelAnim) {
+    for (const anim of Array.isArray(activeModelAnim) ? activeModelAnim : [activeModelAnim]) {
+      try { anim?.cancel(); } catch { /* already finished */ }
+    }
+    activeModelAnim = null;
+  }
+  cleanup?.();
+}
 function modelListDirection(prevProvider, prevModel, nextProvider, nextModel) {
   const rows = [...document.querySelectorAll('#model-list .model-option')];
   const findInRows = (p, m) => rows.findIndex((row) => row.dataset.provider === p && row.dataset.model === m);
@@ -551,7 +563,7 @@ function drawPickerLabel() {
     pendingLabelRedraw = true;
     return;
   }
-  if (activeModelAnim) { activeModelAnim.cancel(); activeModelAnim = null; }
+  clearActiveModelAnim();
   pendingLabelRedraw = false;
   const before = activeModel.lastElementChild?.getBoundingClientRect().width ?? 0;
   const level = typeof currentReasoningLabel === 'function' ? currentReasoningLabel() : '';
@@ -573,15 +585,16 @@ function drawPickerLabel() {
   const effortIndex = typeof reasoningLevels !== 'undefined' && Array.isArray(reasoningLevels) ? reasoningLevels.indexOf(effortValue) : -1;
   const newWidth = effortNode ? Math.ceil(effortNode.getBoundingClientRect().width) + 4 : 0;
   const newHtml = activeModel.innerHTML;
-  const newTotalWidth = Math.ceil(activeModel.getBoundingClientRect().width) + 4;
+  const newTotalWidth = Math.ceil(activeModel.scrollWidth || activeModel.getBoundingClientRect().width) + 2;
   drawnLabel = { model: selectedModel, provider: selectedProvider, tags: tags.map(tag => tag.dataset.tag), effortText, effortClass, effortIndex, effortWidth: newWidth, html: newHtml, totalWidth: newTotalWidth };
-  if (!prevLabel.model && selectedModel && !reducedMotion()) {
+  const gridSwitching = Boolean(document.querySelector('.workspace[data-grid-switching]'));
+  if (!prevLabel.model && selectedModel && !reducedMotion() && !gridSwitching) {
     // First model load on startup: reveal icon, model name, effort, and tags smoothly from the left.
     activeModel.animate([
       { opacity: 0, transform: 'translateX(-12px)', clipPath: 'inset(0 100% 0 0)' },
       { opacity: 1, transform: 'translateX(0)', clipPath: 'inset(0 0% 0 0)' },
     ], { duration: 420, easing: 'cubic-bezier(.22, 1, .36, 1)' });
-  } else if (!sameModel && prevLabel.model && prevLabel.html && prevLabel.html !== newHtml && !reducedMotion()) {
+  } else if (!sameModel && prevLabel.model && prevLabel.html && prevLabel.html !== newHtml && !reducedMotion() && !gridSwitching) {
     // Whole model label (icon + name + effort + tags) slides smoothly up/down together according to list order.
     const dir = modelListDirection(prevLabel.provider, prevLabel.model, selectedProvider, selectedModel);
     const oldWidth = prevLabel.totalWidth || newTotalWidth;
@@ -589,27 +602,38 @@ function drawPickerLabel() {
     slot.className = 'model-switch-slot';
     const oldWrap = document.createElement('span');
     oldWrap.className = 'model-switch-item effort-leaving';
+    oldWrap.setAttribute('aria-hidden', 'true');
     oldWrap.innerHTML = prevLabel.html;
     const newWrap = document.createElement('span');
     newWrap.className = 'model-switch-item effort-entering';
     while (activeModel.firstChild) newWrap.append(activeModel.firstChild);
     slot.append(oldWrap, newWrap);
     activeModel.append(slot);
-    const timing = { duration: 360, easing: 'cubic-bezier(.22, .9, .32, 1)', fill: 'forwards' };
+    const duration = 320;
+    const timing = { duration, easing: 'cubic-bezier(.22, .9, .32, 1)', fill: 'forwards' };
+    const anims = [];
     if (oldWidth && newTotalWidth && Math.abs(oldWidth - newTotalWidth) > 0.5) {
-      slot.animate([{ width: oldWidth + 'px' }, { width: newTotalWidth + 'px' }], timing);
+      anims.push(slot.animate([{ width: oldWidth + 'px' }, { width: newTotalWidth + 'px' }], timing));
     }
-    oldWrap.animate([
+    anims.push(oldWrap.animate([
       { transform: 'translateY(0%)', opacity: 1 },
-      { transform: `translateY(${-dir * 85}%)`, opacity: 0 },
-    ], timing);
+      { transform: `translateY(${-dir * 65}%)`, opacity: 0, offset: 0.45 },
+      { transform: `translateY(${-dir * 105}%)`, opacity: 0 },
+    ], timing));
     const enterAnim = newWrap.animate([
-      { transform: `translateY(${dir * 85}%)`, opacity: 0 },
+      { transform: `translateY(${dir * 105}%)`, opacity: 0 },
+      { transform: `translateY(${dir * 70}%)`, opacity: 0, offset: 0.2 },
       { transform: 'translateY(0%)', opacity: 1 },
     ], timing);
-    activeModelAnim = enterAnim;
-    enterAnim.onfinish = () => {
-      if (activeModelAnim === enterAnim) activeModelAnim = null;
+    anims.push(enterAnim);
+    activeModelAnim = anims;
+    let cleaned = false;
+    const finish = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearTimeout(fallbackTimer);
+      if (activeModelAnim === anims) activeModelAnim = null;
+      if (activeModelCleanup === finish) activeModelCleanup = null;
       if (slot.isConnected) {
         while (newWrap.firstChild) activeModel.insertBefore(newWrap.firstChild, slot);
         slot.remove();
@@ -619,9 +643,20 @@ function drawPickerLabel() {
         const latestLevel = typeof currentReasoningLabel === 'function' ? currentReasoningLabel() : '';
         if (latestLevel !== level) drawPickerLabel();
       }
+      queueFitModelPicker();
     };
-    enterAnim.oncancel = () => { if (activeModelAnim === enterAnim) activeModelAnim = null; };
-  } else if (sameModel && effortNode && prevLabel.effortText && prevLabel.effortText !== effortText && !reducedMotion()) {
+    const fallbackTimer = setTimeout(finish, duration + 80);
+    activeModelCleanup = () => {
+      clearTimeout(fallbackTimer);
+      if (!cleaned && slot.isConnected) {
+        cleaned = true;
+        while (newWrap.firstChild) activeModel.insertBefore(newWrap.firstChild, slot);
+        slot.remove();
+      }
+    };
+    enterAnim.onfinish = finish;
+    enterAnim.oncancel = activeModelCleanup;
+  } else if (sameModel && effortNode && prevLabel.effortText && prevLabel.effortText !== effortText && !reducedMotion() && !gridSwitching) {
     // Medium -> High (down the list): old Medium slides up (-105%), High slides in from below (+105% -> 0).
     // Medium -> Low (up the list): old Medium slides down (+105%), Low slides in from above (-105% -> 0).
     const dir = (effortIndex >= 0 && prevLabel.effortIndex >= 0 && effortIndex !== prevLabel.effortIndex)
@@ -631,27 +666,38 @@ function drawPickerLabel() {
     slot.className = 'effort-slot';
     const oldSpan = document.createElement('span');
     oldSpan.className = prevLabel.effortClass + ' effort-leaving';
+    oldSpan.setAttribute('aria-hidden', 'true');
     oldSpan.textContent = prevLabel.effortText;
     effortNode.classList.add('effort-entering');
     effortNode.replaceWith(slot);
     slot.append(oldSpan, effortNode);
-    const timing = { duration: 300, easing: 'cubic-bezier(.22, .9, .32, 1)', fill: 'forwards' };
+    const duration = 280;
+    const timing = { duration, easing: 'cubic-bezier(.22, .9, .32, 1)', fill: 'forwards' };
     if (oldWidth && newWidth && Math.abs(oldWidth - newWidth) > 0.5) {
       slot.animate([{ width: oldWidth + 'px' }, { width: newWidth + 'px' }], timing);
     }
     oldSpan.animate([
       { transform: 'translateY(0%)', opacity: 1 },
-      { transform: `translateY(${-dir * 85}%)`, opacity: 0 },
+      { transform: `translateY(${-dir * 65}%)`, opacity: 0, offset: 0.45 },
+      { transform: `translateY(${-dir * 105}%)`, opacity: 0 },
     ], timing);
     const enterAnim = effortNode.animate([
-      { transform: `translateY(${dir * 85}%)`, opacity: 0 },
+      { transform: `translateY(${dir * 105}%)`, opacity: 0 },
+      { transform: `translateY(${dir * 70}%)`, opacity: 0, offset: 0.2 },
       { transform: 'translateY(0%)', opacity: 1 },
     ], timing);
-    enterAnim.onfinish = () => {
+    let cleaned = false;
+    const finish = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearTimeout(fallbackTimer);
       effortNode.classList.remove('effort-entering');
       if (slot.isConnected) slot.replaceWith(effortNode);
     };
-  } else if (text && entering.length && !reducedMotion()) {
+    const fallbackTimer = setTimeout(finish, duration + 80);
+    enterAnim.onfinish = finish;
+    enterAnim.oncancel = finish;
+  } else if (text && entering.length && !reducedMotion() && !gridSwitching) {
     const timing = { duration: 360, easing: 'cubic-bezier(.22, 1, .36, 1)' };
     entering.forEach((tag) => {
       const w = Math.ceil(tag.getBoundingClientRect().width);

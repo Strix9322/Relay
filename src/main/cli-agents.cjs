@@ -317,16 +317,26 @@ function createCliAgents({ describeWidget } = {}) {
           const catalog = await claudeCatalog((args) => spawnAgent(binary, args,
             { env: environment('claude'), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }));
           if (Array.isArray(catalog.models) && catalog.models.length) {
-            models = catalog.models.filter(model => model.value !== 'default').map((model) => {
+            const listed = catalog.models.filter(model => model.value !== 'default').map((model) => {
               const levels = model.supportsEffort ? [...(model.supportedEffortLevels ?? [])] : model.supportsThinkingOff ? ['on'] : [];
               if (model.supportsThinkingOff) levels.unshift('off');
               reasoningCache.set('claude:' + model.value, levels);
               if (model.supportsThinkingOff) claudeThinkingOff.add(model.value);
-              const resolved = model.value === 'default' ? (model.description ?? '').split(' · ')[0] : '';
               // Ultracode is a switch beside the effort level, as in Claude Code, for the models that have xhigh.
-              return { id: model.value, displayName: resolved ? `Default · ${resolved}` : model.displayName, description: model.description,
+              return { id: model.value, displayName: model.displayName, description: model.description,
                 ...(levels.includes('xhigh') && claudeKnowsUltracode(version) && { ultracode: true }) };
             });
+            // Expose newly launched Claude 5.6 models even while Claude Code's initialize catalog still lists 5.5 aliases.
+            const present = new Set(catalog.models.flatMap((model) => [model.value, model.resolvedModel].filter(Boolean)));
+            const recent = [
+              { id: 'claude-opus-5-6', displayName: 'Opus 5.6', description: 'For complex work and everyday tasks', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+              { id: 'claude-sonnet-5-6', displayName: 'Sonnet 5.6', description: 'Most efficient for simpler tasks', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+            ].filter((entry) => !present.has(entry.id)).map((entry) => {
+              reasoningCache.set('claude:' + entry.id, entry.levels);
+              return { id: entry.id, displayName: entry.displayName, description: entry.description,
+                ...(claudeKnowsUltracode(version) && { ultracode: true }) };
+            });
+            models = [...recent, ...listed];
           }
         } catch { /* Keep the alias list. */ }
       }

@@ -296,7 +296,7 @@
       s.pendingFiles ??= [];
       for (const file of files) {
         if (!file?.type?.startsWith('image/')) continue;
-        if (s.pendingFiles.length >= 6) break;
+        if (s.pendingFiles.length >= 20) break;
         const base64 = typeof prepareImage === 'function' ? await prepareImage(file) : await new Promise((res, rej) => {
           const r = new FileReader();
           r.onload = () => res(String(r.result).split(',')[1] || '');

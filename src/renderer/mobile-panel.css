@@ -7,7 +7,15 @@
 #bar-mobile[data-state="offline"]::after { background: var(--danger); }
 #mobile-panel { width: 316px; max-height: calc(100dvh - 60px); color: var(--text); -webkit-app-region: no-drag; }
 #mobile-panel:popover-open { transform-origin: top right; animation: phone-open 180ms ease-out; }
-#mobile-name { color: var(--text); max-width: 195px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#mobile-name { color: var(--text); max-width: 168px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mobile-head-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+#mobile-keep-awake[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+#mobile-keep-awake[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
 #mobile-panel p { margin: 0; font-size: 12px; color: var(--text-muted); }
 #mobile-options { display: grid; gap: 8px; }
 #mobile-panel [data-mobile] {

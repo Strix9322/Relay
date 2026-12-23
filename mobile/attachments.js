@@ -20,7 +20,7 @@ async function readAllBytes(uri) {
 export async function pickFiles(current, kind = 'file') {
   // Photos come from the system gallery sheet (the Android photo picker slides up from the bottom).
   const result = kind === 'photo'
-    ? await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 10, quality: 1 })
+    ? await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 50, quality: 1 })
     : await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true, type: ['*/*'] });
   if (result.canceled) return current;
   const files = current.concat(
@@ -45,8 +45,8 @@ export async function pickFiles(current, kind = 'file') {
       };
     }),
   );
-  if (files.length > 10 || files.reduce((sum, f) => sum + f.size, 0) > 20 * 1024 * 1024) {
-    throw Error('Up to 10 files and 20 MB per message.');
+  if (files.length > 50 || files.reduce((sum, f) => sum + f.size, 0) > 50 * 1024 * 1024) {
+    throw Error('Up to 50 files and 50 MB per message.');
   }
   return files;
 }
@@ -60,7 +60,7 @@ export async function transfer(socket, chat, files, progress) {
     loaded.push({ name: file.name, mime: file.mime, size: data.length, data });
   }
   const total = loaded.reduce((sum, f) => sum + f.size, 0);
-  if (total > 20 * 1024 * 1024) throw Error('Up to 10 files and 20 MB per message.');
+  if (total > 50 * 1024 * 1024) throw Error('Up to 50 files and 50 MB per message.');
 
   const upload = randomUUID();
   let seq = 0;

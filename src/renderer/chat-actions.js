@@ -767,6 +767,14 @@ function reopenWork(turn) {
   status.replaceChildren(turn.workDots, turn.workTime);
   const list = showActivity(turn);
   if (earlier) list.replaceChildren(...earlier.childNodes);
+  for (const block of list.querySelectorAll('.thinking-block')) {
+    const text = block.querySelector('.thinking-text');
+    if (text && (text.dataset.placeholder === 'true' || text.textContent.trim() === 'This model did not share its reasoning.')) {
+      text.textContent = '';
+      delete text.dataset.placeholder;
+      block.dataset.hasText = 'false';
+    }
+  }
   turn.activitySteps = turn.steps?.length ?? 0;
   if (list.querySelector('[data-thinking-step]')) turn.thinkingTitle = 'Thinking';
   setActivityLine(turn, 'Thinking…', false);

@@ -3583,10 +3583,10 @@ main:has(.chat-log[hidden]) .greeting { min-height: 2.35em; align-items: flex-en
 .composer #active-model > span:last-child > [class^="effort-"],
 .composer #active-model > span:last-child > .effort-slot:not(:first-child),
 .model-switch-item > span:last-child > [class^="effort-"] { margin-left: .3em; overflow: visible; text-overflow: clip; flex: none; }
-.effort-slot { position: relative; display: inline-flex; flex: none; align-items: center; overflow: visible; clip-path: inset(0 -12px 0 -12px); height: 1.25em; line-height: 1.25; white-space: pre; }
+.effort-slot { position: relative; display: inline-flex; flex: none; align-items: center; overflow: hidden; clip-path: inset(0); height: 1.25em; line-height: 1.25; white-space: pre; }
 .effort-slot > .effort-leaving { position: absolute; left: 0; top: 0; height: 100%; display: inline-flex; align-items: center; overflow: visible; white-space: pre; pointer-events: none; }
 .effort-slot > .effort-entering { display: inline-flex; align-items: center; height: 100%; overflow: visible; white-space: pre; }
 .composer #active-model .model-tag { flex: none; overflow: visible; text-overflow: clip; }
-.model-switch-slot { position: relative; display: inline-flex; align-items: center; overflow: visible; clip-path: inset(0 -12px 0 -12px); height: 22px; }
+.model-switch-slot { position: relative; display: inline-flex; flex: none; align-items: center; overflow: hidden; clip-path: inset(0); height: 22px; }
 .model-switch-item { display: inline-flex; align-items: center; gap: 6px; height: 100%; overflow: visible; white-space: nowrap; will-change: transform, opacity; }
 .model-switch-item.effort-leaving { position: absolute; left: 0; top: 0; pointer-events: none; }

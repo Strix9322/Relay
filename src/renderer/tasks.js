@@ -29,17 +29,12 @@
     if (list.parentNode !== row || list.previousElementSibling !== body) body.after(list);
   }
 
-  function render(tasks) {
-    shown = tasks;
-    const activeOwns = typeof activeTurn !== 'undefined' && Boolean(activeTurn && targetRow && activeTurn.response?.row === targetRow);
-    list.toggleAttribute('data-idle', !activeOwns);
-    list.toggleAttribute('hidden', !tasks.length);
-    if (!tasks.length) { list.replaceChildren(); return; }
+  function buildTaskItems(tasks, isCollapsed, onToggle) {
     const done = tasks.filter((task) => task.status === 'completed').length;
     const head = document.createElement('button');
     head.type = 'button';
     head.className = 'task-head';
-    head.setAttribute('aria-expanded', String(!collapsed));
+    head.setAttribute('aria-expanded', String(!isCollapsed));
     const title = document.createElement('span');
     title.textContent = done === tasks.length ? 'All tasks done' : 'Tasks';
     const count = document.createElement('span');
@@ -49,8 +44,7 @@
     caret.className = 'ph ph-caret-down';
     caret.setAttribute('aria-hidden', 'true');
     head.append(title, count, caret);
-    head.addEventListener('click', () => { collapsed = !collapsed; render(shown); });
-    list.toggleAttribute('data-collapsed', collapsed);
+    if (onToggle) head.addEventListener('click', onToggle);
     const items = tasks.map((task) => {
       const row = document.createElement('div');
       row.className = 'task-item';
@@ -64,9 +58,32 @@
       row.append(icon, text);
       return row;
     });
-    list.replaceChildren(head, ...items);
+    return [head, ...items];
+  }
+
+  function render(tasks) {
+    shown = tasks;
+    const activeOwns = typeof activeTurn !== 'undefined' && Boolean(activeTurn && targetRow && activeTurn.response?.row === targetRow);
+    list.toggleAttribute('data-idle', !activeOwns);
+    list.toggleAttribute('hidden', !tasks.length);
+    if (!tasks.length) { list.replaceChildren(); return; }
+    list.toggleAttribute('data-collapsed', collapsed);
+    list.replaceChildren(...buildTaskItems(tasks, collapsed, () => { collapsed = !collapsed; render(shown); }));
     place();
   }
+
+  // Render a read-only live mirror of a conversation's task list inside a non-focused grid column.
+  window.renderTaskMirror = (el, owner, row) => {
+    const clean = normalize(owner?.todos);
+    if (!el) return;
+    el.hidden = !clean.length;
+    if (!clean.length) { el.replaceChildren(); return; }
+    const ownerTurn = owner?.turn;
+    const activeOwns = Boolean(ownerTurn && row && ownerTurn.response?.row === row);
+    el.toggleAttribute('data-idle', !activeOwns);
+    el.toggleAttribute('data-collapsed', false);
+    el.replaceChildren(...buildTaskItems(clean, false));
+  };
 
   // A new list from the agent: it is kept with the conversation and anchored to the turn's own assistant message.
   window.setTasks = (tasks, owner = currentConversation) => {
@@ -83,6 +100,7 @@
     } else {
       const assistantCount = (owner.messages ?? []).filter((entry) => entry.role === 'assistant').length;
       owner.todoRowIndex = assistantCount;
+      window.relayChatGrid?.syncTasks?.(owner);
     }
     if (typeof saveConversations === 'function') saveConversations();
   };
@@ -102,9 +120,10 @@
     };
   };
   // The agent stopped: nothing is being worked on, so nothing spins.
-  window.settleTasks = () => {
+  window.settleTasks = (owner) => {
     const activeOwns = typeof activeTurn !== 'undefined' && Boolean(activeTurn && targetRow && activeTurn.response?.row === targetRow);
     list.toggleAttribute('data-idle', !activeOwns);
+    if (owner) window.relayChatGrid?.syncTasks?.(owner);
   };
   window.showTasksFor = (conversation) => {
     collapsed = false;

@@ -143,7 +143,10 @@
     </header>
     <div id="mobile-panel" popover="auto" class="update-pop" role="dialog" aria-label="Relay Mobile">
       <header class="update-pop-head"><div class="update-pop-title"><i class="ph ph-device-mobile"></i><div><strong id="mobile-name">Relay Mobile</strong><small id="mobile-status" aria-live="polite">Pair your phone</small></div></div>
-        <button class="icon-button" popovertarget="mobile-panel" popovertargetaction="hide" aria-label="Close"><i class="ph ph-x"></i></button></header>
+        <div class="mobile-head-actions">
+          <button type="button" id="mobile-keep-awake" class="icon-button" aria-pressed="false" aria-label="Keep computer awake" title="Keep computer awake until session ends"><i class="ph ph-coffee" aria-hidden="true"></i></button>
+          <button type="button" class="icon-button" popovertarget="mobile-panel" popovertargetaction="hide" aria-label="Close"><i class="ph ph-x"></i></button>
+        </div></header>
       <div id="mobile-options">
         <button data-mobile="lan"><i class="ph ph-wifi-high" aria-hidden="true"></i>Wi-Fi only</button>
         <button data-mobile="tunnel"><i class="ph ph-globe" aria-hidden="true"></i>Wi-Fi + Cloudflare</button>

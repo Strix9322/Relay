@@ -466,10 +466,32 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
 function attachMobile(parent, pagePath) {
   const contents = parent.webContents;
   const trusted = () => !contents.isDestroyed() && contents.getURL() === pathToFileURL(pagePath).href;
-  let panelState = { idle: true };
+  let panelState = { idle: true, keepAwake: false };
+  let sessionAwake = false;
+  let sessionWakeId = null;
+  function setSessionAwake(on) {
+    sessionAwake = Boolean(on);
+    try {
+      const { powerSaveBlocker } = require('electron');
+      if (!powerSaveBlocker?.start || !powerSaveBlocker?.stop) return;
+      if (sessionAwake && sessionWakeId === null) {
+        sessionWakeId = powerSaveBlocker.start('prevent-display-sleep');
+      } else if (!sessionAwake && sessionWakeId !== null) {
+        const id = sessionWakeId;
+        sessionWakeId = null;
+        if (!powerSaveBlocker.isStarted || powerSaveBlocker.isStarted(id)) powerSaveBlocker.stop(id);
+      }
+    } catch {
+      sessionWakeId = null;
+    }
+  }
   const send = (state) => {
-    if (!state.toggle) panelState = state;
-    if (trusted()) contents.send('mobile:status', state);
+    if (state.toggle) {
+      if (trusted()) contents.send('mobile:status', state);
+      return;
+    }
+    panelState = { ...state, keepAwake: sessionAwake };
+    if (trusted()) contents.send('mobile:status', panelState);
   };
   let close, link;
   contents.ipc.on('mobile:state', (event, state) => {
@@ -522,7 +544,10 @@ function attachMobile(parent, pagePath) {
       clearTimeout(timer);
       cancelTunnelWatch?.();
       cancelTunnelWatch = null;
-      if (revoke) clearSavedSession();
+      if (revoke) {
+        clearSavedSession();
+        setSessionAwake(false);
+      }
       link?.close();
       link = null;
       close = null;
@@ -655,7 +680,10 @@ function attachMobile(parent, pagePath) {
     if (!link && saved?.key) { mobileLog('watchdog: restoring the saved session'); startMobile(saved.mode || 'tunnel', saved); }
   }, 15000);
   watch.unref?.();
-  contents.once('destroyed', () => clearInterval(watch));
+  contents.once('destroyed', () => {
+    clearInterval(watch);
+    setSessionAwake(false);
+  });
 
   contents.ipc.handle('mobile:stable-get', (event) => {
     if (!trusted() || event.senderFrame !== contents.mainFrame) throw new Error('Invalid request.');
@@ -677,6 +705,10 @@ function attachMobile(parent, pagePath) {
 
   contents.ipc.on('mobile:control', (event, action) => {
     if (!trusted() || event.senderFrame !== contents.mainFrame) return;
+    if (action === 'keep-awake') {
+      setSessionAwake(!sessionAwake);
+      return send(panelState);
+    }
     if (action === 'stop') return close?.(true);
     if (action === 'status' || link) return send(panelState);
     startMobile(action);

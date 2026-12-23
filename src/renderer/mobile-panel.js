@@ -26,6 +26,19 @@
     const action = event.target.closest('[data-mobile]')?.dataset.mobile;
     if (action) api.control(action);
   });
+  const keepAwakeBtn = get('keep-awake');
+  keepAwakeBtn?.addEventListener('click', () => api.control('keep-awake'));
+  const renderKeepAwake = (on) => {
+    if (!keepAwakeBtn) return;
+    const active = Boolean(on);
+    keepAwakeBtn.setAttribute('aria-pressed', String(active));
+    keepAwakeBtn.title = active
+      ? 'Keeping computer awake until session ends (click to allow sleep)'
+      : 'Keep computer awake until session ends';
+    keepAwakeBtn.setAttribute('aria-label', keepAwakeBtn.title);
+    const icon = keepAwakeBtn.querySelector('i');
+    if (icon) icon.className = active ? 'ph-fill ph-coffee' : 'ph ph-coffee';
+  };
   // The user's own Cloudflare tunnel: the same address every time. The token is saved encrypted and is never shown again.
   const stableHost = document.getElementById('mobile-stable-host');
   const stableToken = document.getElementById('mobile-stable-token');
@@ -48,6 +61,7 @@
     n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
   api.onStatus((state) => {
     if (state.toggle) return button.click();
+    if ('keepAwake' in state) renderKeepAwake(state.keepAwake);
     const previous = window.relayPhoneDevice;
     const connected = Boolean(state.connected);
     if (state.device !== previous?.name || connected !== Boolean(previous?.connected)) {

@@ -82,7 +82,7 @@
   };
   const chatOf = (doc) => { let chat = chats.get(doc.id); if (!chat) { chat = { messages: [], log: [], running: false, id: null, track: false, ask: false, pendingFiles: [], replyTo: null, lastAttachedImages: [], loaded: false }; chats.set(doc.id, chat); } return chat; };
   const maxFileBytes = 2 * 1024 * 1024;
-  const maxAttachments = 8;
+  const maxAttachments = 50;
   const isImageFile = (file) => /^image\/(?:png|jpeg|webp|gif)$/.test(file.type) || /\.(?:png|jpe?g|webp|gif)$/i.test(file.name);
   const isTextFile = (file) => file.type.startsWith('text/') || /\.(?:txt|md|csv|tsv|log|json|xml|ya?ml|toml|ini|js|mjs|cjs|ts|tsx|jsx|html|htm|css|scss|py|c|cpp|h|hpp|cs|go|rs|sh|ps1|sql|java|php|rb)$/i.test(file.name);
   async function readImageItem(file) {

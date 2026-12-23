@@ -8,13 +8,13 @@ module.exports = function uploadBuffer() {
   return {
     receive(m) {
       if (m.type === 'upload') {
-        if (!Array.isArray(m.files) || !m.files.length || m.files.length > 10 ||
+        if (!Array.isArray(m.files) || !m.files.length || m.files.length > 50 ||
           ![m.session,m.context,m.upload].every(x=>typeof x==='string' && x.length && x.length<=4096)) fail();
         let total=0;
         const files=m.files.map(f=>{
           if (!f || typeof f.name!=='string' || !f.name.trim() || f.name.length>255 ||
             /[\\/:\x00-\x1f]/.test(f.name) || /^\.+$/.test(f.name) ||
-            !Number.isSafeInteger(f.size) || f.size<0 || (total+=f.size)>20*1024*1024 ||
+            !Number.isSafeInteger(f.size) || f.size<0 || (total+=f.size)>50*1024*1024 ||
             typeof f.mime!=='string' || f.mime.length>160 || /[\r\n]/.test(f.mime)) fail();
           return {name:f.name,mime:f.mime,size:f.size,bytes:[]};
         });

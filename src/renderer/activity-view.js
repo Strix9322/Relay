@@ -330,6 +330,8 @@ function finishActivity(turn) {
   if (turn.searchSummary) turn.activityState.className = 'ph ph-globe-simple activity-state';
 }
 
+const NO_REASONING_TEXT = 'This model did not share its reasoning.';
+
 // A finished reply loses the activity block under it: "Worked for 12s" above the message becomes the button
 // that unfolds the steps. A reply without steps just keeps the plain line.
 function foldActivity(turn) {
@@ -341,7 +343,10 @@ function foldActivity(turn) {
   if (list && turn.activitySteps && !turn.thinkingOff && typeof thinkingBlock === 'function') {
     const block = thinkingBlock(turn);
     const text = block.querySelector('.thinking-text');
-    if (text && !text.textContent.trim()) text.textContent = 'This model did not share its reasoning.';
+    if (text && !text.textContent.trim()) {
+      text.textContent = NO_REASONING_TEXT;
+      text.dataset.placeholder = 'true';
+    }
     block.dataset.hasText = 'true';
   }
   // The model's reasoning alone is worth keeping behind the "Worked for" button, but it is not a step.
