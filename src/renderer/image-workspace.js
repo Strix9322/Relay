@@ -70,6 +70,29 @@ function makeImageInspectable(picture, name, resolveSource = () => picture.src) 
   });
 }
 
+// Save buttons on pictures: the file goes to Downloads, and both the button and a toast say that it did.
+window.saveImageToDownloads = async (src, name, button) => {
+  try {
+    const bytes = new Uint8Array(await (await fetch(src)).arrayBuffer());
+    const saved = await window.relayViewer.saveDownload(name || 'image.png', bytes);
+    window.showToast?.('Saved to Downloads: ' + saved.path.split(/[\\/]/).at(-1), { key: 'image-saved', kind: 'info', duration: 3500 });
+    const icon = button?.querySelector('i');
+    if (!icon) return;
+    button.dataset.saved = '';
+    icon.className = 'ph ph-check';
+    clearTimeout(button._saved);
+    button._saved = setTimeout(() => { delete button.dataset.saved; icon.className = 'ph ph-download-simple'; }, 2000);
+  } catch (error) {
+    window.showToast?.('Could not save the picture: ' + String(error?.message ?? error), { key: 'image-saved', kind: 'error' });
+  }
+};
+document.addEventListener('click', (event) => {
+  const link = event.target.closest?.('a.image-save, a#image-download');
+  if (!link || !window.relayViewer?.saveDownload) return;
+  event.preventDefault();
+  void window.saveImageToDownloads(link.href, link.download, link);
+});
+
 window.openImageLightbox = (src, name) => {
   if (!src) return;
   const filename = name || 'image.png';

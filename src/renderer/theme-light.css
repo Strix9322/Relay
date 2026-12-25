@@ -293,6 +293,7 @@
 :root[data-light] .settings-close:focus-visible, :root[data-light] .modal [data-close-dialog]:focus-visible { outline: 1px solid color-mix(in srgb, var(--tone-ink) 28.8%, var(--tone-paper)); }
 :root[data-light] .generated-images figure { border: 1px solid var(--line); background: color-mix(in srgb, var(--tone-ink) 2.8%, var(--tone-paper)); }
 :root[data-light] .image-save { background: rgb(40 28 12 / 26.7%); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
+:root[data-light] .image-save[data-saved], :root[data-light] #image-download[data-saved] { color: hsl(142 69.2% 31%); }
 :root[data-light] .image-progress { border: 1px solid var(--glass-edge, var(--line-strong)); background: var(--glass-sheen-soft, none), linear-gradient(110deg, color-mix(in srgb, var(--surface-2) 78%, var(--surface-1)) 30%, color-mix(in srgb, var(--surface-3) 82%, var(--surface-2)) 50%, color-mix(in srgb, var(--surface-2) 78%, var(--surface-1)) 70%); box-shadow: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 9%, transparent), 0 8px 24px rgb(40 28 12 / 4.8%); color: var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))); }
 :root[data-light] .image-progress-bar { background: color-mix(in srgb, var(--line-strong) 70%, transparent); }
 :root[data-light] .image-progress-bar i { background: var(--accent); }
@@ -2042,6 +2043,7 @@
 :root[data-palette] .settings-close:focus-visible, :root[data-palette] .modal [data-close-dialog]:focus-visible { outline: 1px solid color-mix(in srgb, var(--tone-ink) 28.8%, var(--tone-paper)); }
 :root[data-palette] .generated-images figure { border: 1px solid var(--line); background: color-mix(in srgb, var(--tone-ink) 2.8%, var(--tone-paper)); }
 :root[data-palette] .image-save { background: #000a; color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
+:root[data-palette] .image-save[data-saved], :root[data-palette] #image-download[data-saved] { color: rgb(74 222 128); }
 :root[data-palette] .image-progress { border: 1px solid var(--glass-edge, var(--line-strong)); background: var(--glass-sheen-soft, none), linear-gradient(110deg, color-mix(in srgb, var(--surface-2) 78%, var(--surface-1)) 30%, color-mix(in srgb, var(--surface-3) 82%, var(--surface-2)) 50%, color-mix(in srgb, var(--surface-2) 78%, var(--surface-1)) 70%); box-shadow: inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 9%, transparent), 0 8px 24px rgb(0 0 0 / 22%); color: var(--text, color-mix(in srgb, var(--tone-ink) 91.9%, var(--tone-paper))); }
 :root[data-palette] .image-progress-bar { background: color-mix(in srgb, var(--line-strong) 70%, transparent); }
 :root[data-palette] .image-progress-bar i { background: var(--accent); }

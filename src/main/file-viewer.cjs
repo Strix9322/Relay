@@ -152,6 +152,20 @@ function attachViewer(contents, pagePath, getWorkspace) {
     if (!workspace) throw new Error('Choose a workspace folder first.');
     return workspace.root;
   };
+  // A picture saved from the chat goes straight to the Downloads folder; a name that is taken gets a number.
+  contents.ipc.handle('viewer:save-download', async (event, name, bytes) => {
+    allow(event);
+    if (!(bytes instanceof Uint8Array) || bytes.length > 250 * 1024 * 1024) throw new Error('That file cannot be saved.');
+    const clean = path.basename(String(name ?? 'image.png')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/^\.+/, '').slice(0, 120) || 'image.png';
+    const folder = require('electron').app.getPath('downloads');
+    const { name: stem, ext } = path.parse(clean);
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const target = path.join(folder, attempt ? stem + ' (' + attempt + ')' + ext : clean);
+      try { await fs.writeFile(target, bytes, { flag: 'wx' }); return { path: target }; }
+      catch (error) { if (error.code !== 'EEXIST') throw error; }
+    }
+    throw new Error('Too many files with that name.');
+  });
   // Sizes of several files at once (for the cards under a message); a file that is gone is simply left out.
   contents.ipc.handle('viewer:stat', async (event, paths) => {
     const root = need(event);

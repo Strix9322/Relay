@@ -100,7 +100,7 @@
       items.push(
         { label: 'Add to chat', icon: 'paperclip', run: async () => { const blob = await blobOf(); await attachPicture(blob, pictureName(image, blob)); } },
         { label: 'Copy image', icon: 'copy', run: async () => { const png = await toPng(await blobOf()); await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); say('Image copied'); } },
-        { label: 'Save image', icon: 'download-simple', run: async () => { const blob = await blobOf(); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = pictureName(image, blob); link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 2000); } });
+        { label: 'Save image', icon: 'download-simple', run: async () => { const blob = await blobOf(); const url = URL.createObjectURL(blob); await window.saveImageToDownloads(url, pictureName(image, blob)); URL.revokeObjectURL(url); } });
       return items;
     }
 

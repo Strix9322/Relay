@@ -23,6 +23,7 @@ function imageActivityLabel(generator, editing = false) {
 
 function createImageGenerators({ cliAgents, providers }) {
   let cache = null;
+  let made = 0; // keeps the names of pictures made at the same moment apart
 
   async function codexOnly() {
     const accounts = await cliAgents.imageAccounts();
@@ -97,7 +98,7 @@ function createImageGenerators({ cliAgents, providers }) {
     options.onStart?.();
     const image = await providers.generateImage(provider, rest.join(':'), options);
     const extension = image.mime === 'image/jpeg' ? 'jpg' : image.mime === 'image/webp' ? 'webp' : 'png';
-    return { ...image, name: `${provider}-${Date.now()}.${extension}`, generator: item };
+    return { ...image, name: `${provider}-${Date.now()}-${++made}.${extension}`, generator: item };
   }
 
   return { list, listAll, codexOnly, pickDefault, resolveGenerator, generate, supportsReferences, invalidate: () => { cache = null; } };

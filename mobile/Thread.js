@@ -37,10 +37,11 @@ import Plus from 'lucide-react-native/icons/plus';
 import Reply from 'lucide-react-native/icons/reply';
 import Retry from 'lucide-react-native/icons/refresh-cw';
 import Square from 'lucide-react-native/icons/square';
+import Gauge from 'lucide-react-native/icons/gauge';
 import DictateButton from './Dictation';
 import Terminal from 'lucide-react-native/icons/terminal';
 import X from 'lucide-react-native/icons/x';
-import { ComposerInfo, LimitPopover } from './ComposerInfo';
+import { LimitPopover, WorkspaceSheet } from './ComposerInfo';
 import { AttachmentTray, FileCard, ImageGallery, UserImages } from './Files';
 import { mathMarkup } from './math';
 import { MathAnswer } from './MathAnswer';
@@ -62,6 +63,7 @@ import {
   PulseBrain,
   PulseDot,
   SpinnerRing,
+  shortModelName,
   Tap,
   fill,
   haptic,
@@ -1187,6 +1189,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
   const [focused, focus] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
   const [limitsOpen, setLimitsOpen] = useState(false);
+  const [foldersOpen, setFoldersOpen] = useState(false);
   const draftState = useSyncExternalStore(relay.subscribeDraft, () => {
     const text = relay.getDraft();
     return text.trim() ? 'text' : text ? 'whitespace' : 'empty';
@@ -1477,7 +1480,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
               style={{
                 alignSelf: 'flex-start',
                 marginBottom: 8,
-                width: 178,
+                width: 232,
                 borderRadius: 16,
                 backgroundColor: t.composer + 'e6',
                 borderWidth: 1,
@@ -1504,19 +1507,30 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                     </Tap>
                   </React.Fragment>
                 ))}
+                {/* The workspace and the usage limits live here: there is no status row under the message box. */}
+                <View style={{ height: 1, marginHorizontal: 12, backgroundColor: t.line }} />
+                <Tap label="Workspace" onPress={() => closePlus(() => { setFoldersOpen(true); relay.act({ type: 'folders' }); })} style={[row, { height: 44, paddingHorizontal: 14, gap: 12 }]}>
+                  <Folder color={t.text} size={19} strokeWidth={1.8} />
+                  <Label size={15.5} numberOfLines={1} style={{ flexShrink: 1 }}>{relay.folders?.find((f) => f.selected)?.name || chat.project || 'Workspace'}</Label>
+                </Tap>
+                <View style={{ height: 1, marginHorizontal: 12, backgroundColor: t.line }} />
+                <Tap label="Usage limits" onPress={() => closePlus(() => { relay.act({ type: 'usage' }); setLimitsOpen(true); })} style={[row, { height: 44, paddingHorizontal: 14, gap: 12 }]}>
+                  <Gauge color={t.text} size={19} strokeWidth={1.8} />
+                  <Label size={15.5}>Usage limits</Label>
+                </Tap>
               </View>
             </Animated.View>
           )}
           <View
             style={{
-              borderRadius: 18,
+              borderRadius: 26,
               backgroundColor: t.composer,
               borderWidth: 1,
               borderColor: focused ? t.focus : t.border,
               boxShadow: t.glass ? (focused ? '0px 6px 16px #00000030' : '0px 4px 12px #00000020') : undefined,
             }}
           >
-            <View style={{ borderRadius: 17, overflow: 'hidden' }}>
+            <View style={{ borderRadius: 25, overflow: 'hidden' }}>
               {t.glass && (
                 <LinearGradient
                   pointerEvents="none"
@@ -1525,19 +1539,6 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                 />
               )}
               <AttachmentTray relay={relay} />
-              <View style={[row, { alignItems: 'flex-end', paddingVertical: 7, paddingHorizontal: 9, gap: 4 }]}>
-                <Tap
-                  label="Attach files"
-                  hitSlop={5}
-                  onPress={() => {
-                    if (relay.pending) return;
-                    if (plusMenu) return closePlus();
-                    openPlus();
-                  }}
-                  style={{ width: 40, height: 37, alignItems: 'center', justifyContent: 'center' }}
-                >
-                  <Plus color={t.text} size={30} />
-                </Tap>
                 <TextInput
                   key={(spokenHere ? threadKey + ':' + spokenHere.n : threadKey) + '#' + cleared}
                   ref={inputRef}
@@ -1567,11 +1568,10 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                   placeholderTextColor={t.muted}
                   textAlignVertical="top"
                   style={{
-                    flex: 1,
-                    paddingHorizontal: 3,
-                    paddingTop: 7,
-                    paddingBottom: 7,
-                    minHeight: 37,
+                    paddingHorizontal: 18,
+                    paddingTop: 15,
+                    paddingBottom: 9,
+                    minHeight: 48,
                     maxHeight: 154,
                     color: t.text,
                     fontFamily: t.fonts ? 'Inter' : undefined,
@@ -1579,26 +1579,31 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                     lineHeight: 24,
                   }}
                 />
+              <View style={[row, { paddingHorizontal: 9, paddingBottom: 9, gap: 8 }]}>
+                <Tap
+                  label="Attach files"
+                  hitSlop={5}
+                  onPress={() => {
+                    if (relay.pending) return;
+                    if (plusMenu) return closePlus();
+                    openPlus();
+                  }}
+                  style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: t.line, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Plus color={t.text} size={23} />
+                </Tap>
                 <Tap
                   label={'Choose model · ' + [chat.label || 'Models', effortLabel && effortLabel !== 'off' ? effortLabel : '', fastOn ? 'Fast' : '', ultracodeOn ? 'Ultracode' : ''].filter(Boolean).join(' ')}
                   onPress={() => {
                     if (!relay.pending) models();
                   }}
-                  style={[
-                    row,
-                    {
-                      paddingHorizontal: 6,
-                      height: 37,
-                      gap: 0,
-                    },
-                  ]}
+                  style={[row, { flexShrink: 1, height: 40, borderRadius: 20, backgroundColor: t.line, paddingLeft: 11, paddingRight: 12, gap: 7 }]}
                 >
-                  <Mark item={chat} size={27} />
-                  {/* Only the model's icon: its name, level, Fast and Ultracode are in the label read out by the screen reader. */}
-                  <View style={{ marginLeft: 3 }}>
-                    <ChevronDown size={16} color={t.muted} />
-                  </View>
+                  <Mark item={chat} size={21} />
+                  <Label size={14.5} numberOfLines={1} style={{ flexShrink: 1 }}>{shortModelName(chat.label || 'Models')}</Label>
+                  <ChevronDown size={15} color={t.muted} />
                 </Tap>
+                <View style={{ flex: 1 }} />
                 <DictateButton t={t} relay={relay} onText={addSpoken} disabled={!!relay.status || relay.pending} />
                 <PopScale trigger={chat.busy && !enabled ? 'busy' : resumable ? 'resume' : 'send'}>
                   <Tap
@@ -1615,9 +1620,9 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                     }}
                     style={{
                       backgroundColor: chat.busy && !enabled ? t.danger : enabled || resumable || relay.pending ? t.sendBg : t.disabled,
-                      width: 37,
-                      height: 37,
-                      borderRadius: 11,
+                      width: 40,
+                      height: 40,
+                      borderRadius: 20,
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
@@ -1634,8 +1639,8 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
               </View>
             </View>
           </View>
-          {!kbOpen && <ComposerInfo relay={relay} multi={multi} usage={usage} models={models} onToggleLimits={() => setLimitsOpen((v) => !v)} />}
-          {inset > 0 && <View style={{ height: inset + 8 }} />}
+          <WorkspaceSheet open={foldersOpen} onClose={() => setFoldersOpen(false)} relay={relay} />
+          <View style={{ height: inset > 0 ? inset + 8 : 8 }} />
         </View>
       </View>
     </View>

@@ -268,8 +268,10 @@
   function isTurnOnScreen(turnId) {
     if (!turnId) return !home;
     const ownerTab = ownerTabForTurn(turnId);
-    if (!ownerTab) return !home;
-    return !home && shownMembers().includes(ownerTab);
+    if (ownerTab) return !home && shownMembers().includes(ownerTab);
+    // A chat with no tab of its own works in the background: nothing of it may open beside what the user is looking at.
+    const owner = typeof turns === 'undefined' ? null : turns.get(turnId)?.owner;
+    return !home && (!owner || owner === currentConversation);
   }
   function officeTabForTurn(turnId, kind = null) {
     const ownerTab = ownerTabForTurn(turnId);

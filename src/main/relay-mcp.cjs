@@ -117,11 +117,11 @@ const tools = [
     [whiteboardDrawTool.name, whiteboardDrawTool.description, whiteboardDrawTool.parameters.properties, whiteboardDrawTool.parameters.required]] : []),
   ['permission', 'Internal: Relay decides whether Claude Code may use a tool. Not for direct use.', { tool_name: string, input: { type: 'object' }, tool_use_id: string }, ['tool_name']],
   ['browser_scroll', 'Scroll the page by amount pixels (negative scrolls up), optionally at x,y.', { amount: integer, x: integer, y: integer }, ['amount']],
-  ...(imageConfig ? [['generate_image', 'Create an image (shown in Relay\'s chat). Write a detailed visual prompt. Optional aspect (square, landscape, portrait), transparent_background, save_as (relative .png path in the workspace) and generator.',
-    { prompt: string, aspect: { type: 'string', enum: ['square', 'landscape', 'portrait'] }, transparent_background: { type: 'boolean' }, save_as: string,
+  ...(imageConfig ? [['generate_image', 'Create images (shown in Relay\'s chat). For several pictures make ONE call with prompts (up to 10, generated in parallel); for one use prompt. Write detailed visual prompts. Optional aspect (square, landscape, portrait), transparent_background, save_as (relative .png path in the workspace) and generator.',
+    { prompt: string, prompts: { type: 'array', items: string, maxItems: 10, description: 'Several pictures at once: one prompt per picture, instead of prompt.' }, aspect: { type: 'string', enum: ['square', 'landscape', 'portrait'] }, transparent_background: { type: 'boolean' }, save_as: string,
       reference: { type: 'string', enum: ['whiteboard', 'whiteboard_full', 'attachment', 'last_generated'], description: 'Edit an existing picture instead of creating from nothing: the user\'s whiteboard drawing (visible part or all), the attached image, or the previous generated image. The prompt then describes the result; what it does not mention is kept.' },
       generator: { type: 'string', enum: imageConfig.generators.map((item) => item.id),
-        description: 'Optional. ' + imageConfig.generators.map((item) => `${item.id} = ${item.name}${item.id === imageConfig.defaultGenerator ? ' (default)' : ''}`).join('; ') + '. Omit for the default; pick another only when the user names it.' } }, ['prompt']]] : []),
+        description: 'Optional. ' + imageConfig.generators.map((item) => `${item.id} = ${item.name}${item.id === imageConfig.defaultGenerator ? ' (default)' : ''}`).join('; ') + '. Omit for the default; pick another only when the user names it.' } }, []]] : []),
 ].filter(([name]) => available(name))
   .map(finalizeTool);
 

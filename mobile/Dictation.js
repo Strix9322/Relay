@@ -66,7 +66,7 @@ export default function DictateButton({ t, relay, onText, disabled }) {
       hitSlop={4}
       disabled={(disabled && !recording) || state === 'working'}
       onPress={press}
-      style={{ width: 37, height: 37, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: recording ? t.danger : 'transparent' }}
+      style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: recording ? t.danger : t.line }}
     >
       {state === 'working' ? (
         <ActivityIndicator size="small" color={t.muted} />

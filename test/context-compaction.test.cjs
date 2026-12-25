@@ -78,3 +78,14 @@ test('estimateContextMessages resets baseline after internal compaction and neve
   const messages = estimateContextMessages(history, 45000);
   assert.ok(messages >= 1200 && messages <= 1220, `expected ~1204, got ${messages}`);
 });
+
+test('a compaction keeps the latest words, and an earlier summary is never cut down', () => {
+  const { latestWords, modelHistory, estimateContextMessages } = require('../src/renderer/context-compaction.js');
+  const { describeHistory } = require('../src/main/history-context.cjs');
+  const words = latestWords([{ role: 'user', content: 'print without levelling' }, { role: 'assistant', content: 'Checking the bed first.' }]);
+  assert.match(words, /User: print without levelling/);
+  assert.match(words, /Checking the bed first/);
+  const history = [{ role: 'assistant', content: 'S'.repeat(20000), compact: true }];
+  assert.ok(describeHistory(modelHistory(history), { recent: 1 }).includes('S'.repeat(20000)));
+  assert.ok(estimateContextMessages(history, 30000) > 5000);
+});

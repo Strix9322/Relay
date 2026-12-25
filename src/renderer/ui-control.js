@@ -14,11 +14,18 @@
   };
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  // True when the chat that asks is not the one on screen: the user's view is then left as it is.
+  const away = (turnId) => Boolean(turnId && window.relayTabs?.isTurnOnScreen && !window.relayTabs.isTurnOnScreen(turnId));
+  // One spreadsheet request at a time: they share which chat is asking.
+  let officeQueue = Promise.resolve();
+
   api.onRequest(async (id, { panel, action, turnId, tabs, office, design3d }) => {
     // The open tabs: listed for the AI, or one of them brought on screen.
     if (office) {
       if (!window.relayOfficeApi) return api.respond(id, { error: 'Spreadsheets are not available.' });
-      return api.respond(id, await window.relayOfficeApi.run(office));
+      const done = officeQueue.then(() => window.relayOfficeApi.run(office));
+      officeQueue = done.catch(() => {});
+      return api.respond(id, await done);
     }
     if (design3d) {
       if (!window.relayDesign3d?.runTool) return api.respond(id, { error: '3D Design Studio is not available.' });
@@ -26,7 +33,10 @@
     }
     if (tabs) {
       if (!window.relayTabs) return api.respond(id, { error: 'Tabs are not available.' });
-      if (tabs.action === 'select') return api.respond(id, await window.relayTabs.select(tabs.tab).catch((error) => ({ error: String(error?.message ?? error) })));
+      if (tabs.action === 'select') {
+        if (away(turnId)) return api.respond(id, { error: 'The user is in another tab, so the view was not switched. Carry on without it.' });
+        return api.respond(id, await window.relayTabs.select(tabs.tab).catch((error) => ({ error: String(error?.message ?? error) })));
+      }
       if (tabs.action === 'reveal') return api.respond(id, await window.relayTabs.revealBrowser(turnId).catch((error) => ({ error: String(error?.message ?? error) })));
       if (tabs.action === 'prepare') {
         try {
@@ -44,6 +54,11 @@
     const inHandles = Boolean(button.closest('#tab-handles'));
     if (!inHandles && (button.hidden || button.offsetParent === null && !button.getClientRects().length)) return api.respond(id, { error: 'The ' + panel + ' panel is not available in this mode.' });
     const want = action === 'open';
+    // Asked from a chat in the background (a board is prepared behind the scenes below, a browser beside its own chat).
+    if (away(turnId) && !(panel === 'whiteboard' && want)) {
+      if (panel === 'browser' && want) await window.relayTabs.revealBrowser(turnId).catch(() => {});
+      return api.respond(id, { panel, open: false, changed: false, deferred: true, note: 'The user is in another tab, so their view was left as it is. Carry on; do not ask them to switch.' });
+    }
     // "Open the whiteboard" means the board of the chat that asks.
     if (panel === 'whiteboard' && want && turnId && window.relayTabs?.prepare) {
       const was = entry.isOpen();

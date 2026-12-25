@@ -34,13 +34,14 @@ function clip(text, limit) {
 
 // Newest messages stay verbatim; older ones shrink until the transcript fits the budget. The first user
 // message (the original task) is always kept in a generous form.
-function describeHistory(history, { budget = 48000, recent = 6 } = {}) {
+function describeHistory(history, { budget = 48000, recent = 6, middle = 1200 } = {}) {
   const lines = history.map((message, index) => {
     const role = message.role === 'user' ? 'User' : 'Assistant';
     const note = facts(message);
     const body = String(message.promptText && message.role === 'user' ? message.promptText : message.content ?? '');
     const isRecent = index >= history.length - recent;
-    const limit = isRecent ? 12000 : index === 0 ? 3000 : 1200;
+    // An earlier compaction's summary stands for everything before it, so it is never cut down.
+    const limit = message.summary ? 60000 : isRecent ? 12000 : index === 0 ? 3000 : middle;
     return { head: note ? `${role} ${note}` : role, body: clip(body, limit), index, isRecent };
   });
   let total = lines.reduce((sum, line) => sum + line.head.length + line.body.length + 4, 0);

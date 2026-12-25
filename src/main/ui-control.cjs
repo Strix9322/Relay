@@ -38,7 +38,7 @@ function attachUi(contents, pagePath) {
     if (action === 'select' && !String(request.tab ?? '').trim()) return Promise.resolve({ error: 'Say which tab (its name, as in the list).' });
     const payload = action === 'reveal' ? { turnId: request.turnId, tabs: { action } } : action === 'prepare'
       ? { turnId: request.turnId, tabs: { action, kind: request.kind } }
-      : { tabs: { action, tab: action === 'select' ? String(request.tab).slice(0, 120) : undefined } };
+      : { ...(action === 'select' && request.turnId && { turnId: request.turnId }), tabs: { action, tab: action === 'select' ? String(request.tab).slice(0, 120) : undefined } };
     return ask(payload, { signal, timeout: timeout ?? (action === 'select' ? 12000 : 3000) });
   }
   // The spreadsheets: a request for the window's spreadsheet code (see office-api.js).

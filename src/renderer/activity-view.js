@@ -52,7 +52,9 @@ function stepRow(label, url) {
   row.dataset.label = label;
   const tool = toolLabel.exec(label);
   if (tool) {
-    const [, name, what] = tool;
+    const [, name, said] = tool;
+    // Chats saved before the skill was named read "Skill · Using".
+    const what = name === 'Skill' && said === 'Using' ? 'Loaded' : said;
     const icon = document.createElement('i');
     // A connector (ElevenLabs, Gmail...) has the icon of its service.
     const connector = typeof window !== 'undefined' && window.connectorNames?.has(name) && typeof connectorIcon === 'function' ? connectorIcon(name).replace(/^ph /, '') : '';

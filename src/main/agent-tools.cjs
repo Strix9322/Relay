@@ -56,14 +56,15 @@ const writes = [
   tool('make_directory', 'Create one workspace folder. Its parent must already exist.', { path: string }, ['path']),
 ];
 
-const imageTool = tool('generate_image', 'Create an image (illustration, photo, icon, sprite, logo, mockup…). Write a detailed visual prompt: subject, style, colours, lighting, composition and any text to render. The image is shown to the user in the chat; you receive its revised prompt. Generate one image per call and only when the user wants an image.', {
+const imageTool = tool('generate_image', 'Create images: one with prompt, or several at once with prompts (illustration, photo, icon, sprite, logo, mockup…). Write a detailed visual prompt: subject, style, colours, lighting, composition and any text to render. The image is shown to the user in the chat; you receive its revised prompt. When the user wants several pictures, make ONE call with prompts (they are generated in parallel), not one call after another. Only when the user wants images.', {
   generator: { type: 'string', description: 'Optional image generator id. Omit to use the user\'s default. Pick another only when the user asks for it by name.' },
   prompt: string,
+  prompts: { type: 'array', items: string, maxItems: 10, description: 'Several pictures at once: one full prompt per picture (up to 10), instead of prompt.' },
   aspect: { type: 'string', enum: ['square', 'landscape', 'portrait'] },
   transparent_background: boolean,
   save_as: { type: 'string', description: 'Optional relative workspace path ending in .png to also save the file (Code mode).' },
   reference: { type: 'string', enum: ['whiteboard', 'whiteboard_full', 'attachment', 'last_generated'], description: 'Edit or restyle an existing picture instead of creating from nothing: "whiteboard" is what the user has drawn (the visible part; "whiteboard_full" is all of it), "attachment" the image the user attached to the conversation, "last_generated" the previous image from this app (for changes to it). Then the prompt describes the result or the change; what it does not mention is kept. If no such picture exists the image is made from the prompt alone, so just describe it fully.' },
-}, ['prompt']);
+}, []);
 
 const commandTool = tool('run_command', `Run a ${shellName} command or script on the computer (tests, builds, git, powershell/python/node/bash scripts, system commands). Output is truncated to the start and end. This is the user's own computer and desktop: a program with a window opens where the user sees it. Launch such a program with Start-Process so the command returns instead of waiting for it. In Auto mode, commands and scripts run automatically without asking for user approval. Avoid interactive commands; for servers and watchers use start_process instead.`, { command: string, timeout_seconds: integer }, ['command']);
 
@@ -362,7 +363,7 @@ async function runTool(call, context) {
       const opening = action === 'open';
       if (commandMode !== 'auto' && !await approve({ title: (opening ? 'Open ' : 'Close ') + panelLabel, subject: panel, description: (opening ? 'Open the ' : 'Close the ') + panelLabel + ' in Relay?' })) return { denied: true };
       const result = await ui.panel(panel, action, { turnId, signal });
-      if (result.error) return result;
+      if (result.error || result.deferred) return result;
       if (typeof result.open === 'boolean' && result.open !== opening) return { ...result, error: `Could not ${action} ${panelLabel}.` };
       context.uiOpened ??= new Set();
       if (opening) context.uiOpened.add(panel);
@@ -521,8 +522,10 @@ async function runTool(call, context) {
       return { submitted: true };
     }
     if (name === 'generate_image') {
-      const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
-      if (!prompt || prompt.length > 4000) throw new Error('Describe the image in up to 4000 characters.');
+      const clean = (value) => (typeof value === 'string' ? value.trim() : '');
+      const prompts = Array.isArray(args.prompts) && args.prompts.length ? args.prompts.map(clean) : [clean(args.prompt)];
+      if (prompts.length > 10) throw new Error('Ask for up to 10 images in one call.');
+      if (prompts.some((prompt) => !prompt || prompt.length > 4000)) throw new Error('Describe each image in up to 4000 characters.');
       // Chat has no files: the picture is shown, not saved to the folder.
       const saveAs = mode !== 'chat' && typeof args.save_as === 'string' && args.save_as.trim() ? args.save_as.trim().replace(/\\/g, '/') : '';
       if (saveAs && (!workspace || !/\.png$/i.test(saveAs))) throw new Error('save_as needs a selected workspace and a relative path ending in .png.');
@@ -533,66 +536,80 @@ async function runTool(call, context) {
         // Without a picture to start from the image is simply made from the description; the model is told so.
         if (picture) references = [picture]; else noReference = true;
       }
-      let image;
-      try {
-        image = await generateImage({ prompt, aspect: args.aspect, transparent: args.transparent_background === true, references,
-          generator: typeof args.generator === 'string' && args.generator ? args.generator : undefined });
-      } catch (error) {
-        signal.throwIfAborted();
-        return { error: `Image generation failed: ${error.message} Do not retry, rephrase, or switch providers in this turn. Report only the failure returned by the provider.` };
-      }
-      let saved;
-      let saveError;
-      // A failed save must not look like a failed generation, or the model would generate again.
-      if (saveAs) {
+      const make = async (prompt, saveAs) => {
+        let image;
         try {
-          ensureWorkspace();
-          const fsPromises = require('node:fs/promises');
-          const parts = saveAs.split('/');
-          for (let depth = 1; depth < parts.length; depth++) {
-            const folder = await workspace.target(parts.slice(0, depth).join('/'), true);
-            if (!folder.stat) await fsPromises.mkdir(folder.target);
-            else if (!folder.stat.isDirectory()) throw new Error(`${parts.slice(0, depth).join('/')} is a file, not a folder.`);
-          }
-          const { target, stat } = await workspace.target(saveAs, true);
-          if (stat && commandMode !== 'auto' && !await approve({ title: 'Approve image save', subject: saveAs, description: 'Replace this existing file with the generated image?' })) {
-            saveError = 'The user kept the existing file.';
-          } else {
-            await workspace.mutate(() => fsPromises.writeFile(target, Buffer.from(image.data, 'base64')));
-            saved = saveAs;
-            report({ label: 'Using Workspace · Saved Image ' + saveAs, generatedImage: { name: saveAs, mime: image.mime, data: image.data } });
-          }
+          image = await generateImage({ prompt, aspect: args.aspect, transparent: args.transparent_background === true, references,
+            generator: typeof args.generator === 'string' && args.generator ? args.generator : undefined });
         } catch (error) {
-          saveError = error.message;
+          signal.throwIfAborted();
+          return { error: `Image generation failed: ${error.message} Do not retry, rephrase, or switch providers in this turn. Report only the failure returned by the provider.` };
         }
-        if (saveError && saveError !== 'The user kept the existing file.') {
-          return { error: `The image was generated and shown, but saving to ${saveAs} failed: ${saveError} Retry with a valid save_as path.`, revised_prompt: image.revisedPrompt };
-        }
-      }
-      let previewData = image.data;
-      let previewMime = image.mime || 'image/jpeg';
-      if (previewData) {
-        try {
-          const { nativeImage } = require('electron');
-          const loaded = nativeImage?.createFromBuffer?.(Buffer.from(previewData, 'base64'));
-          if (loaded && !loaded.isEmpty()) {
-            const { width, height } = loaded.getSize();
-            const maxDim = 768;
-            const resized = (width > maxDim || height > maxDim)
-              ? loaded.resize(width >= height ? { width: maxDim } : { height: maxDim })
-              : loaded;
-            previewData = resized.toJPEG(80).toString('base64');
-            previewMime = 'image/jpeg';
+        let saved;
+        let saveError;
+        // A failed save must not look like a failed generation, or the model would generate again.
+        if (saveAs) {
+          try {
+            ensureWorkspace();
+            const fsPromises = require('node:fs/promises');
+            const parts = saveAs.split('/');
+            for (let depth = 1; depth < parts.length; depth++) {
+              const folder = await workspace.target(parts.slice(0, depth).join('/'), true);
+              if (!folder.stat) await fsPromises.mkdir(folder.target);
+              else if (!folder.stat.isDirectory()) throw new Error(`${parts.slice(0, depth).join('/')} is a file, not a folder.`);
+            }
+            const { target, stat } = await workspace.target(saveAs, true);
+            if (stat && commandMode !== 'auto' && !await approve({ title: 'Approve image save', subject: saveAs, description: 'Replace this existing file with the generated image?' })) {
+              saveError = 'The user kept the existing file.';
+            } else {
+              await workspace.mutate(() => fsPromises.writeFile(target, Buffer.from(image.data, 'base64')));
+              saved = saveAs;
+              report({ label: 'Using Workspace · Saved Image ' + saveAs, generatedImage: { name: saveAs, mime: image.mime, data: image.data } });
+            }
+          } catch (error) {
+            saveError = error.message;
           }
-        } catch { /* fallback to original image data */ }
+          if (saveError && saveError !== 'The user kept the existing file.') {
+            return { error: `The image was generated and shown, but saving to ${saveAs} failed: ${saveError} Retry with a valid save_as path.`, revised_prompt: image.revisedPrompt };
+          }
+        }
+        let previewData = image.data;
+        let previewMime = image.mime || 'image/jpeg';
+        if (previewData) {
+          try {
+            const { nativeImage } = require('electron');
+            const loaded = nativeImage?.createFromBuffer?.(Buffer.from(previewData, 'base64'));
+            if (loaded && !loaded.isEmpty()) {
+              const { width, height } = loaded.getSize();
+              const maxDim = 768;
+              const resized = (width > maxDim || height > maxDim)
+                ? loaded.resize(width >= height ? { width: maxDim } : { height: maxDim })
+                : loaded;
+              previewData = resized.toJPEG(80).toString('base64');
+              previewMime = 'image/jpeg';
+            }
+          } catch { /* fallback to original image data */ }
+        }
+        return { generated: true, generator: image.generator?.name, revised_prompt: image.revisedPrompt,
+          ...(previewData && { image: previewData, image_mime: previewMime, caption: `[Relay] Generated image (${image.generator?.name || 'image generator'}).`, }),
+          ...(saved && { saved_to: saved }),
+          ...(noReference && { reference_missing: 'There was no picture to start from (the whiteboard is empty or closed, or nothing was attached), so the image was made from the description alone. Mention it to the user in plain words only if it matters, and offer to redo it from their drawing.' }),
+          ...(args.transparent_background === true && image.transparent === false && { transparency: 'This generator does not output transparent PNGs; the background is plain.' }),
+          ...(saveError && { saved: false, save_error: saveError }),
+          note: 'The image is already displayed to the user in Relay and attached here so you can inspect it. Do not paste image data or links.' };
+      };
+      if (prompts.length === 1) return make(prompts[0], saveAs);
+      // Five at a time; each has its own card in the chat. A further one is saved as name-2.png, name-3.png and so on.
+      const made = [];
+      for (let start = 0; start < prompts.length; start += 5) {
+        made.push(...await Promise.all(prompts.slice(start, start + 5).map((prompt, index) => {
+          const number = start + index + 1;
+          return make(prompt, saveAs && number > 1 ? saveAs.replace(/\.png$/i, `-${number}.png`) : saveAs);
+        })));
       }
-      return { generated: true, generator: image.generator?.name, revised_prompt: image.revisedPrompt,
-        ...(previewData && { image: previewData, image_mime: previewMime, caption: `[Relay] Generated image (${image.generator?.name || 'image generator'}).`, }),
-        ...(saved && { saved_to: saved }),
-        ...(noReference && { reference_missing: 'There was no picture to start from (the whiteboard is empty or closed, or nothing was attached), so the image was made from the description alone. Mention it to the user in plain words only if it matters, and offer to redo it from their drawing.' }),
-        ...(args.transparent_background === true && image.transparent === false && { transparency: 'This generator does not output transparent PNGs; the background is plain.' }),
-        ...(saveError && { saved: false, save_error: saveError }),
-        note: 'The image is already displayed to the user in Relay and attached here so you can inspect it. Do not paste image data or links.' };
+      const images = made.map(({ image: _picture, image_mime: _mime, caption: _caption, ...rest }) => rest);
+      const generated = made.filter((result) => result.generated).length;
+      return { generated, requested: prompts.length, images, note: generated ? 'The generated pictures are displayed in the chat.' : 'No picture was generated.' };
     }
     if (name.startsWith('browser_')) {
       if (name === 'browser_extension') {
@@ -736,7 +753,7 @@ async function runTool(call, context) {
         const relayTab = typeof args.tab === 'string' ? args.tab.trim() : '';
         if (args.action === 'switch' && relayTab) {
           if (!context.tabsUi) return { error: 'Relay tabs are not available here.' };
-          const picked = await context.tabsUi.tabs({ action: 'select', tab: relayTab }, { signal });
+          const picked = await context.tabsUi.tabs({ action: 'select', tab: relayTab, turnId }, { signal });
           if (!picked.error) report({ label: 'Using Relay · Opened tab ' + relayTab });
           return picked;
         }

@@ -20,7 +20,7 @@ function modelHistory(all) {
   const at = list.findLastIndex((message) => message.compact);
   if (at < 0) return list;
   return [
-    { role: 'user', content: list[at].content, promptText: '' },
+    { role: 'user', content: list[at].content, promptText: '', summary: true },
     { role: 'assistant', content: 'Understood. I have the summary of our earlier conversation and will continue from it.' },
     ...list.slice(at + 1),
   ];
@@ -37,7 +37,8 @@ function estimateContextMessages(history, used) {
   for (let i = active.length - 1; i >= 0; i--) {
     if (active[i]?.role === 'assistant' && active[i].usage?.contextTokens) { lastIndex = i; break; }
   }
-  if (lastIndex < 0) return 0;
+  // Right after a compaction nothing is measured yet: the messages are the summary.
+  if (lastIndex < 0) return active[0]?.summary ? Math.min(Number.isFinite(used) ? used : Infinity, estimateTokens(active[0].content)) : 0;
   const totalUsed = Number.isFinite(used) ? used : active[lastIndex].usage.contextTokens;
   const last = active[lastIndex];
   const provider = last.usage.provider ?? last.provider ?? '';
@@ -89,6 +90,17 @@ function estimateContextMessages(history, used) {
     break;
   }
   return Math.min(totalUsed, Math.max(directTotal, measuredFromBaseline));
+}
+
+// The newest messages word for word, added under a summary: a summary can blur what was just asked or answered.
+function latestWords(live) {
+  const cut = (text, limit) => (text.length <= limit ? text : text.slice(0, limit) + ' …');
+  const asked = live.filter((message) => message.role === 'user' && !message.summary && String(message.content ?? '').trim())
+    .slice(-5).map((message) => 'User: ' + cut(String(message.content).trim(), 1500));
+  const reply = String(live.findLast((message) => message.role === 'assistant' && String(message.content ?? '').trim())?.content ?? '').trim();
+  const answered = asked.length && reply ? ['Your last reply (its end): ' + (reply.length > 3000 ? '… ' + reply.slice(-3000) : reply)] : [];
+  const lines = [...asked, ...answered];
+  return lines.length ? '\n\nThe latest messages, word for word:\n' + lines.join('\n\n') : '';
 }
 
 // Whether the last measured reply left the context window nearly full.
@@ -157,4 +169,4 @@ function mergeResumed(old, fresh) {
   return Object.assign(old, merged);
 }
 
-if (typeof module !== 'undefined') module.exports = { modelHistory, estimateTokens, estimateContextMessages, contextNearlyFull, autoCompactAt, autoCompactTokens, autoCompactLimit, resumeRequest, joinResumed, resumedWorkMs, mergeResumedUsage, mergeResumed };
+if (typeof module !== 'undefined') module.exports = { latestWords, modelHistory, estimateTokens, estimateContextMessages, contextNearlyFull, autoCompactAt, autoCompactTokens, autoCompactLimit, resumeRequest, joinResumed, resumedWorkMs, mergeResumedUsage, mergeResumed };

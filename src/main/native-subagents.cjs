@@ -47,7 +47,7 @@ function nativeSubagents(provider, report) {
       for (const block of blocks) {
         if (block.type !== 'tool_use') continue;
         const input = block.input ?? {};
-        const target = input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.command ?? '';
+        const target = input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.skill ?? input.command ?? '';
         update(parent, { activity: label(block.name, String(target).slice(0, 100)) });
       }
     } else if (event.type === 'assistant') {

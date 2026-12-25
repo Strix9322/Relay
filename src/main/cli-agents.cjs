@@ -41,7 +41,9 @@ function cliToolLabel(name, target) {
   }
   const own = { Monitor: 'Shell · Watching', TaskOutput: 'Shell · Read output', BashOutput: 'Shell · Read output', TaskStop: 'Shell · Stopped task', KillShell: 'Shell · Stopped task',
     ScheduleWakeup: 'Schedule · Wake-up set', CronCreate: 'Schedule · Created', CronDelete: 'Schedule · Removed', CronList: 'Schedule · Listed',
-    Skill: 'Skill · Using', ToolSearch: 'Tools · Loaded', EnterWorktree: 'Git · Entered worktree', ExitWorktree: 'Git · Left worktree', Workflow: 'Workflow · Running' };
+    ToolSearch: 'Tools · Loaded', EnterWorktree: 'Git · Entered worktree', ExitWorktree: 'Git · Left worktree', Workflow: 'Workflow · Running' };
+  // The row names the skill that was loaded, without the plugin it came from.
+  if (name === 'Skill') return 'Using Skill · ' + (text.replace(/^.*:/, '') || 'Loaded');
   if (own[name]) return ('Using ' + own[name] + (text ? ' ' + text : '')).trim();
   const verbs = { Read: 'Workspace · Read', Write: 'Workspace · Wrote', Edit: 'Workspace · Edited', MultiEdit: 'Workspace · Edited', NotebookEdit: 'Workspace · Edited notebook',
     Glob: 'Workspace · Matched files', Grep: 'Workspace · Searched for', LS: 'Workspace · Listed', WebFetch: 'Web · Fetched', Task: 'Subagent · Delegated', Agent: 'Subagent · Delegated',
@@ -1572,7 +1574,7 @@ function createCliAgents({ describeWidget } = {}) {
             if (block.name === 'Bash') {
               report({ runningCommand: { text: String(input.command ?? '') } });
             } else {
-              const target = input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? '';
+              const target = input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.skill ?? input.description ?? '';
               report({ label: cliToolLabel(block.name, String(target).replace(cwd, '.').slice(0, 100)) });
             }
           }

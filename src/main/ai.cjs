@@ -612,7 +612,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     if (!generators.length) return null;
     return { generators, defaultGenerator: imageGenerators.pickDefault(generators, preferred) };
   }
-  const imagePrompt = (setup) => `You can create images with generate_image. Default generator: ${setup.generators.find((item) => item.id === setup.defaultGenerator)?.name}. Others: ${setup.generators.filter((item) => item.id !== setup.defaultGenerator).map((item) => `${item.name} (${item.id})`).join(', ') || 'none'}. Use the default unless the user names another (for example "Nano Banana"). Write a rich, specific visual prompt. The image appears in the chat automatically, so do not output image links.`;
+  const imagePrompt = (setup) => `You can create images with generate_image. Default generator: ${setup.generators.find((item) => item.id === setup.defaultGenerator)?.name}. Others: ${setup.generators.filter((item) => item.id !== setup.defaultGenerator).map((item) => `${item.name} (${item.id})`).join(', ') || 'none'}. Use the default unless the user names another (for example "Nano Banana"). Write a rich, specific visual prompt. For several pictures make one call with prompts (one per picture); they are generated at once. The image appears in the chat automatically, so do not output image links.`;
   // Several chats can answer at the same time: each running turn has its own tool context.
   const agentContexts = new Map();
   // Permission decisions for Claude Code (its --permission-prompt-tool), using Relay's mode rules,

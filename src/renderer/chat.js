@@ -1456,17 +1456,20 @@ async function summarizeContext(owner, scope, { auto, focus }) {
   try {
     const summary = await aiService.summarize({
       provider, model, mode, focus,
-      messages: live.map(({ role, content, promptText, label, model: usedModel, provider: usedProvider, usage, webEvidence }) =>
-        ({ role, content: String(promptText || content || ''), label, model: usedModel, provider: usedProvider, usage, webEvidence })),
+      messages: live.map(({ role, content, promptText, label, model: usedModel, provider: usedProvider, usage, webEvidence, toolLog, summary: earlier }) =>
+        ({ role, content: String(promptText || content || ''), label, model: usedModel, provider: usedProvider, usage, webEvidence, toolLog, summary: earlier })),
     });
     if (!summary || summary.length < 40) throw new Error('The model returned no summary.');
     // The user may have opened another chat meanwhile: the summary belongs to the one it was made from.
     const target = owner === currentConversation ? (scope === 'chat' ? chatMessages : messages) : (owner[scope === 'chat' ? 'chatMessages' : 'messages'] ??= []);
     const last = target.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens);
     const before = last?.usage.contextTokens ?? live.reduce((sum, message) => sum + estimateTokens(message.content), 0);
-    const after = estimateTokens(summary) + 40;
+    const content = summary + latestWords(live);
+    // The instructions and tool definitions are sent again after a compaction, so they stay in the count.
+    const overhead = last ? Math.max(0, before - estimateContextMessages(target, before)) : 0;
+    const after = overhead + estimateTokens(content) + 40;
     const note = `~${compact.format(before)} → ~${compact.format(after)} tokens`;
-    target.push({ role: 'assistant', content: summary, compact: true, compactNote: note, label: 'Context summary' });
+    target.push({ role: 'assistant', content, compact: true, compactNote: note, label: 'Context summary' });
     // The ring and counters follow the new, smaller context until the next reply measures it for real.
     if (last) last.usage = { ...last.usage, contextTokens: after };
     if (owner === currentConversation) {
