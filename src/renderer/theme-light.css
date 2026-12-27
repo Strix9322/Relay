@@ -976,13 +976,19 @@
 :root[data-light] .agent-file i { color: var(--text-muted); }
 :root[data-light] .agent-file small { color: var(--text-muted); }
 :root[data-light] .activity-list > .connector-call { border: 0; }
-:root[data-light] .activity-list > .connector-call:hover { background: var(--surface-2); }
+:root[data-light] .activity-list > .connector-call[data-has-details='1'] > summary::before { border: solid color-mix(in srgb, var(--tone-ink) 54.4%, var(--tone-paper)); border-width: 1.5px 1.5px 0 0; }
+:root[data-light] .activity-list > .connector-call > summary:hover { background: var(--surface-2); }
+:root[data-light] .activity-list > .connector-call[open] { border: 1px solid var(--line); background: var(--surface-1); }
 :root[data-light] .connector-call i { color: var(--text-muted); }
 :root[data-light] .connector-call strong { color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
-:root[data-light] .connector-call code { background: none; color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
-:root[data-light] .activity-list > .connector-call small { color: var(--text-muted); }
+:root[data-light] .connector-call summary code { background: none; color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
+:root[data-light] .activity-list > .connector-call summary small { color: var(--text-muted); }
+:root[data-light] .connector-body { border-top: 1px solid var(--line); }
+:root[data-light] .connector-section + .connector-section { border-top: 1px solid var(--line); }
+:root[data-light] .connector-section > small { color: var(--text-muted); }
+:root[data-light] .connector-section > pre { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-light] .connector-call[data-status='Running'] i { color: var(--text); }
-:root[data-light] .connector-call[data-status='Failed'] i, :root[data-light] .activity-list > .connector-call[data-status='Failed'] small { color: var(--danger, hsl(0 85% 43%)); }
+:root[data-light] .connector-call[data-status='Failed'] i, :root[data-light] .activity-list > .connector-call[data-status='Failed'] summary small { color: var(--danger, hsl(0 85% 43%)); }
 :root[data-light] #image-generator::picker-icon { background: currentColor; }
 :root[data-light] #image-generator::picker(select) { border: 1px solid var(--line-strong); background: var(--surface-2); color: inherit; }
 :root[data-light] #image-generator option:hover, :root[data-light] #image-generator option:focus-visible { background: var(--surface-hover); outline: none; }
@@ -2741,13 +2747,19 @@
 :root[data-palette] .agent-file i { color: var(--text-muted); }
 :root[data-palette] .agent-file small { color: var(--text-muted); }
 :root[data-palette] .activity-list > .connector-call { border: 0; }
-:root[data-palette] .activity-list > .connector-call:hover { background: var(--surface-2); }
+:root[data-palette] .activity-list > .connector-call[data-has-details='1'] > summary::before { border: solid color-mix(in srgb, var(--tone-ink) 54.4%, var(--tone-paper)); border-width: 1.5px 1.5px 0 0; }
+:root[data-palette] .activity-list > .connector-call > summary:hover { background: var(--surface-2); }
+:root[data-palette] .activity-list > .connector-call[open] { border: 1px solid var(--line); background: var(--surface-1); }
 :root[data-palette] .connector-call i { color: var(--text-muted); }
 :root[data-palette] .connector-call strong { color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
-:root[data-palette] .connector-call code { background: none; color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
-:root[data-palette] .activity-list > .connector-call small { color: var(--text-muted); }
+:root[data-palette] .connector-call summary code { background: none; color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
+:root[data-palette] .activity-list > .connector-call summary small { color: var(--text-muted); }
+:root[data-palette] .connector-body { border-top: 1px solid var(--line); }
+:root[data-palette] .connector-section + .connector-section { border-top: 1px solid var(--line); }
+:root[data-palette] .connector-section > small { color: var(--text-muted); }
+:root[data-palette] .connector-section > pre { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-palette] .connector-call[data-status='Running'] i { color: var(--text); }
-:root[data-palette] .connector-call[data-status='Failed'] i, :root[data-palette] .activity-list > .connector-call[data-status='Failed'] small { color: var(--danger, rgb(248 113 113)); }
+:root[data-palette] .connector-call[data-status='Failed'] i, :root[data-palette] .activity-list > .connector-call[data-status='Failed'] summary small { color: var(--danger, rgb(248 113 113)); }
 :root[data-palette] #image-generator::picker-icon { background: currentColor; }
 :root[data-palette] #image-generator::picker(select) { border: 1px solid var(--line-strong); background: var(--surface-2); color: inherit; }
 :root[data-palette] #image-generator option:hover, :root[data-palette] #image-generator option:focus-visible { background: var(--surface-hover); outline: none; }

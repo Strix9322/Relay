@@ -18,3 +18,16 @@ test('web search progress is reported with the query', () => {
   assert.equal(events[0].label, 'Using Web · Searching…');
   assert.equal(events[1].label, 'Using Web · Searched for “gpt pricing”');
 });
+
+test('connector events include query input and flattened result output', () => {
+  const events = [];
+  connectorEvent((event) => events.push(event), { id: '2', tool: 'mcp__claude_ai_Gmail__search_threads', input: { query: 'allegro' } }, true);
+  connectorEvent((event) => events.push(event), {
+    id: '2', tool: 'mcp__claude_ai_Gmail__search_threads', input: { query: 'allegro' },
+    output: [{ type: 'text', text: 'Thread 1: Zamówienie' }, { type: 'text', text: 'Thread 2: Faktura' }],
+  }, false);
+  assert.match(events[0].connector.input, /allegro/);
+  assert.equal(events[0].connector.output, undefined);
+  assert.equal(events[1].connector.output, 'Thread 1: Zamówienie\nThread 2: Faktura');
+  assert.equal(events[1].connector.status, 'Completed');
+});

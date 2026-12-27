@@ -1434,9 +1434,10 @@ function createCliAgents({ describeWidget } = {}) {
     if (typeof think === 'string' && !['off', 'on'].includes(think)) args.push('--effort', think);
     // Newer Claude models send their thinking empty ("omitted") unless a summary is asked for; without it nothing can be shown.
     if (think !== 'off') args.push('--thinking-display', 'summarized');
-    // A very long turn is compacted at 400k tokens of context. A lower limit cut ordinary tasks in half: reading a month of
-    // mail was summarised twice, the agent lost details and read the same messages again.
-    const env = environment('claude', { CLAUDE_CODE_AUTO_COMPACT_WINDOW: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW || '400000',
+    // Relay compacts after a finished reply (between messages), never in the middle of a turn.
+    const env = environment('claude', {
+      DISABLE_AUTO_COMPACT: '1',
+      ...(process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW && { CLAUDE_CODE_AUTO_COMPACT_WINDOW: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW }),
       // Headless Claude Code otherwise starts the first request while the claude.ai connectors are still connecting, and
       // the model does not see them. Waiting for all of them costs about 3 seconds on every reply, so it is done only when
       // the message is about a connector; otherwise they connect in the background, as in Claude Code's own terminal.
@@ -1576,7 +1577,7 @@ function createCliAgents({ describeWidget } = {}) {
             }
             if (block.name.startsWith('mcp__relay__')) continue;
             if (block.name.startsWith('mcp__')) {
-              connectorEvent(report, { id: block.id, tool: block.name }, true);
+              connectorEvent(report, { id: block.id, tool: block.name, input: block.input }, true);
               continue;
             }
             if (block.name === 'WebSearch') { reportWebSearch(report, input.query, true); continue; }
@@ -1596,7 +1597,7 @@ function createCliAgents({ describeWidget } = {}) {
               result: Array.isArray(block.content) ? block.content.map((part) => part.text ?? '').join('\n') : String(block.content ?? '') });
             if (tool?.name === 'WebSearch') { reportWebSearch(report, tool.input?.query, false, block.is_error); continue; }
             if (tool?.name.startsWith('mcp__') && !tool.name.startsWith('mcp__relay__'))
-              connectorEvent(report, { id: tool.id, tool: tool.name, error: block.is_error }, false);
+              connectorEvent(report, { id: tool.id, tool: tool.name, input: tool.input, output: block.content, error: block.is_error }, false);
             if (describeWidget && !worker && !block.is_error && tool?.name.startsWith('mcp__') && !tool.name.startsWith('mcp__relay__')) {
               // The full result (with its structured part) comes beside the cleaned text the model got.
               const full = event.message.content.length === 1 && event.tool_use_result && typeof event.tool_use_result === 'object' ? event.tool_use_result : { content: block.content };

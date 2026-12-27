@@ -50,12 +50,32 @@ function withLocked(id, models, remembered = {}, now = Date.now()) {
   return { seen, models: [...models, ...[...names].filter(([model]) => !listed.has(model)).map(([model, name]) => ({ id: model, displayName: name || model, locked: true, reason: lockedReason }))] };
 }
 
+function formatConnectorValue(value, limit = 6000) {
+  if (value === undefined || value === null || value === '') return '';
+  let text = '';
+  if (typeof value === 'string') {
+    text = value;
+  } else if (Array.isArray(value) && value.every((part) => part && typeof part === 'object' && ('text' in part || part.type))) {
+    text = value.map((part) => (typeof part.text === 'string' ? part.text : JSON.stringify(part))).join('\n');
+  } else {
+    try { text = JSON.stringify(value, null, 2); } catch { text = String(value); }
+  }
+  const clean = text.trim();
+  if (!clean) return '';
+  return clean.length > limit ? clean.slice(0, limit) + '…' : clean;
+}
+
 function connectorEvent(report, item, started) {
   // "ElevenLabs" and "Generate speech" instead of mcp__claude_ai_ElevenLabs__creative_generate_speech.
   const { describeCall } = require('./connectors.cjs');
   const described = describeCall(item);
   const tool = String(item.tool || 'tool').split('__').pop();
+  const input = formatConnectorValue(item.input ?? item.arguments, 1200);
+  const rawOutput = item.output ?? item.result?.content ?? item.result?.structuredContent ?? item.result;
+  const output = !started ? formatConnectorValue(rawOutput, 6000) : '';
   report({ connector: { id: item.id, name: described.name, tool, toolTitle: described.tool,
+    ...(input ? { input } : {}),
+    ...(output ? { output } : {}),
     status: started ? 'Running' : item.error || item.result?.isError || item.status === 'failed' ? 'Failed' : 'Completed' } });
 }
 

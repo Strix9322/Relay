@@ -1432,13 +1432,19 @@ function showCompactingBanner({ owner = currentConversation } = {}) {
 }
 document.addEventListener('relay:conversation', syncCompactingBanner);
 
-// Local models, when asked for in Settings: once the window is half full, older messages are summarised right after a
-// reply (while it is being read) instead of making a later message wait.
+// Compact right after a finished reply (while it is being read) instead of mid-turn or making the next message wait.
+// Local models with "compact live" start at half a window; all other providers follow the auto-compact threshold.
 function compactBetweenMessages(owner) {
-  if (owner !== currentConversation || activeTurn || selectedProvider !== 'local' || !settingsControls['local-compact-live']?.checked) return;
+  if (owner !== currentConversation || activeTurn) return;
   const history = composer.dataset.mode === 'chat' ? chatMessages : messages;
-  const usage = history.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens)?.usage;
-  if (!usage?.contextWindow || usage.contextTokens < usage.contextWindow / 2) return;
+  if (selectedProvider === 'local') {
+    if (!settingsControls['local-compact-live']?.checked) return;
+    const usage = history.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens)?.usage;
+    if (!usage?.contextWindow || usage.contextTokens < usage.contextWindow / 2) return;
+    void compactContext({ auto: true });
+    return;
+  }
+  if (!autoCompactOn() || !contextNearlyFull(history)) return;
   void compactContext({ auto: true });
 }
 
@@ -2365,8 +2371,17 @@ aiService.onTool((id, action) => {
       ...(action.generatedImageId && { generatedImageId: action.generatedImageId }),
       ...(action.imagePrompt && { prompt: String(action.imagePrompt).slice(0, 4000) }),
       ...(action.command && { command: String(action.command.text ?? '').slice(0, 400), output: String(action.command.output ?? '').slice(0, 1500), exit: action.command.exit }),
+      ...(action.connector && { connector: {
+        name: action.connector.name,
+        tool: action.connector.tool,
+        toolTitle: action.connector.toolTitle,
+        status: action.connector.status,
+        ...(action.connector.input && { input: String(action.connector.input).slice(0, 1000) }),
+        ...(action.connector.output && { output: String(action.connector.output).slice(0, 2500) }),
+      } }),
       ...(action.sources?.length && { sources: action.sources.slice(0, 6).map((source) => source?.url).filter(Boolean) }) };
     (turn.steps ??= []).push(recordedStep);
+    if (action.connector?.id) (turn.connectorSteps ??= new Map()).set(action.connector.id, recordedStep);
   }
   const visible = turn === activeTurn;
   if (action.visual) {
@@ -2524,27 +2539,28 @@ aiService.onTool((id, action) => {
     }
     return;
   } else if (action.connector) {
-    const { id, name, tool, toolTitle, status } = action.connector;
+    const { id, name, tool, toolTitle, status, input, output } = action.connector;
     (window.connectorNames ??= new Set()).add(name);
     const cards = turn.connectorCards ??= new Map();
     let card = cards.get(id);
     const firstEvent = !card;
     if (!card) {
-      card = document.createElement('div');
-      card.className = 'connector-call';
-      const icon = connectorMark(name);
-      const label = document.createElement('strong');
-      label.textContent = name;
-      const operation = document.createElement('code');
-      operation.textContent = toolTitle ?? tool;
-      card.append(icon, label, operation, document.createElement('small'));
+      card = connectorCallRow({ name, tool, toolTitle, status, input, output });
       activity.append(card);
       cards.set(id, card);
-      card.dataset.tool = name;
       tuckStep(card);
+    } else {
+      updateConnectorCall(card, { status, input, output });
     }
-    card.lastChild.textContent = status;
-    card.dataset.status = status;
+    const savedStep = turn.connectorSteps?.get(id);
+    if (savedStep) {
+      savedStep.connector = {
+        ...(savedStep.connector ?? { name, tool, toolTitle }),
+        status,
+        ...(input ? { input: String(input).slice(0, 1000) } : {}),
+        ...(output ? { output: String(output).slice(0, 2500) } : {}),
+      };
+    }
     setActivityLine(turn, 'Using ' + name + ' · ' + (toolTitle ?? tool) + (status === 'Failed' ? ' (failed)' : ''), firstEvent);
   } else if (action.runningCommand) {
     let card = turn.runningCommandCard;
@@ -3245,8 +3261,17 @@ async function submitPrompt(options) {
     saveConversations();
     if (shown()) renderTurnStats();
     const notice = result.error || result.notice;
+    const silentEmptyWake = silent === 'wake' && !reply.trim() && !turn.effects && !result.cancelled && !notice;
     // A reply that came back empty says why, right where the answer should be, instead of a bare "Worked for …".
-    if (!reply.trim() && !turn.effects && !result.cancelled) {
+    // A silent background wake-up with nothing to say and no error simply stays quiet.
+    if (silentEmptyWake) {
+      turn.response.row.remove();
+      const at = owner.rows?.indexOf(turn.response.row) ?? -1;
+      if (at >= 0) owner.rows.splice(at, 1);
+      if (target.at(-1)?.role === 'assistant' && !target.at(-1).content) target.pop();
+      saveConversations();
+      if (shown()) renderTurnStats();
+    } else if (!reply.trim() && !turn.effects && !result.cancelled) {
       const why = notice || 'The model returned an empty reply.';
       const note = document.createElement('p');
       note.className = 'reply-note';
@@ -3257,7 +3282,7 @@ async function submitPrompt(options) {
     }
     const shownOnImageCard = notice && [...turn.response.row.querySelectorAll('.image-progress[data-done="failed"] > span')]
       .some(message => message.textContent === notice);
-    const finalStatus = (shownOnImageCard ? '' : notice) || (result.cancelled || reply || turn.effects ? '' : 'The model returned an empty reply.');
+    const finalStatus = silentEmptyWake ? '' : (shownOnImageCard ? '' : notice) || (result.cancelled || reply || turn.effects ? '' : 'The model returned an empty reply.');
     if (shown()) setChatStatus(finalStatus);
     else if (finalStatus) window.showToast(`${owner.title}: ${finalStatus}`, { key: 'chat-status-' + turn.id });
   } catch (error) {

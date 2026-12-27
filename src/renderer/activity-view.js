@@ -239,6 +239,68 @@ function formatWorkDuration(ms) {
   return minutes ? minutes + 'm ' + (seconds % 60) + 's' : seconds + 's';
 }
 
+function updateConnectorCall(card, { status, input, output } = {}) {
+  const statusEl = card.querySelector('summary > small');
+  if (statusEl && status) statusEl.textContent = status;
+  if (status) card.dataset.status = status;
+  if (input !== undefined && input !== '') card._connectorInput = String(input);
+  if (output !== undefined && output !== '') card._connectorOutput = String(output);
+  const hasInput = Boolean(card._connectorInput);
+  const hasOutput = Boolean(card._connectorOutput);
+  const canExpand = hasInput || hasOutput || (status && status !== 'Running');
+  card.dataset.hasDetails = canExpand ? '1' : '0';
+  let body = card.querySelector(':scope > .connector-body');
+  if (!canExpand) {
+    body?.remove();
+    return;
+  }
+  if (!body) {
+    body = document.createElement('div');
+    body.className = 'connector-body';
+    card.append(body);
+  }
+  const sections = [];
+  if (hasInput) {
+    const sec = document.createElement('div');
+    sec.className = 'connector-section';
+    const heading = document.createElement('small');
+    heading.textContent = 'Query';
+    const pre = document.createElement('pre');
+    pre.textContent = card._connectorInput;
+    sec.append(heading, pre);
+    sections.push(sec);
+  }
+  const res = document.createElement('div');
+  res.className = 'connector-section';
+  const resHeading = document.createElement('small');
+  resHeading.textContent = 'Result';
+  const resPre = document.createElement('pre');
+  resPre.textContent = hasOutput ? card._connectorOutput : (status === 'Running' ? 'Waiting for result…' : '(no returned content)');
+  res.append(resHeading, resPre);
+  sections.push(res);
+  body.replaceChildren(...sections);
+}
+
+function connectorCallRow({ name, tool, toolTitle, status, input, output }) {
+  const card = document.createElement('details');
+  card.className = 'connector-call';
+  card.dataset.tool = name;
+  const summary = document.createElement('summary');
+  const mark = typeof connectorMark === 'function' ? connectorMark(name) : Object.assign(document.createElement('i'), { className: 'ph ph-plug' });
+  const label = document.createElement('strong');
+  label.textContent = name;
+  const operation = document.createElement('code');
+  operation.textContent = toolTitle ?? tool;
+  const state = document.createElement('small');
+  summary.append(mark, label, operation, state);
+  summary.addEventListener('click', (event) => {
+    if (card.dataset.hasDetails !== '1') event.preventDefault();
+  });
+  card.append(summary);
+  updateConnectorCall(card, { status, input, output });
+  return card;
+}
+
 function commandOutputRow({ text, output, exit }) {
   const details = document.createElement('details');
   details.className = 'command-output';
@@ -327,7 +389,11 @@ function restoreWorkSummary(response, message) {
     : (Array.isArray(message.images) ? message.images : []);
   for (const step of steps) {
     if (step.prompt) list.append(promptRow(step.prompt));
-    if (step.command) {
+    if (step.connector) {
+      const row = connectorCallRow(step.connector);
+      list.append(row);
+      tuckStep(row);
+    } else if (step.command) {
       const row = commandOutputRow({ text: step.command, output: step.output, exit: step.exit });
       list.append(row);
       tuckStep(row);
@@ -349,7 +415,11 @@ function finishActivity(turn) {
   turn.runningCommandCard?.remove();
   turn.runningCommandCard = null;
   for (const card of turn.connectorCards?.values() || []) {
-    if (card.dataset.status === 'Running') card.lastChild.textContent = card.dataset.status = 'Interrupted';
+    if (card.dataset.status === 'Running') {
+      card.dataset.status = 'Interrupted';
+      const statusEl = card.querySelector('summary > small') ?? card.lastChild;
+      if (statusEl) statusEl.textContent = 'Interrupted';
+    }
   }
   turn.activity.dataset.done = '';
   if (!turn.searchSummary) applyActivityIcon(turn, 'Done');

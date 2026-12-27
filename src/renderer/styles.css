@@ -72,19 +72,15 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-rows: minmax(0, 1fr);
-  margin: 0 var(--frame-gap, 7px) var(--frame-gap, 7px);
-  height: calc(100dvh - var(--titlebar, 44px) - var(--frame-gap, 7px));
-  border-radius: 12px;
+  margin: 0 var(--frame-gap, 7px) 0;
+  height: calc(100dvh - var(--titlebar, 44px));
+  border-radius: 12px 12px 0 0;
   background: var(--workspace-bg, #0d0d0d);
   overflow: hidden;
 }
 .workspace:has(> #browser-panel:not([hidden])) {
   margin-right: 0;
-  margin-bottom: 0;
-  height: calc(100dvh - var(--titlebar, 44px));
   border-top-right-radius: 0;
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
 }
 
 .sidebar {
@@ -1679,8 +1675,8 @@ body:has(#editor-terminal-host .terminal-panel) #toggle-terminal { display: none
 .composer { margin-bottom: 34px; }
 main:has(.turn-stats:not([hidden])) .composer { margin-bottom: 0; }
 .composer .agent-mode {
-  position: absolute; top: calc(100% + 2px); right: 10px; height: 26px; min-height: 26px; line-height: 1;
-  background: transparent; color: var(--text-muted); font-size: 13px; cursor: pointer;
+  position: absolute; top: calc(100% + 2px); right: 10px; height: 26px; min-height: 26px;
+  background: transparent; color: var(--text-muted); font: inherit; font-size: 13px; line-height: 1; cursor: pointer;
 }
 .composer:has(.limit-ring:not([hidden])) .agent-mode { right: 42px; }
 .composer .agent-mode:hover:enabled, .composer .agent-mode:focus-visible { background: var(--surface-hover); color: #fff; }
@@ -2963,15 +2959,26 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 .agent-file span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-file small { color: var(--text-muted); font-size: 10.5px; }
 
-/* A connector call reads like the other steps: icon of the service, its name, what it does, the state at the right. */
-.activity-list > .connector-call { margin: 0; padding: 4px 8px; flex-wrap: nowrap; border: 0; border-radius: 8px; line-height: 1.35; }
-.activity-list > .connector-call:hover { background: var(--surface-2); }
+/* A connector call reads like the other steps: icon of the service, its name, what it does, the state at the right; expandable to show query and result. */
+.activity-list > .connector-call { margin: 0; padding: 0; border: 0; border-radius: 8px; line-height: 1.35; overflow: hidden; }
+.activity-list > .connector-call > summary { display: flex; align-items: center; gap: 8px; padding: 4px 8px; flex-wrap: nowrap; border-radius: 8px; list-style: none; }
+.activity-list > .connector-call > summary::-webkit-details-marker { display: none; }
+.activity-list > .connector-call[data-has-details='1'] > summary { cursor: pointer; }
+.activity-list > .connector-call[data-has-details='1'] > summary::before { content: ''; box-sizing: border-box; flex: none; width: 6px; height: 6px; margin: 0 3px 0 1px; border: solid #888; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); transition: transform 120ms; }
+.activity-list > .connector-call[data-has-details='1'][open] > summary::before { transform: rotate(135deg); }
+.activity-list > .connector-call > summary:hover { background: var(--surface-2); }
+.activity-list > .connector-call[open] { margin: 3px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-1); }
+.activity-list > .connector-call[open] > summary { padding: 6px 10px; border-radius: 0; }
 .connector-call i { flex: none; width: 16px; font-size: 14px; text-align: center; color: var(--text-muted); }
 .connector-call strong { flex: none; color: #d6d6d6; font-size: 13px; font-weight: 500; }
-.connector-call code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; background: none; color: #cfcfcf; font: inherit; font-size: 12.5px; }
-.activity-list > .connector-call small { margin-left: auto; padding: 0; color: var(--text-muted); font-size: 11px; }
+.connector-call summary code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; background: none; color: #cfcfcf; font: inherit; font-size: 12.5px; }
+.activity-list > .connector-call summary small { margin-left: auto; padding: 0; color: var(--text-muted); font-size: 11px; }
+.connector-body { display: grid; gap: 0; border-top: 1px solid var(--line); }
+.connector-section + .connector-section { border-top: 1px solid var(--line); }
+.connector-section > small { display: block; padding: 5px 10px 2px; color: var(--text-muted); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.connector-section > pre { max-height: 260px; margin: 0; padding: 4px 10px 8px; overflow: auto; color: #cfcfcf; font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .connector-call[data-status='Running'] i { color: var(--text); animation: connector-pulse 1.2s ease-in-out infinite; }
-.connector-call[data-status='Failed'] i, .activity-list > .connector-call[data-status='Failed'] small { color: var(--danger, #f87171); }
+.connector-call[data-status='Failed'] i, .activity-list > .connector-call[data-status='Failed'] summary small { color: var(--danger, #f87171); }
 @keyframes connector-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .connector-call[data-status='Running'] i { animation: none; } }
 
@@ -2981,7 +2988,7 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 .activity-steps > summary > .activity-state-logo { width: 18px; height: 18px; padding: 1px; }
 .activity-state-logo.mono, .connector-logo.mono { filter: invert(1); }
 /* A finished call needs no label: only a failed or interrupted one says so. */
-.activity-list > .connector-call:not([data-status='Failed']):not([data-status='Interrupted']) small { display: none; }
+.activity-list > .connector-call:not([data-status='Failed']):not([data-status='Interrupted']) summary small { display: none; }
 .connector-call[data-status='Running'] .connector-logo { animation: connector-pulse 1.2s ease-in-out infinite; }
 
 /* Memory list: the text takes the room, Edit and Forget stay in one row at the right and never break into letters */
@@ -3479,7 +3486,7 @@ main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) .composer
 [data-theme='terracotta'] .action-button:hover:enabled { background: #4f4f4f; }
 [data-theme='terracotta'] .action-button.primary { background: #d97757; color: #ffffff; }
 [data-theme='terracotta'] .action-button.primary:hover:enabled { background: #e0896c; }
-[data-theme='terracotta'] input:not([type=checkbox]):not([type=radio]):not([type=range]), [data-theme='terracotta'] select, [data-theme='terracotta'] textarea:not(#prompt):not(.d3-compose-box textarea):not(.oa-input) { background-color: #2a2a2a; border-color: #404040; }
+[data-theme='terracotta'] input:not([type=checkbox]):not([type=radio]):not([type=range]):not(.office-panel *), [data-theme='terracotta'] select:not(.office-panel *):not(#agent-mode), [data-theme='terracotta'] textarea:not(#prompt):not(.d3-compose-box textarea):not(.oa-input):not(.office-panel *) { background-color: #2a2a2a; border-color: #404040; }
 [data-theme='terracotta'] ::-webkit-scrollbar-thumb { background: #4d4d4d; }
 /* The search field of the model menu: one rounded box, the text field inside it has no own fill or glow. */
 .model-search input { background: transparent !important; background-image: none !important; box-shadow: none !important; border: 0 !important; }
