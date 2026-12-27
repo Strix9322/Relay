@@ -45,18 +45,20 @@
     const sideTerminal = terminalPanel.parentElement === workspace && !terminalPanel.hidden && !stacked.matches;
     // The chat list is replaced by Home (hidden with CSS), so it takes no room.
     const dockedSidebar = !sidebarPanel.hidden && !overlay.matches && getComputedStyle(sidebarPanel).display !== 'none';
-    const dockedBrowser = !browserPanel.hidden && !overlay.matches && !browserPanel.hasAttribute('data-expanded');
+    const dockedBrowser = !browserPanel.hidden && !browserPanel.hasAttribute('data-expanded');
+    const narrowChatMin = overlay.matches ? Math.min(260, Math.round(width * 0.5)) : minChatWidth;
+    const narrowBrowserMin = overlay.matches ? Math.min(220, Math.round(width * 0.44)) : minBrowser;
     const sidebarSpace = overlay.matches ? width - 48 : width - minChatWidth;
     const sidebarMax = Math.max(minSidebar, Math.min(440, sidebarSpace - (!overlay.matches && sideTerminal ? minTerminalWidth : 0)
-      - (dockedBrowser ? minBrowser : 0)));
+      - (dockedBrowser ? narrowBrowserMin : 0)));
     const sidebarWidth = clamp(preferred.sidebar, minSidebar, sidebarMax);
     // The terminal may take room from the browser (down to its minimum), and the browser then makes way for it:
     // neither panel is stuck at its smallest size because the other one was dragged wide first.
-    const terminalMax = Math.max(minTerminalWidth, width - minChatWidth - (dockedSidebar ? sidebarWidth : 0) - (dockedBrowser ? minBrowser : 0));
+    const terminalMax = Math.max(minTerminalWidth, width - narrowChatMin - (dockedSidebar ? sidebarWidth : 0) - (dockedBrowser ? narrowBrowserMin : 0));
     const terminalWidth = clamp(preferred.terminalWidth ?? Math.round(clamp(width * 0.38, 280, 640)), minTerminalWidth, terminalMax);
-    const browserMax = overlay.matches ? width - 24 : Math.max(minBrowser,
-      width - minChatWidth - (dockedSidebar ? sidebarWidth : 0) - (sideTerminal ? terminalWidth : 0));
-    const browserWidth = clamp(preferred.browserWidth ?? Math.round(Math.min(width * (overlay.matches ? 0.54 : 0.43), 570)), minBrowser, browserMax);
+    const browserMax = Math.max(narrowBrowserMin,
+      width - narrowChatMin - (dockedSidebar ? sidebarWidth : 0) - (sideTerminal ? terminalWidth : 0));
+    const browserWidth = clamp(preferred.browserWidth ?? Math.round(Math.min(width * (overlay.matches ? 0.46 : 0.43), 570)), narrowBrowserMin, browserMax);
     const terminalHeightMax = Math.max(minTerminalHeight, height - 144);
     const terminalHeight = clamp(preferred.terminalHeight ?? Math.round(height * 0.46), minTerminalHeight, terminalHeightMax);
 

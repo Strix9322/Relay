@@ -40,12 +40,10 @@ function createTabModel() {
     tidy(group);
   }
 
-  // New tabs open after the group on screen.
+  // New tabs open at the end of the strip.
   function add(kind, props = {}) {
     const tab = { id: 't' + ++counter, kind, group: null, ...props };
-    const current = active();
-    const after = current ? membersOf(current).map((member) => tabs.indexOf(member)).reduce((a, b) => Math.max(a, b), -1) : -1;
-    tabs.splice(after < 0 ? tabs.length : after + 1, 0, tab);
+    tabs.push(tab);
     return tab;
   }
 
@@ -81,7 +79,7 @@ function createTabModel() {
   }
 
   // Joins the dragged tab to the target's view, using the default sides for that pair.
-  function merge(dragId, targetId) {
+  function merge(dragId, targetId, { activate = true } = {}) {
     const reason = whyNot(dragId, targetId);
     if (reason) return { ok: false, reason };
     const dragged = get(dragId);
@@ -95,8 +93,10 @@ function createTabModel() {
     const ordered = splitOrder(members);
     for (const member of ordered) member.group = group;
     tabs.splice(Math.min(index, tabs.length), 0, ...ordered);
-    // The chat just brought in (or the one it was dropped on) is the focused one.
-    activeId = (isMain(dragged) ? dragged : isMain(target) ? target : main ?? ordered[0]).id;
+    if (activate) {
+      // The chat just brought in (or the one it was dropped on) is the focused one.
+      activeId = (isMain(dragged) ? dragged : isMain(target) ? target : main ?? ordered[0]).id;
+    }
     return { ok: true };
   }
 

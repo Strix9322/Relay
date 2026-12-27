@@ -416,8 +416,9 @@ body[data-solo] .office-panel { grid-column: 2 / -1; width: auto; border-left: 0
 @media (max-width: 760px) { .home-main { width: auto; justify-self: stretch; } }
 
 /* A page that plays sound: a speaker right next to the name whose sound waves pulse while it is audible. */
-.tab-sound { display: inline-flex; align-items: center; justify-content: center; flex: none; margin-left: 1px; padding: 0 2px; border: 0; background: transparent; color: var(--accent, #6ea8fe); font-size: 14px; line-height: 1; cursor: pointer; overflow: hidden; transform-origin: center; }
-.tab-sound[data-state='muted'] { color: var(--muted, #8a8a8a); }
+.tab-sound { display: inline-flex; align-items: center; justify-content: center; flex: none; margin-left: 0; padding: 0 2px; border: 0; background: transparent; color: currentColor; opacity: .82; font-size: 14px; line-height: 1; cursor: pointer; overflow: hidden; transform-origin: center; }
+.tab-sound:hover { opacity: 1; }
+.tab-sound[data-state='muted'] { color: var(--text-muted, #8a8a8a); opacity: .65; }
 .tab-sound[data-anim='in'] { animation: tab-sound-in 240ms cubic-bezier(.22, 1, .36, 1) both; }
 .tab-sound[data-anim='out'] { animation: tab-sound-out 220ms cubic-bezier(.4, 0, .2, 1) both; pointer-events: none; }
 .tab > .tab-sound[data-anim='in'] { animation-name: tab-sound-in-strip; }

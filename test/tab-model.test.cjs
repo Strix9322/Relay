@@ -4,14 +4,14 @@ const { createTabModel } = require('../src/renderer/tab-model.js');
 
 const names = (model) => model.tabs.map((tab) => tab.kind + (tab.group ? '*' : ''));
 
-test('a new tab opens after the one on screen', () => {
+test('a new tab opens at the end of the strip', () => {
   const model = createTabModel();
   const chat = model.add('chat');
   model.setActive(chat.id);
   const board = model.add('whiteboard');
   const code = model.add('code');
-  assert.deepEqual(names(model), ['chat', 'code', 'whiteboard']);
-  assert.equal(model.tabs[1], code);
+  assert.deepEqual(names(model), ['chat', 'whiteboard', 'code']);
+  assert.equal(model.tabs[2], code);
   assert.ok(board);
 });
 
@@ -182,4 +182,15 @@ test('up to four chats share a view, with one tool floating above them', () => {
   assert.equal(again.layout().members.length, 5);
   model.remove(browser.id);
   assert.equal(model.layout().members.length, 4);
+});
+
+test('merge with activate: false pairs a side panel without stealing the active tab', () => {
+  const model = createTabModel();
+  const current = model.add('chat');
+  const other = model.add('code');
+  const panel = model.add('browser');
+  model.setActive(current.id);
+  assert.equal(model.merge(panel.id, other.id, { activate: false }).ok, true);
+  assert.equal(model.active(), current);
+  assert.deepEqual(model.membersOf(other), [other, panel]);
 });

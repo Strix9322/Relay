@@ -42,7 +42,7 @@ function syncBrowserBounds() {
     const blocked = browserPanel.hidden || browserPanel.dataset.animating || browserPanel.dataset.settings === 'on' || overlapped || dialogOpen || document.querySelector('.workspace[data-resizing]') || document.body.dataset.tabDrag || document.body.dataset.home || document.body.dataset.tabSwitch;
     const measure = (element) => {
       const { x, y, width, height } = element.getBoundingClientRect();
-      return width >= 1 && height >= 1 ? { x: Math.round(x), y: Math.round(y), width: Math.floor(width), height: Math.floor(height) } : null;
+      return width >= 1 && height >= 1 ? { x: Math.round(x), y: Math.round(y), width: Math.ceil(width), height: Math.ceil(height) } : null;
     };
     const rect = blocked ? null : measure(browserPageSurface);
     const devtools = rect && !browserDevtoolsDock.hidden ? measure(browserDevtoolsSurface) : null;
@@ -173,6 +173,8 @@ window.relayBrowserSession = {
   },
   async destroySession(sessionId) {
     if (!sessionId) return;
+    window.relayBrowserAudio?.delete(String(sessionId));
+    document.dispatchEvent(new CustomEvent('relay:browser-audio', { detail: { sessionId: String(sessionId) } }));
     try { await browserBridge.session({ action: 'destroy', sessionId: String(sessionId) }); } catch { /* best effort */ }
   },
   async restore(saved, profile = 'default') {
@@ -198,12 +200,37 @@ async function restoreBrowserTabs(saved, hadTabs) {
   if (window.relayBrowserSession.bound || (!saved?.tabs?.length && !hadTabs)) return;
   restoringBrowser = true;
   window.relayBrowserSession.profile = 'default';
-  try { await browserBridge.session({ action: 'restore', tabs: saved?.tabs ?? [], active: saved?.active ?? 0, profile: 'default' }); }
+  try { await browserBridge.session({ action: 'restore', sessionId: window.relayBrowserSession.sessionId, tabs: saved?.tabs ?? [], active: saved?.active ?? 0, profile: 'default' }); }
   catch { /* the browser keeps whatever it had */ }
   finally { restoringBrowser = false; }
 }
 
-browserBridge.onState(({ url, back, forward, loading, error, tabs, activeTab, devtools = 'closed' }) => {
+const browserAudioBySession = (window.relayBrowserAudio ??= new Map());
+function updateSessionAudio(sessionId, audible, muted) {
+  if (!sessionId) return;
+  const key = String(sessionId);
+  const prev = browserAudioBySession.get(key);
+  if (prev && prev.audible === audible && prev.muted === muted) return;
+  if (!audible && !muted) browserAudioBySession.delete(key);
+  else browserAudioBySession.set(key, { audible, muted });
+  document.dispatchEvent(new CustomEvent('relay:browser-audio', { detail: { sessionId: key } }));
+}
+window.relayToggleBrowserSound = (sessionId) => {
+  const target = sessionId || window.relayBrowserSession?.sessionId;
+  if (browserBridge.toggleSound) {
+    void browserBridge.toggleSound(target).catch(showBrowserError);
+    return;
+  }
+  const activePlaying = (lastBrowserState.tabs ?? []).filter((page) => page.audible && !page.muted).map((page) => page.id);
+  const activeMuted = (lastBrowserState.tabs ?? []).filter((page) => page.muted).map((page) => page.id);
+  for (const id of activePlaying.length ? activePlaying : activeMuted) void browserBridge.tabs({ action: 'mute', id }).catch(showBrowserError);
+};
+browserBridge.onSessionAudio?.((info) => {
+  if (!info?.sessionId) return;
+  updateSessionAudio(info.sessionId, Boolean(info.audible), Boolean(info.muted));
+});
+
+browserBridge.onState(({ sessionId, url, back, forward, loading, error, tabs, activeTab, devtools = 'closed' }) => {
   if (error) { showBrowserError(error); return; }
   trackBrowserTabs(tabs, activeTab);
   window.relayBrowserVisit?.(tabs, activeTab);
@@ -228,14 +255,11 @@ browserBridge.onState(({ url, back, forward, loading, error, tabs, activeTab, de
   const silenced = tabs.filter((page) => page.muted).map((page) => page.id);
   const audible = playing.length > 0;
   const muted = !audible && silenced.length > 0;
-  // What that speaker does: silences every page that is heard, or brings back the silenced ones.
-  window.relayToggleBrowserSound = () => {
-    for (const id of audible ? playing : silenced) void browserBridge.tabs({ action: 'mute', id }).catch(showBrowserError);
-  };
+  updateSessionAudio(sessionId || window.relayBrowserSession?.sessionId, audible, muted);
   if (window.relayBrowserAudible !== audible || window.relayBrowserMuted !== muted) {
     window.relayBrowserAudible = audible;
     window.relayBrowserMuted = muted;
-    document.dispatchEvent(new CustomEvent('relay:browser-audio'));
+    document.dispatchEvent(new CustomEvent('relay:browser-audio', { detail: { sessionId: sessionId || window.relayBrowserSession?.sessionId } }));
   }
   const signature = JSON.stringify([activeTab, tabs]);
   if (browserTabs.dataset.state === signature) return;
@@ -415,7 +439,9 @@ new MutationObserver(syncSurfaceWatch).observe(browserPanel, { attributes: true,
 document.addEventListener('visibilitychange', syncSurfaceWatch);
 syncSurfaceWatch();
 addEventListener('resize', syncBrowserBounds);
-new MutationObserver(syncBrowserBounds).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open', 'data-resizing'] });
+new MutationObserver((records) => {
+  if (records.some((record) => record.attributeName === 'data-resizing' || record.target?.tagName === 'DIALOG')) syncBrowserBounds();
+}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open', 'data-resizing'] });
 document.addEventListener('toggle', syncBrowserBounds, true);
 
 // Import cookies from browsers on this computer.

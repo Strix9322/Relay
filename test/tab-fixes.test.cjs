@@ -9,19 +9,23 @@ const read = (name) => fs.readFileSync(path.join(__dirname, '..', 'src', 'render
 
 test('the speaker silences the pages that are heard, then brings them back', () => {
   const source = read('browser-panel.js');
+  const helper = source.slice(source.indexOf('const browserAudioBySession ='), source.indexOf('browserBridge.onSessionAudio?.'));
   const code = source.slice(source.indexOf('  const playing = tabs.filter'), source.indexOf('  const signature = JSON.stringify([activeTab, tabs]);'));
   const sent = [];
   const context = {
     window: {}, document: { dispatchEvent() {} }, CustomEvent: class {}, showBrowserError() {},
+    sessionId: 'default', lastBrowserState: { tabs: [] },
     browserBridge: { tabs: async (request) => { sent.push(request.id); } },
   };
   vm.createContext(context);
-  const state = (tabs) => { context.tabs = tabs; vm.runInContext('{' + code + '}', context); };
+  vm.runInContext(helper, context);
+  const state = (tabs) => { context.tabs = tabs; context.lastBrowserState = { tabs }; vm.runInContext('{' + code + '}', context); };
   state([{ id: 1, audible: true }, { id: 2 }, { id: 3, muted: true }]);
   context.window.relayToggleBrowserSound();
   assert.deepEqual(sent.splice(0), [1]);
   state([{ id: 1, muted: true }, { id: 2 }]);
   assert.equal(context.window.relayBrowserMuted, true);
+  assert.equal(context.window.relayBrowserAudio.get('default')?.muted, true);
   context.window.relayToggleBrowserSound();
   assert.deepEqual(sent, [1]);
 });

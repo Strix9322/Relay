@@ -795,6 +795,10 @@
 :root[data-light] .tray-arrow { border: 0; color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] .tray-arrow[data-direction='-1'] { background: linear-gradient(90deg, var(--surface-1) 35%, transparent); }
 :root[data-light] .tray-arrow[data-direction='1'] { background: linear-gradient(270deg, var(--surface-1) 35%, transparent); }
+:root[data-light]:root .chat-message.user.queued { border: 1px dashed color-mix(in srgb, var(--text-muted, color-mix(in srgb, var(--tone-ink) 64%, var(--tone-paper))) 55%, transparent); background: transparent; }
+:root[data-light]:root .chat-message.user.queued:has(.message-images, .message-files) { border: 0; background: transparent; }
+:root[data-light]:root .chat-message.user.queued:has(.message-images, .message-files) .message-body { border: 1px dashed color-mix(in srgb, var(--text-muted, color-mix(in srgb, var(--tone-ink) 64%, var(--tone-paper))) 55%, transparent); background: transparent; }
+:root[data-light]:root .chat-message.user.queued :is(.message-images img, .message-files .file-card) { border: 1px dashed color-mix(in srgb, var(--text-muted, color-mix(in srgb, var(--tone-ink) 64%, var(--tone-paper))) 55%, transparent); background: transparent; }
 :root[data-light] .queued-actions .queued-send { border: 0; background: none; color: var(--accent, hsl(216 85% 43%)); }
 :root[data-light] .formatted-message a[href] { color: var(--link, hsl(216 85% 43%)); }
 :root[data-light] .formatted-message a[href]:focus-visible { outline: 2px solid currentColor; }
@@ -1311,8 +1315,8 @@
 :root[data-light] .home-attach-thumb .home-attach-page { background: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 6.4%, var(--tone-paper)); box-shadow: 0 0 0 1px rgb(40 28 12 / 5.9%); }
 :root[data-light] .home-attach-actions .home-attach-delete:hover { color: hsl(0 85% 43%); }
 :root[data-light] #home-main-heading .ph { color: var(--text-muted); }
-:root[data-light] .tab-sound { border: 0; background: transparent; color: var(--accent, hsl(216 85% 43%)); }
-:root[data-light] .tab-sound[data-state='muted'] { color: var(--muted, color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper))); }
+:root[data-light] .tab-sound { border: 0; background: transparent; color: currentColor; }
+:root[data-light] .tab-sound[data-state='muted'] { color: var(--text-muted, color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper))); }
 :root[data-light] body [data-float]:not([hidden]) { border: 1px solid var(--line-strong) !important; background: var(--workspace-bg, color-mix(in srgb, var(--tone-ink) 3.4%, var(--tone-paper))); box-shadow: 0 24px 70px rgb(40 28 12 / 12.1%) !important; }
 :root[data-light] .update-pill { border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line-strong)); background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] .update-pill:hover { background: color-mix(in srgb, var(--accent) 22%, var(--surface-2)); border-color: color-mix(in srgb, var(--accent) 65%, var(--line-strong)); }
@@ -2556,6 +2560,10 @@
 :root[data-palette] .tray-arrow { border: 0; color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] .tray-arrow[data-direction='-1'] { background: linear-gradient(90deg, var(--surface-1) 35%, transparent); }
 :root[data-palette] .tray-arrow[data-direction='1'] { background: linear-gradient(270deg, var(--surface-1) 35%, transparent); }
+:root[data-palette]:root .chat-message.user.queued { border: 1px dashed color-mix(in srgb, var(--text-muted, color-mix(in srgb, var(--tone-ink) 64%, var(--tone-paper))) 55%, transparent); background: transparent; }
+:root[data-palette]:root .chat-message.user.queued:has(.message-images, .message-files) { border: 0; background: transparent; }
+:root[data-palette]:root .chat-message.user.queued:has(.message-images, .message-files) .message-body { border: 1px dashed color-mix(in srgb, var(--text-muted, color-mix(in srgb, var(--tone-ink) 64%, var(--tone-paper))) 55%, transparent); background: transparent; }
+:root[data-palette]:root .chat-message.user.queued :is(.message-images img, .message-files .file-card) { border: 1px dashed color-mix(in srgb, var(--text-muted, color-mix(in srgb, var(--tone-ink) 64%, var(--tone-paper))) 55%, transparent); background: transparent; }
 :root[data-palette] .queued-actions .queued-send { border: 0; background: none; color: var(--accent, rgb(110 168 254)); }
 :root[data-palette] .formatted-message a[href] { color: var(--link, rgb(110 168 254)); }
 :root[data-palette] .formatted-message a[href]:focus-visible { outline: 2px solid currentColor; }
@@ -3072,8 +3080,8 @@
 :root[data-palette] .home-attach-thumb .home-attach-page { background: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 6.4%, var(--tone-paper)); box-shadow: 0 0 0 1px #0004; }
 :root[data-palette] .home-attach-actions .home-attach-delete:hover { color: rgb(255 122 122); }
 :root[data-palette] #home-main-heading .ph { color: var(--text-muted); }
-:root[data-palette] .tab-sound { border: 0; background: transparent; color: var(--accent, rgb(110 168 254)); }
-:root[data-palette] .tab-sound[data-state='muted'] { color: var(--muted, color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper))); }
+:root[data-palette] .tab-sound { border: 0; background: transparent; color: currentColor; }
+:root[data-palette] .tab-sound[data-state='muted'] { color: var(--text-muted, color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper))); }
 :root[data-palette] body [data-float]:not([hidden]) { border: 1px solid var(--line-strong) !important; background: var(--workspace-bg, color-mix(in srgb, var(--tone-ink) 3.4%, var(--tone-paper))); box-shadow: 0 24px 70px rgba(0, 0, 0, .55) !important; }
 :root[data-palette] .update-pill { border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line-strong)); background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] .update-pill:hover { background: color-mix(in srgb, var(--accent) 22%, var(--surface-2)); border-color: color-mix(in srgb, var(--accent) 65%, var(--line-strong)); }

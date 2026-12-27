@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('relayAI', {
   cancelChat: (id) => ipcRenderer.send('ai:chat:cancel', id),
   setMode: (id, mode) => ipcRenderer.invoke('ai:mode', id, mode),
   steer: (id, message) => ipcRenderer.invoke('ai:steer', id, message),
+  unsteer: (id, token) => ipcRenderer.invoke('ai:unsteer', id, token),
   stopSubagent: (id) => ipcRenderer.invoke('ai:subagent:stop', id),
   messageSubagent: (payload) => ipcRenderer.invoke('ai:subagent:message', payload),
   onSubagent: (callback) => ipcRenderer.on('ai:subagent:update', (_event, agent) => callback(agent)),
@@ -240,6 +241,8 @@ contextBridge.exposeInMainWorld('relayBrowser', {
   page: (request) => ipcRenderer.invoke('browser:page', request),
   onFound: (callback) => ipcRenderer.on('browser:found', (_event, value) => callback(value)),
   onState: (callback) => ipcRenderer.on('browser:state', (_event, value) => callback(value)),
+  onSessionAudio: (callback) => ipcRenderer.on('browser:session-audio', (_event, value) => callback(value)),
+  toggleSound: (sessionId) => ipcRenderer.invoke('browser:toggleSound', sessionId),
   onReveal: (callback) => ipcRenderer.on('browser:reveal', () => callback()),
   onContextAction: (callback) => ipcRenderer.on('browser:contextAction', (_event, value) => callback(value)),
 });

@@ -151,12 +151,21 @@
       const previous = model.get(loaded.browser);
       if (previous?.session) previous.session = pages.snapshot();
       loaded.browser = tab.id;
-      if (tab.session) {
+      if (tab.adoptSessionId) {
+        const adoptId = tab.adoptSessionId;
+        delete tab.adoptSessionId;
+        tab.sessionId = adoptId;
+        pages.bound = true;
+        pages.sessionId = adoptId;
+        binding = Promise.resolve();
+      } else if (tab.session) {
+        tab.sessionId = tab.id;
         pages.bound = true;
         binding = pages.switchSession(tab.id, tab.session, tab.profile ?? 'default');
       } else {
         pages.bound = false;
         const fallbackSessionId = tab.ownerConvId ? 'conv:' + tab.ownerConvId : tab.id;
+        tab.sessionId = fallbackSessionId;
         binding = pages.switchSession(fallbackSessionId, currentConversation.browser ?? null, 'default');
       }
     }
@@ -307,7 +316,7 @@
           const existingPanel = model.membersOf(ownerTab).find((entry) => !model.isMain(entry));
           if (existingPanel) parkChatPanel(ownerTab, existingPanel);
           model.detach(tab);
-          model.merge(tab.id, ownerTab.id);
+          model.merge(tab.id, ownerTab.id, { activate: false });
         }
       }
       render();
@@ -394,7 +403,7 @@
         const existingPanel = model.membersOf(ownerTab).find((entry) => !model.isMain(entry));
         if (existingPanel) parkChatPanel(ownerTab, existingPanel);
         model.detach(tab);
-        model.merge(tab.id, ownerTab.id);
+        model.merge(tab.id, ownerTab.id, { activate: false });
       }
       render();
       return tab;
@@ -815,7 +824,15 @@
     if (stray) {
       setHome(false);
       let tab = model.get(loaded[stray]) ?? model.tabs.find((entry) => entry.kind === stray);
-      if (!tab) tab = stray === 'office' ? addTab('office', { docKind: 'sheet', docId: crypto.randomUUID() }) : addTab(stray);
+      if (!tab) {
+        if (stray === 'browser') {
+          const pages = window.relayBrowserSession;
+          const liveSnapshot = pages?.snapshot?.() ?? { tabs: [], active: 0 };
+          tab = addTab('browser', { session: liveSnapshot, ...(pages?.sessionId ? { adoptSessionId: pages.sessionId } : {}) });
+        } else {
+          tab = stray === 'office' ? addTab('office', { docKind: 'sheet', docId: crypto.randomUUID() }) : addTab(stray);
+        }
+      }
       if (main) {
         if (panel) model.detach(panel);
         model.detach(tab);
@@ -869,16 +886,32 @@
     render();
   }
   document.addEventListener('relay:conversation', () => { if (!applying) followConversation(); });
-  const browserHasSound = () => Boolean(window.relayBrowserAudible || window.relayBrowserMuted);
-  let prevBrowserSound = browserHasSound();
-  let browserSoundAnim = null; // { dir: 'in' | 'out', at: number }
-  document.addEventListener('relay:browser-audio', () => {
-    const next = browserHasSound();
-    if (next !== prevBrowserSound) {
-      prevBrowserSound = next;
-      browserSoundAnim = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-        ? null
-        : { dir: next ? 'in' : 'out', at: Date.now() };
+  const browserAudioKey = (tab) => tab?.sessionId || (tab?.session ? tab.id : tab?.ownerConvId ? 'conv:' + tab.ownerConvId : tab?.id);
+  const browserAudioOf = (tab) => {
+    const key = browserAudioKey(tab);
+    const entry = key ? window.relayBrowserAudio?.get(key) : null;
+    if (entry) return { key, audible: Boolean(entry.audible), muted: Boolean(entry.muted) };
+    if (tab?.id === loaded.browser) {
+      return { key, audible: Boolean(window.relayBrowserAudible), muted: Boolean(window.relayBrowserMuted) };
+    }
+    return { key, audible: false, muted: false };
+  };
+  const browserSoundPrev = new Map();
+  const browserSoundAnims = new Map(); // sessionKey -> { dir: 'in' | 'out', at: number }
+  document.addEventListener('relay:browser-audio', (event) => {
+    const changed = event?.detail?.sessionId;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    for (const tab of model.tabs) {
+      if (tab.kind !== 'browser') continue;
+      const info = browserAudioOf(tab);
+      if (changed && info.key !== changed && tab.id !== loaded.browser) continue;
+      const hasSound = info.audible || info.muted;
+      const prev = browserSoundPrev.get(info.key) ?? false;
+      if (hasSound !== prev) {
+        browserSoundPrev.set(info.key, hasSound);
+        if (reduced) browserSoundAnims.delete(info.key);
+        else browserSoundAnims.set(info.key, { dir: hasSound ? 'in' : 'out', at: Date.now() });
+      }
     }
     render();
   });
@@ -1940,37 +1973,39 @@
     title.textContent = labelOf(tab);
     element.title = labelOf(tab);
     element.append(icon(iconOf(tab), 'tab-icon'), title);
-    if (tab.kind === 'browser' && tab.id === loaded.browser) {
+    if (tab.kind === 'browser') {
       const now = Date.now();
-      const audible = browserHasSound();
-      const muted = Boolean(window.relayBrowserMuted);
-      const exiting = !audible && browserSoundAnim?.dir === 'out' && now - browserSoundAnim.at < 220;
-      if (audible || exiting) {
+      const info = browserAudioOf(tab);
+      const hasSound = info.audible || info.muted;
+      const muted = info.muted;
+      const anim = browserSoundAnims.get(info.key) ?? null;
+      const exiting = !hasSound && anim?.dir === 'out' && now - anim.at < 220;
+      if (hasSound || exiting) {
         const sound = document.createElement('button');
         sound.type = 'button';
         sound.className = 'tab-sound';
         sound.dataset.state = muted ? 'muted' : 'playing';
         sound.title = muted ? 'Unmute browser' : 'Mute browser';
         sound.setAttribute('aria-label', sound.title);
-        sound.addEventListener('click', (event) => { event.stopPropagation(); window.relayToggleBrowserSound?.(); });
+        sound.addEventListener('click', (event) => { event.stopPropagation(); window.relayToggleBrowserSound?.(info.key); });
         sound.innerHTML = muted ? '<i class="ph ph-speaker-slash" aria-hidden="true"></i>' : '<svg class="tab-sound-icon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.2h2.7L9.5 5v10l-3.8-3.2H3z"/><path class="wave w1" d="M12.6 7.4a3.6 3.6 0 0 1 0 5.2"/><path class="wave w2" d="M15 5.2a6.6 6.6 0 0 1 0 9.6"/></svg>';
-        if (audible && browserSoundAnim?.dir === 'in' && now - browserSoundAnim.at < 240) {
+        if (hasSound && anim?.dir === 'in' && now - anim.at < 240) {
           sound.dataset.anim = 'in';
-          const elapsed = now - browserSoundAnim.at;
+          const elapsed = now - anim.at;
           if (elapsed > 0) sound.style.animationDelay = `-${elapsed}ms`;
-          sound.addEventListener('animationend', () => { browserSoundAnim = null; delete sound.dataset.anim; sound.style.animationDelay = ''; }, { once: true });
+          sound.addEventListener('animationend', () => { browserSoundAnims.delete(info.key); delete sound.dataset.anim; sound.style.animationDelay = ''; }, { once: true });
         } else if (exiting) {
           sound.dataset.anim = 'out';
           sound.setAttribute('aria-hidden', 'true');
-          const elapsed = now - browserSoundAnim.at;
+          const elapsed = now - anim.at;
           if (elapsed > 0) sound.style.animationDelay = `-${elapsed}ms`;
-          sound.addEventListener('animationend', () => { browserSoundAnim = null; sound.remove(); }, { once: true });
-        } else if (browserSoundAnim) {
-          browserSoundAnim = null;
+          sound.addEventListener('animationend', () => { browserSoundAnims.delete(info.key); sound.remove(); }, { once: true });
+        } else if (anim) {
+          browserSoundAnims.delete(info.key);
         }
         element.append(sound);
-      } else if (browserSoundAnim) {
-        browserSoundAnim = null;
+      } else if (anim) {
+        browserSoundAnims.delete(info.key);
       }
     }
     if (busyOf(tab)) { const busy = document.createElement('span'); busy.className = 'tab-busy'; busy.title = 'Working'; element.append(busy); }
@@ -2019,7 +2054,10 @@
   }
 
   let lastSignature = '';
-  const signature = () => model.tabs.map((tab) => [tab.id, tab.kind, tab.group, labelOf(tab), busyOf(tab), unreadOf(tab), tab.conv?.incognito, tab.name, tab.pinned].join('|')).join('~') + '#' + model.active()?.id + home;
+  const signature = () => model.tabs.map((tab) => {
+    const audio = tab.kind === 'browser' ? browserAudioOf(tab) : null;
+    return [tab.id, tab.kind, tab.group, labelOf(tab), busyOf(tab), unreadOf(tab), tab.conv?.incognito, tab.name, tab.pinned, audio ? `${audio.audible ? 1 : 0}${audio.muted ? 1 : 0}` : ''].join('|');
+  }).join('~') + '#' + model.active()?.id + home;
 
   function render() {
     if (dragId || strip.querySelector('.tab-title-edit')) return;
@@ -2047,9 +2085,6 @@
     }
     strip.replaceChildren(...cells);
     revealActive();
-    const visibleKinds = new Set(shownMembers(shown).map((tab) => tab.kind));
-    $('bar-browser')?.setAttribute('aria-expanded', String(!home && visibleKinds.has('browser')));
-    $('bar-whiteboard')?.setAttribute('aria-expanded', String(!home && visibleKinds.has('whiteboard')));
     renderChatToolsBar();
   }
   setInterval(() => { if (!dragId && signature() !== lastSignature) render(); }, 700);
@@ -2404,13 +2439,13 @@
     return tab;
   }
   // Puts the board beside its conversation (instead of another side view), without detaching the previous panel.
-  function pairBoard(main, tab) {
+  function pairBoard(main, tab, { activate = true } = {}) {
     if (main?.conv) recordChatTool(main.conv, { key: 'whiteboard', kind: 'whiteboard', name: 'Whiteboard' });
     if (model.membersOf(main).includes(tab)) return true;
     const existingPanel = model.membersOf(main).find((entry) => !model.isMain(entry));
     if (existingPanel) parkChatPanel(main, existingPanel);
     model.detach(tab);
-    return model.merge(tab.id, main.id).ok;
+    return model.merge(tab.id, main.id, { activate }).ok;
   }
   // The AI uses the whiteboard: the board of its chat opens beside that chat.
   async function prepareBoard(turnId) {
@@ -2429,7 +2464,7 @@
     } else {
       // The user is somewhere else: the board is worked on behind the scenes, unless another board is on screen right now.
       if (!home && shownMembers().some((entry) => entry.kind === 'whiteboard' && entry !== tab)) return { error: 'The user is looking at another whiteboard. This chat\'s board can be used once they come back to the chat.' };
-      if (!model.membersOf(main).some((entry) => !model.isMain(entry))) pairBoard(main, tab);
+      if (!model.membersOf(main).some((entry) => !model.isMain(entry))) pairBoard(main, tab, { activate: false });
       bindInstance(tab);
       await binding;
       render();
@@ -2446,15 +2481,16 @@
       const ownerTab = ownerTabForTurn(turnId);
       const tab = ensureBrowserTabForTurn(turnId);
       if (tab) {
+        const onScreen = isTurnOnScreen(turnId);
         if (ownerTab && !model.membersOf(ownerTab).includes(tab)) {
           const existingPanel = model.membersOf(ownerTab).find((entry) => !model.isMain(entry));
           if (!existingPanel) {
             model.detach(tab);
-            model.merge(tab.id, ownerTab.id);
+            model.merge(tab.id, ownerTab.id, { activate: onScreen });
           }
           render();
         }
-        if (isTurnOnScreen(turnId) && shownMembers().includes(tab)) {
+        if (onScreen && shownMembers().includes(tab)) {
           bindInstance(tab);
           await binding;
         }
@@ -2484,11 +2520,14 @@
       const existingPanel = model.membersOf(ownerTab).find((entry) => !model.isMain(entry));
       if (existingPanel) parkChatPanel(ownerTab, existingPanel);
       model.detach(tab);
-      model.merge(tab.id, ownerTab.id);
+      model.merge(tab.id, ownerTab.id, { activate: onScreen });
     }
     if (!onScreen) {
       render();
       return { open: false, sessionId: tab.id };
+    }
+    if (panelOpen.browser() && shownMembers().includes(tab) && loaded.browser === tab.id && collapsedPane !== tab.id) {
+      return { open: true, sessionId: tab.id };
     }
     if (collapsedPane === tab.id) collapsedPane = null;
     bindInstance(tab);
@@ -2523,7 +2562,6 @@
     }
     openKind(kind);
   }
-  $('bar-browser')?.addEventListener('click', () => toggleBarPanel('browser'));
   // Shows the browser beside the open chat (never closes it) and waits until its pages are in place.
   async function showBrowserBesideChat() {
     const { panel } = model.layout();
@@ -2532,7 +2570,6 @@
     await binding;
     return model.layout().panel?.kind === 'browser';
   }
-  $('bar-whiteboard')?.addEventListener('click', () => toggleBarPanel('whiteboard'));
   const sideTaken = () => home || shownMembers().some((tab) => !model.isMain(tab) && tab.kind !== 'browser');
   async function revealEditor(turnId) {
     if (panelOpen.editor()) return true;

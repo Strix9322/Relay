@@ -2761,13 +2761,25 @@ async function queueMessage() {
     setChatStatus(error?.message ?? 'That message could not be queued.');
   }
 }
-function withdrawQueued(turn, item, restore) {
+async function withdrawQueued(turn, item, restore) {
+  if (item.delivered) return;
+  const handed = Boolean(item.handed);
+  let cancelled = !handed;
+  if (handed && typeof aiService.unsteer === 'function') {
+    try { cancelled = Boolean(await aiService.unsteer(turn.id, item.token)); } catch { cancelled = false; }
+  }
+  if (item.delivered) return;
   item.row?.remove();
+  const at = turn.owner?.rows?.indexOf(item.row) ?? -1;
+  if (at >= 0) turn.owner.rows.splice(at, 1);
   turn.queue = (turn.queue ?? []).filter((entry) => entry !== item);
   if (restore) {
     promptField.value = promptField.value.trim() ? (promptField.value.trim() + '\n' + item.typed).trim() : item.typed;
     for (const file of item.files) addAttachment(file);
     promptField.focus();
+  }
+  if (handed && !cancelled) {
+    window.showToast?.('The running agent already received this message, so it may still take it into account.', { key: 'unsteer-' + item.token, kind: 'info', duration: 4000 });
   }
   updateComposer();
 }
@@ -2780,8 +2792,7 @@ function renderQueued(turn, item) {
   renderQueuedActions(turn, item);
   scrollChatToLatest();
 }
-// The small actions under the bubble, made here (before the page decorates the message): Send now, Copy, and, while the
-// agent does not have it yet, Delete and Edit.
+// The small actions under the bubble, made here (before the page decorates the message): Send now, Copy, Edit and Cancel.
 function renderQueuedActions(turn, item) {
   item.row.querySelector(':scope > .message-actions')?.remove();
   const bar = document.createElement('div');
@@ -2797,8 +2808,12 @@ function renderQueuedActions(turn, item) {
     stopActiveTurn();
     updateComposer();
   });
-  bar.append(now, actionButton('ph-copy', 'Copy', (button) => copyText(item.text, button)));
-  if (!item.handed) bar.append(actionButton('ph-trash', 'Delete', () => withdrawQueued(turn, item, false)), actionButton('ph-pencil-simple', 'Edit', () => withdrawQueued(turn, item, true)));
+  bar.append(
+    now,
+    actionButton('ph-copy', 'Copy', (button) => copyText(item.text, button)),
+    actionButton('ph-pencil-simple', 'Edit', () => { void withdrawQueued(turn, item, true); }),
+    actionButton('ph-x', 'Cancel queued message', () => { void withdrawQueued(turn, item, false); }),
+  );
   item.row.append(bar);
 }
 // Move a row next to a target, both in its live DOM container (the active chat or a side grid column) and in a detached `owner.rows` array.

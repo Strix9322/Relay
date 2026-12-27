@@ -78,6 +78,14 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   background: var(--workspace-bg, #0d0d0d);
   overflow: hidden;
 }
+.workspace:has(> #browser-panel:not([hidden])) {
+  margin-right: 0;
+  margin-bottom: 0;
+  height: calc(100dvh - var(--titlebar, 44px));
+  border-top-right-radius: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
 
 .sidebar {
   position: relative;
@@ -279,7 +287,7 @@ main:has(.chat-log:not([hidden])) {
 .browser-tabs-bar, .browser-address { display: flex; align-items: center; gap: 3px; padding: 5px 6px; border-bottom: 1px solid #303030; }
 .browser-tabs { display: flex; min-width: 0; max-width: 100%; overflow: auto; scrollbar-width: thin; gap: 3px; }
 .browser-tabs-bar .icon-button, .browser-address .icon-button { flex: none; width: 27px; height: 27px; font-size: 15px; }
-.browser-tab { display: flex; align-items: center; min-width: 92px; max-width: 170px; border-radius: 6px; color: #bbb; background: #202020; }
+.browser-tab { display: flex; align-items: center; min-width: 92px; max-width: 220px; border-radius: 6px; color: #bbb; background: #202020; }
 .browser-tab:has([aria-current='true']) { color: #fff; background: #303030; }
 .browser-tab-title { flex: 1; min-width: 0; padding: 4px 7px; border: 0; background: transparent; text-align: left; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .browser-tab .icon-button { width: 22px; height: 24px; font-size: 10px; }
@@ -303,7 +311,7 @@ main:has(.chat-log:not([hidden])) {
 .browser-empty i { font-size: 25px; color: #8d8d8d; margin-bottom: 8px; }
 .browser-empty strong { font-weight: 550; color: #eee; }
 @media (max-width: 880px) {
-  .browser-panel { position: absolute; grid-area: auto; z-index: 3; inset: 0 0 0 auto; }
+  .browser-panel { width: clamp(220px, 46vw, var(--browser-width, 46vw)); }
 }
 
 .terminal-header {
@@ -709,6 +717,10 @@ textarea::placeholder { color: #fff; opacity: 1; }
 
 @media (max-width: 680px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
+  .workspace:has(> .browser-panel:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(200px, 48vw); }
+  .workspace:has(> .browser-panel:not([hidden])) > .browser-panel { grid-area: 1 / 2; width: auto; }
+  body[data-solo="browser"] .workspace:has(> .browser-panel:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+  body[data-solo="browser"] .workspace:has(> .browser-panel:not([hidden])) > .browser-panel { grid-area: 1 / 1; width: auto; }
   .workspace:has(> .terminal-panel:not([hidden])) { grid-template-rows: minmax(0, 1fr) auto; }
   main { grid-area: 1 / 1; padding-block: 16px; }
   .terminal-panel { grid-area: 2 / 1; width: auto; height: var(--terminal-height, 46vh); border: 0; border-top: 1px solid #2d2d2d; }
@@ -1120,7 +1132,7 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { grid-template
 .stat { gap: 4px; }
 .stat i { font-size: 13px; }
 .context-ring { width: 11px; height: 11px; -webkit-mask: radial-gradient(circle, transparent 3px, #000 3.5px); mask: radial-gradient(circle, transparent 3px, #000 3.5px); }
-main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 4px; padding-bottom: 10px; }
+main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 1px; padding-bottom: 1px; }
 
 /* Attachments sit above the prompt; images show as thumbnails */
 .attachments { padding: 10px 12px 0; }
@@ -1205,8 +1217,9 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { row-gap: 4px;
 /* Multi-image gallery: large view plus a thumbnail strip */
 .generated-images.gallery { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: start; gap: 10px; max-width: 402px; }
 .generated-images.gallery figure { width: 100%; grid-column: 1; grid-row: 1; }
-.image-strip { grid-column: 2; display: grid; gap: 6px; max-height: 420px; overflow-y: auto; }
-.image-thumb { width: 60px; height: 60px; padding: 0; border: 2px solid transparent; border-radius: 10px; background: #111; overflow: hidden; }
+.image-strip { grid-column: 2; grid-row: 1; align-self: stretch; min-height: 0; contain: size; display: flex; flex-direction: column; gap: 6px; max-height: none; overflow-y: auto; scrollbar-width: none; }
+.image-strip::-webkit-scrollbar { display: none; }
+.image-thumb { flex: none; width: 60px; height: 60px; padding: 0; border: 2px solid transparent; border-radius: 10px; background: #111; overflow: hidden; }
 .image-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .image-thumb[aria-pressed='true'] { border-color: var(--accent); }
 
@@ -1666,7 +1679,7 @@ body:has(#editor-terminal-host .terminal-panel) #toggle-terminal { display: none
 .composer { margin-bottom: 34px; }
 main:has(.turn-stats:not([hidden])) .composer { margin-bottom: 0; }
 .composer .agent-mode {
-  position: absolute; top: calc(100% + 2px); right: 10px; min-height: 26px;
+  position: absolute; top: calc(100% + 2px); right: 10px; height: 26px; min-height: 26px; line-height: 1;
   background: transparent; color: var(--text-muted); font-size: 13px; cursor: pointer;
 }
 .composer:has(.limit-ring:not([hidden])) .agent-mode { right: 42px; }
@@ -1674,7 +1687,10 @@ main:has(.turn-stats:not([hidden])) .composer { margin-bottom: 0; }
 .composer .limit-ring { position: absolute; top: calc(100% + 2px); right: 10px; width: 26px; height: 26px; }
 .composer .limit-ring[hidden] { display: none; }
 /* Centred under the box: equal room on both sides for the folder picker (left) and the selector and ring (right). */
-main:has(.composer) .turn-stats { box-sizing: border-box; justify-content: safe center; padding: 3px var(--stats-pad, 150px) 0; clip-path: inset(0 var(--stats-pad, 150px)); }
+main:has(.composer) .turn-stats { box-sizing: border-box; justify-content: safe center; align-items: center; min-height: 26px; line-height: 1; padding: 0 var(--stats-pad, 150px); clip-path: inset(0 var(--stats-pad, 150px)); }
+main:has(.composer) .turn-stats .stat { line-height: 1; }
+main:has(.composer) .turn-stats .stat i { display: block; line-height: 1; }
+main:has(.composer[data-spacious-active]) .turn-stats { margin-top: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ---------- Whiteboard mode ---------- */
@@ -1772,7 +1788,7 @@ body[data-board='on']:not([data-chat='hidden']) #toasts { inset: 46px auto auto 
 /* The row under the composer (Auto, usage ring) needs only a little room; no extra gap below it. */
 .composer { margin-bottom: 30px; }
 main:has(.chat-log:not([hidden])) { padding-bottom: 4px; }
-main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { padding-bottom: 8px; }
+main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { padding-bottom: 1px; }
 
 /* The page view is a native layer above the interface, so with the browser open notifications stay over the chat. */
 body:has(#browser-panel:not([hidden])) #toasts { inset: 46px auto auto 12px; transform: none; width: min(460px, 40vw); }
@@ -2413,7 +2429,26 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .tray-arrow[data-direction='1'] { right: 0; border-radius: 0 12px 12px 0; background: linear-gradient(270deg, var(--surface-1) 35%, transparent); justify-items: end; padding-right: 12px; }
 
 /* A message waiting for the answer to finish */
-.chat-message.queued { opacity: .82; }
+.chat-message.queued { opacity: .92; }
+:root:root .chat-message.user.queued {
+  border: 1px dashed color-mix(in srgb, var(--text-muted, #9a9aa2) 55%, transparent);
+  background: transparent;
+}
+:root:root .chat-message.user.queued:has(.message-images, .message-files) {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+:root:root .chat-message.user.queued:has(.message-images, .message-files) .message-body {
+  border: 1px dashed color-mix(in srgb, var(--text-muted, #9a9aa2) 55%, transparent);
+  background: transparent;
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+:root:root .chat-message.user.queued :is(.message-images img, .message-files .file-card) {
+  border: 1px dashed color-mix(in srgb, var(--text-muted, #9a9aa2) 55%, transparent);
+  background: transparent;
+}
 
 /* Pictures stay in the text column, centred on the message bar, whatever their captions or credits say */
 .visual-stack { grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
@@ -2754,7 +2789,7 @@ main[data-tab='trajectory'] .chat-log { display: none; }
 
 /* Workspace picker: on the line under the composer, at the left (under the +), like the Plan selector at the right. */
 .composer .workspace-picker {
-  position: absolute; top: calc(100% + 2px); left: 10px; order: 0; max-width: 190px; min-height: 26px; padding: 0 8px;
+  position: absolute; top: calc(100% + 2px); left: 10px; order: 0; max-width: 190px; height: 26px; min-height: 26px; line-height: 1; padding: 0 8px;
   background: transparent; color: var(--text-muted); font-size: 13px; cursor: pointer;
 }
 .composer .workspace-picker:hover, .composer .workspace-picker:focus-visible, .composer .workspace-picker[aria-expanded='true'] { background: var(--surface-hover); color: #fff; }
@@ -3373,10 +3408,10 @@ main.compact-sources .chat-side-cards > .agents-dock:not([data-expanded]) { widt
    its height and the pane keeps room for it, so the chat pane never overflows into a scroll bar that cuts that row off.
    The chat log scrolls by itself; the pane around it never scrolls. */
 main:has(.chat-log:not([hidden])) { overflow: hidden; }
-main:has(.chat-log:not([hidden])) .turn-stats { min-height: 23px; }
-main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { padding-bottom: 0; }
-main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) { padding-bottom: 0; }
-/* Without the stats line the composer keeps the same place: its margin equals the 4px gap plus the 23px stats row. */
+main:has(.chat-log:not([hidden])) .turn-stats { min-height: 26px; }
+main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { padding-bottom: 1px; }
+main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) { padding-bottom: 1px; }
+/* Without the stats line the composer keeps the same place: its margin equals the 1px gap plus the 26px stats row. */
 main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) .composer { margin-bottom: 27px; }
 
 /* Voice mode button: only shown for the Claude, Codex and Antigravity harnesses (see voice-mode.js). */

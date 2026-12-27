@@ -1457,6 +1457,7 @@ function createCliAgents({ describeWidget } = {}) {
     let failure = '';
     let thinkingShown = false;
     let streamedThinkingThisMsg = false;
+    let streamedTextThisMsg = false;
     let claudeHasThought = false;
     let thoughtBuffer = '';
     let thoughtSent = 0;
@@ -1515,12 +1516,14 @@ function createCliAgents({ describeWidget } = {}) {
             recordUsage(streamingMessageId, inner.message?.usage);
             newMessage = true;
             streamedThinkingThisMsg = false;
+            streamedTextThisMsg = false;
             firstOutput ??= Date.now();
           }
           if (inner.type === 'message_delta') recordUsage(streamingMessageId, inner.usage);
           if (inner.type === 'content_block_delta' && inner.delta?.type === 'text_delta') {
             const text = (newMessage && content ? '\n\n' : '') + inner.delta.text;
             newMessage = false;
+            streamedTextThisMsg = true;
             content += text;
             progress(text);
           } else if (inner.type === 'content_block_delta' && inner.delta?.type === 'thinking_delta') {
@@ -1542,7 +1545,14 @@ function createCliAgents({ describeWidget } = {}) {
           }
         } else if (event.type === 'assistant' && !event.parent_tool_use_id) {
           recordUsage(event.message?.id ?? streamingMessageId, event.message?.usage);
-          for (const block of event.message?.content ?? []) {
+          for (const block of Array.isArray(event.message?.content) ? event.message.content : []) {
+            if (block.type === 'text' && block.text && !streamedTextThisMsg) {
+              const text = (newMessage && content ? '\n\n' : '') + block.text;
+              newMessage = false;
+              content += text;
+              progress(text);
+              continue;
+            }
             if (block.type === 'thinking' && block.thinking && !streamedThinkingThisMsg) {
               const clean = String(block.thinking).trim();
               if (clean) {
@@ -1580,7 +1590,7 @@ function createCliAgents({ describeWidget } = {}) {
             }
           }
         } else if (event.type === 'user') {
-          for (const block of event.message?.content ?? []) {
+          for (const block of Array.isArray(event.message?.content) ? event.message.content : []) {
             const tool = block.type === 'tool_result' ? tools.get(block.tool_use_id) : null;
             if (tool && !['TodoWrite', 'ToolSearch'].includes(tool.name)) record?.({ id: tool.id, tool: tool.name, input: tool.input, error: block.is_error,
               result: Array.isArray(block.content) ? block.content.map((part) => part.text ?? '').join('\n') : String(block.content ?? '') });
@@ -1606,10 +1616,24 @@ function createCliAgents({ describeWidget } = {}) {
           if (!canLive) { try { claudeChild?.stdin.end(); } catch { /* already closed */ } }
           usage = event.usage;
           modelUsage = event.modelUsage ?? modelUsage;
-          if (event.is_error) failure = String(event.result ?? event.subtype ?? 'Claude reported an error.');
+          if (event.is_error) {
+            const errs = Array.isArray(event.errors) ? event.errors.filter(Boolean).join('; ') : '';
+            failure = String(event.result || errs || event.subtype || 'Claude reported an error.');
+          }
           if (!content && typeof event.result === 'string' && !event.is_error) {
             content = event.result;
             progress(content);
+          }
+          if (!content && !failure) {
+            const errs = Array.isArray(event.errors) ? event.errors.filter(Boolean).join('; ') : '';
+            if (event.subtype && event.subtype !== 'success') failure = errs || `Claude ended with status: ${event.subtype}.`;
+            else if (event.stop_reason && !['end_turn', 'tool_use'].includes(event.stop_reason)) {
+              failure = `Claude stopped early (${event.stop_reason}${event.terminal_reason ? `: ${event.terminal_reason}` : ''}).`;
+            } else if (event.terminal_reason && event.terminal_reason !== 'completed') {
+              failure = `Claude stopped early (${event.terminal_reason}).`;
+            } else if (errs) {
+              failure = errs;
+            }
           }
           if (event.permission_denials?.length && !content) failure ||= `Claude Code was not allowed to use: ${[...new Set(event.permission_denials.map((denial) => denial.tool_name))].join(', ')}.`;
         }
@@ -1637,9 +1661,10 @@ function createCliAgents({ describeWidget } = {}) {
     } finally {
       if (!liveEntry) cleanupTempFiles(tempFiles);
     }
-    // A turn that ended well leaves its process waiting for the next message; one that failed or has unread steered input is closed.
+    // A turn that ended well leaves its process waiting for the next message; one that failed, has unread steered input, or returned nothing is closed.
     if (liveEntry && !liveEntry.dead) {
       if (signal.aborted || code !== 0 || failure || waiting.length) killLive(liveEntry);
+      else if (!content && !tools.size) killLive(liveEntry);
       else parkLive(liveEntry);
     }
     if (steering) steering.handler = null;

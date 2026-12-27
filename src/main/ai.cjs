@@ -1279,6 +1279,12 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     };
     try { return await running.steer(clean); } catch { return false; }
   });
+  contents.ipc.handle('ai:unsteer', (event, id, token) => {
+    if (!trusted(event) || typeof id !== 'string' || id.length > 64 || typeof token !== 'string' || !token) return false;
+    const running = active.get('chat:' + id);
+    if (!running?.unsteer) return false;
+    try { return Boolean(running.unsteer(token.slice(0, 64))); } catch { return false; }
+  });
 
   handleStream('imageRetry', async ({ generator, prompt, aspect, transparent, references, incognito }, signal) => {
     if (incognito === true) markPrivate();
@@ -1328,8 +1334,11 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     const addTrajectory = (entry) => trajectory.push({ at: Date.now(), ...entry });
     // A message the user writes while the AI works (see ollama:steer): the backend that is running takes it in at its
     // next step and calls ack when it has; the page then shows it as sent. If nobody takes it, the page sends it after the turn.
-    const steering = { handler: null, delivered: [], ack(message) { steering.delivered.push(message.content); report({ steered: message.token }); } };
-    if (running) running.steer = async (message) => (steering.handler ? Boolean(await steering.handler(message)) : false);
+    const steering = { handler: null, cancel: null, delivered: [], ack(message) { steering.delivered.push(message.content); report({ steered: message.token }); } };
+    if (running) {
+      running.steer = async (message) => (steering.handler ? Boolean(await steering.handler(message)) : false);
+      running.unsteer = (token) => (steering.cancel ? Boolean(steering.cancel(token)) : false);
+    }
     // Commands are a Code-mode feature: Chat mode never runs them, whatever the approval selector says.
     const commandsEnabled = mode !== 'chat' && !['ask', 'plan'].includes(commandMode);
     // Incognito also means: no saved memory, no CLI session files and no model output in logs.
@@ -2244,6 +2253,12 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       // that is running), or instead of finishing, when the model has nothing more to do.
       const steerQueue = [];
       steering.handler = async (message) => { steerQueue.push(message); return true; };
+      steering.cancel = (token) => {
+        const at = steerQueue.findIndex((entry) => entry.token === token);
+        if (at < 0) return false;
+        steerQueue.splice(at, 1);
+        return true;
+      };
       const takeSteers = () => {
         let taken = false;
         while (steerQueue.length) {

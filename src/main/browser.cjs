@@ -40,6 +40,50 @@ function attachBrowser(window, pagePath) {
   const downloads = createDownloads({ folder: () => app.getPath('downloads'), shell, send: (list) => { if (!contents.isDestroyed()) contents.send('browser:downloads', list); } });
   const sessions = new Map();
   let visibleSessionId = 'default';
+  // Hidden browser views live inside an unshown, non-focusable window so autofocus, scripts, and AI
+  // input in background tabs can never steal OS/keyboard focus from the active Relay tab.
+  let parkHost = null;
+  const viewHost = new WeakMap();
+  let aiActionDepth = 0;
+  let aiSavedAppFocus = false;
+  function getParkHost() {
+    if (window.isDestroyed()) return null;
+    if (parkHost && !parkHost.isDestroyed()) return parkHost;
+    parkHost = new BrowserWindow({
+      width: Math.max(320, bounds?.width || 1050),
+      height: Math.max(240, bounds?.height || 720),
+      show: false,
+      focusable: false,
+      skipTaskbar: true,
+    });
+    parkHost.on('closed', () => { parkHost = null; });
+    return parkHost;
+  }
+  function attachViewTo(item, targetWindow, nextBounds) {
+    const prev = viewHost.get(item);
+    if (prev && prev !== targetWindow && !prev.isDestroyed()) {
+      try { prev.contentView.removeChildView(item); } catch { /* already removed */ }
+    }
+    if (prev !== targetWindow && targetWindow && !targetWindow.isDestroyed()) {
+      targetWindow.contentView.addChildView(item);
+      viewHost.set(item, targetWindow);
+    }
+    if (nextBounds) item.setBounds(nextBounds);
+  }
+  function detachView(item) {
+    const prev = viewHost.get(item) ?? window;
+    viewHost.delete(item);
+    if (prev && !prev.isDestroyed()) {
+      try { prev.contentView.removeChildView(item); } catch { /* already removed */ }
+    }
+  }
+  function parkView(item) {
+    if (!item || item.webContents.isDestroyed()) return;
+    const host = getParkHost();
+    if (!host) return;
+    attachViewTo(item, host, { x: 0, y: 0, width: Math.max(320, bounds?.width || 1050), height: Math.max(240, bounds?.height || 720) });
+    item.setVisible(true);
+  }
   const pageState = createPageStateStore(path.join(app.getPath('userData'), 'browser-page-state.json'));
   const captureCode = buildCaptureScript();
   const restoringUntil = new WeakMap();
@@ -99,6 +143,7 @@ function attachBrowser(window, pagePath) {
   // wiped when the last of them closes. They are never saved with a chat, and the AI's browser tools refuse to use them.
   const privateTabs = new Set();
   const privateContents = new WeakSet();
+  const lastKnownPage = new WeakMap();
   let privatePartition = null;
   const privateJar = () => (privatePartition ??= 'relay-private-' + randomUUID().slice(0, 12));
   function wipePrivate() {
@@ -128,9 +173,11 @@ function attachBrowser(window, pagePath) {
     if (key === lastViewKey) return;
     lastViewKey = key;
     if (showMain) {
-      view.setBounds(bounds);
+      attachViewTo(view, window, bounds);
       view.setVisible(true);
-    } else view.setVisible(false);
+    } else {
+      parkView(view);
+    }
   }
 
   const AUDIBLE_HOLD_MS = 2500;
@@ -158,20 +205,54 @@ function attachBrowser(window, pagePath) {
       entry.active = false;
       entry.timer = setTimeout(() => {
         audibleHold.delete(id);
+        emitSessionAudio();
         state();
       }, AUDIBLE_HOLD_MS);
     }
     return true;
   }
 
+  let lastAudioKey = '';
+  function emitSessionAudio(force = false) {
+    let audible = false;
+    let mutedAny = false;
+    for (const [id, item] of tabs) {
+      if (!item || item.webContents.isDestroyed()) continue;
+      if (item.webContents.isAudioMuted()) mutedAny = true;
+      else if (isTabAudible(id, item)) audible = true;
+    }
+    const muted = !audible && mutedAny;
+    const key = `${audible ? 1 : 0}|${muted ? 1 : 0}`;
+    if (!force && key === lastAudioKey) return;
+    lastAudioKey = key;
+    if (!contents.isDestroyed()) contents.send('browser:session-audio', { sessionId, audible, muted });
+  }
+  function toggleSound() {
+    const playing = [];
+    const silenced = [];
+    for (const [id, item] of tabs) {
+      if (!item || item.webContents.isDestroyed()) continue;
+      if (item.webContents.isAudioMuted()) silenced.push(id);
+      else if (isTabAudible(id, item)) playing.push(id);
+    }
+    const targets = playing.length ? playing : silenced;
+    for (const id of targets) {
+      const item = tabs.get(id);
+      if (item && !item.webContents.isDestroyed()) item.webContents.setAudioMuted(playing.length > 0);
+    }
+    state();
+    emitSessionAudio(true);
+  }
   function state() {
     const page = view?.webContents;
     for (const id of [...audibleHold.keys()]) {
       if (!tabs.has(id)) clearAudibleHold(id);
     }
+    emitSessionAudio();
     if (sessionId !== visibleSessionId || contents.isDestroyed()) return;
     syncView();
     contents.send('browser:state', {
+      sessionId,
       url: browserUrl(page?.getURL()) ?? pending.get(activeTab)?.url ?? '',
       back: page?.navigationHistory.canGoBack(),
       forward: page?.navigationHistory.canGoForward(),
@@ -193,11 +274,23 @@ function attachBrowser(window, pagePath) {
     view = new WebContentsView({ webPreferences: {
       partition: privateTabs.has(activeTab) ? privateJar() : partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
     } });
-    view.setVisible(false);
-    if (!bounds) view.setBounds({ x: 0, y: 0, width: 1050, height: 720 });
-    window.contentView.addChildView(view);
+    const host = getParkHost();
+    if (host) {
+      attachViewTo(view, host, { x: 0, y: 0, width: Math.max(320, bounds?.width || 1050), height: Math.max(240, bounds?.height || 720) });
+      view.setVisible(true);
+    } else {
+      view.setVisible(false);
+      if (!bounds) view.setBounds({ x: 0, y: 0, width: 1050, height: 720 });
+      window.contentView.addChildView(view);
+      viewHost.set(view, window);
+    }
     tabs.set(activeTab, view);
     const page = view.webContents;
+    page.on('focus', () => {
+      if (aiActionDepth > 0 && aiSavedAppFocus && !contents.isDestroyed() && !window.isDestroyed() && window.isFocused()) {
+        contents.focus();
+      }
+    });
     if (privateTabs.has(activeTab)) privateContents.add(page);
     diagnostics.watchPage(page);
     prompts.watch(page);
@@ -249,6 +342,8 @@ function attachBrowser(window, pagePath) {
     }
     for (const event of ['did-navigate', 'did-navigate-in-page', 'did-start-loading']) {
       page.on(event, () => {
+        const liveUrl = browserUrl(page.getURL());
+        if (liveUrl) lastKnownPage.set(page, { url: liveUrl, title: page.getTitle() || liveUrl });
         if (view?.webContents === page) {
           links = [];
           controls = undefined;
@@ -286,6 +381,11 @@ function attachBrowser(window, pagePath) {
       }
     });
     page.on('render-process-gone', () => {
+      const ownerId = [...tabs.entries()].find(([, item]) => item?.webContents === page)?.[0];
+      const saved = lastKnownPage.get(page);
+      if (ownerId !== undefined && saved?.url && !pending.has(ownerId)) {
+        pending.set(ownerId, { url: saved.url, title: String(saved.title || saved.url).slice(0, 120) });
+      }
       if (view?.webContents !== page) return;
       links = [];
       if (!contents.isDestroyed()) contents.send('browser:state', { error: 'The browser page stopped. Open the address again.' });
@@ -566,7 +666,7 @@ function attachBrowser(window, pagePath) {
   function selectTab(id) {
     if (!tabs.has(id) || id === activeTab) return;
     void captureTab(activeTab);
-    view?.setVisible(false);
+    parkView(view);
     lastViewKey = '';
     activeTab = id;
     view = tabs.get(id);
@@ -592,7 +692,7 @@ function attachBrowser(window, pagePath) {
     if (!tabs.size) tabs.set(++nextTabId, null);
     if (id === activeTab) selectTab([...tabs.keys()].at(-1));
     if (item) {
-      window.contentView.removeChildView(item);
+      detachView(item);
       item.webContents.close();
     }
     if (privateTabs.delete(id) && !privateTabs.size) wipePrivate();
@@ -749,18 +849,83 @@ function attachBrowser(window, pagePath) {
     return { clicked: true, label: target.label, url: target.url };
   }
 
-  // Input events need the page to have keyboard focus, but taking it from the app moves the caret out of
-  // the chat box the person may be typing in. When the app had focus, it gets it back right after the action.
-  let focusBack = null;
-  function focusPage(page) {
-    const hadApp = !page.isFocused() && !contents.isDestroyed() && contents.isFocused();
-    page.focus();
-    if (!hadApp && !focusBack) return;
-    clearTimeout(focusBack);
-    focusBack = setTimeout(() => {
-      focusBack = null;
-      if (!contents.isDestroyed() && !window.isDestroyed() && window.isFocused()) contents.focus();
-    }, 120);
+  // Deliver AI pointer and keyboard events through the DevTools protocol so Electron never steals
+  // OS/app focus or moves the user's cursor out of the chat box while the AI works in the browser.
+  async function withDebugger(page, fn) {
+    const debug = page.debugger;
+    let attachedHere = false;
+    if (!debug.isAttached()) { debug.attach('1.3'); attachedHere = true; }
+    try { return await fn(debug); }
+    finally { if (attachedHere) { try { debug.detach(); } catch { /* already detached */ } } }
+  }
+  function cdpModifiers(mods = []) {
+    let mask = 0;
+    for (const mod of mods) {
+      if (mod === 'alt') mask |= 1;
+      else if (mod === 'control' || mod === 'ctrl') mask |= 2;
+      else if (mod === 'meta' || mod === 'command') mask |= 4;
+      else if (mod === 'shift') mask |= 8;
+    }
+    return mask;
+  }
+  const cdpKeys = {
+    Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+    Tab: { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 },
+    Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+    Backspace: { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 },
+    Delete: { key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 },
+    Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+    Up: { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 },
+    Down: { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 },
+    Left: { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 },
+    Right: { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 },
+    PageUp: { key: 'PageUp', code: 'PageUp', windowsVirtualKeyCode: 33 },
+    PageDown: { key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 },
+    Home: { key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 },
+    End: { key: 'End', code: 'End', windowsVirtualKeyCode: 35 },
+  };
+  async function insertTextNoFocus(page, text) {
+    try {
+      await withDebugger(page, (debug) => debug.sendCommand('Input.insertText', { text }));
+      return;
+    } catch { /* fall back to WebContents insertText without calling page.focus() */ }
+    await page.insertText(text);
+  }
+  async function sendKeyNoFocus(page, name, mods = []) {
+    const modMask = cdpModifiers(mods);
+    const printable = !mods.some((mod) => mod !== 'shift');
+    const meta = cdpKeys[name] ?? (name.length === 1 ? {
+      key: name,
+      code: /^[a-z]$/i.test(name) ? 'Key' + name.toUpperCase() : /^[0-9]$/.test(name) ? 'Digit' + name : '',
+      windowsVirtualKeyCode: name.toUpperCase().charCodeAt(0),
+      text: name,
+    } : null);
+    if (meta) {
+      const sendText = printable && Boolean(meta.text);
+      try {
+        await withDebugger(page, async (debug) => {
+          await debug.sendCommand('Input.dispatchKeyEvent', {
+            type: sendText ? 'keyDown' : 'rawKeyDown',
+            key: meta.key, code: meta.code,
+            windowsVirtualKeyCode: meta.windowsVirtualKeyCode,
+            nativeVirtualKeyCode: meta.windowsVirtualKeyCode,
+            modifiers: modMask,
+            ...(sendText ? { text: meta.text, unmodifiedText: meta.text } : {}),
+          });
+          await debug.sendCommand('Input.dispatchKeyEvent', {
+            type: 'keyUp',
+            key: meta.key, code: meta.code,
+            windowsVirtualKeyCode: meta.windowsVirtualKeyCode,
+            nativeVirtualKeyCode: meta.windowsVirtualKeyCode,
+            modifiers: modMask,
+          });
+        });
+        return;
+      } catch { /* fall back to sendInputEvent without calling page.focus() */ }
+    }
+    page.sendInputEvent({ type: 'keyDown', keyCode: name, modifiers: mods });
+    if (name.length === 1 && printable) page.sendInputEvent({ type: 'char', keyCode: name, modifiers: mods });
+    page.sendInputEvent({ type: 'keyUp', keyCode: name, modifiers: mods });
   }
 
   // ----- Pointer-level control: works on any element, like a person using the mouse. -----
@@ -978,12 +1143,24 @@ function attachBrowser(window, pagePath) {
     if (!['left', 'right', 'middle'].includes(button)) button = 'left';
     const glide = await showPointer(page, x, y, { click: true });
     await delay(glide + 90, undefined, { signal });
-    focusPage(page);
+    const px = Math.round(x), py = Math.round(y);
     const mods = (Array.isArray(modifiers) ? modifiers : []).map((mod) => String(mod).toLowerCase()).filter((mod) => ['shift', 'control', 'alt', 'meta'].includes(mod));
-    page.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), modifiers: mods });
-    for (let count = 1; count <= (double ? 2 : 1); count++) {
-      page.sendInputEvent({ type: 'mouseDown', x: Math.round(x), y: Math.round(y), button, clickCount: count, modifiers: mods });
-      page.sendInputEvent({ type: 'mouseUp', x: Math.round(x), y: Math.round(y), button, clickCount: count, modifiers: mods });
+    const btnMask = { left: 1, right: 2, middle: 4 }[button] ?? 1;
+    const modMask = cdpModifiers(mods);
+    try {
+      await withDebugger(page, async (debug) => {
+        await debug.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py, button: 'none', buttons: 0, modifiers: modMask });
+        for (let count = 1; count <= (double ? 2 : 1); count++) {
+          await debug.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x: px, y: py, button, buttons: btnMask, clickCount: count, modifiers: modMask });
+          await debug.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: px, y: py, button, buttons: 0, clickCount: count, modifiers: modMask });
+        }
+      });
+    } catch {
+      page.sendInputEvent({ type: 'mouseMove', x: px, y: py, modifiers: mods });
+      for (let count = 1; count <= (double ? 2 : 1); count++) {
+        page.sendInputEvent({ type: 'mouseDown', x: px, y: py, button, clickCount: count, modifiers: mods });
+        page.sendInputEvent({ type: 'mouseUp', x: px, y: py, button, clickCount: count, modifiers: mods });
+      }
     }
     controls = undefined;
     await delay(450, undefined, { signal });
@@ -1005,7 +1182,6 @@ function attachBrowser(window, pagePath) {
     [x, y] = pointInView(x, y);
     const glide = await showPointer(page, x, y);
     await delay(glide + 70, undefined, { signal });
-    focusPage(page);
     // A few intermediate moves, because menus and tooltips react to a moving pointer. The DevTools
     // protocol moves the pointer reliably even when the window is not focused.
     const debug = page.debugger;
@@ -1040,7 +1216,6 @@ function attachBrowser(window, pagePath) {
     const count = Math.max(4, Math.min(80, Number.isSafeInteger(steps) ? steps : 24));
     const glide = await showPointer(page, x1, y1, { ripple: false });
     await delay(glide + 110, undefined, { signal });
-    focusPage(page);
     const debug = page.debugger;
     let attachedHere = false;
     let intercepted = null;
@@ -1143,7 +1318,6 @@ function attachBrowser(window, pagePath) {
         signal?.throwIfAborted();
         const glide = await showPointer(page, path[0][0], path[0][1], { ripple: false, hold: 4000 });
         await delay(glide + 90, undefined, { signal });
-        focusPage(page);
         await mouse('mouseMoved', path[0][0], path[0][1], 0);
         await mouse('mousePressed', path[0][0], path[0][1], flag);
         const travel = Math.max(200, path.length * 14);
@@ -1307,8 +1481,7 @@ function attachBrowser(window, pagePath) {
 
   async function typeText(text, signal) {
     const { page } = activeView();
-    focusPage(page);
-    await page.insertText(text);
+    await insertTextNoFocus(page, text);
     await delay(150, undefined, { signal });
     return { typed: true, characters: text.length };
   }
@@ -1321,10 +1494,7 @@ function attachBrowser(window, pagePath) {
     const name = keyNames[String(key).toLowerCase().replace(/[\s_-]/g, '')] ?? (/^[a-z0-9]$/i.test(key) ? key : null);
     if (!name) throw new Error('Use Enter, Tab, Escape, Backspace, Delete, Space, arrows, PageUp, PageDown, Home, End or a single letter or digit.');
     const mods = (Array.isArray(modifiers) ? modifiers : []).map((mod) => String(mod).toLowerCase()).filter((mod) => ['shift', 'control', 'alt', 'meta'].includes(mod));
-    focusPage(page);
-    page.sendInputEvent({ type: 'keyDown', keyCode: name, modifiers: mods });
-    if (name.length === 1 && !mods.some((mod) => mod !== 'shift')) page.sendInputEvent({ type: 'char', keyCode: name, modifiers: mods });
-    page.sendInputEvent({ type: 'keyUp', keyCode: name, modifiers: mods });
+    await sendKeyNoFocus(page, name, mods);
     await delay(250, undefined, { signal });
     return { pressed: [...mods, name].join('+'), url: browserUrl(page.getURL()) };
   }
@@ -1376,12 +1546,10 @@ function attachBrowser(window, pagePath) {
       const chosen = await page.executeJavaScriptInIsolatedWorld(1001, [{ code: 'globalThis.relaySelectOption(' + JSON.stringify(text) + ')' }]);
       if (!chosen) throw new Error('That option is not in the list.');
     } else {
-      focusPage(page);
-      await page.insertText(text);
+      await insertTextNoFocus(page, text);
     }
     if (submit) {
-      page.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
-      page.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+      await sendKeyNoFocus(page, 'Enter');
     }
     controls = undefined;
     return { typed: true, field: target.label, submitted: Boolean(submit), url: target.url };
@@ -1447,7 +1615,7 @@ function attachBrowser(window, pagePath) {
     } + ')(' + JSON.stringify(text) + ')' }]);
     if (typeof ready === 'string') throw new Error(ready);
     checkPage();
-    if (!ready) await page.insertText(text);
+    if (!ready) await insertTextNoFocus(page, text);
     checkPage();
     const action = await page.executeJavaScriptInIsolatedWorld(1001, [{ code: '(' + function (expected) {
       const input = document.activeElement;
@@ -1475,9 +1643,7 @@ function attachBrowser(window, pagePath) {
     if (action === 'changed') throw new Error('The chat input changed before submission. Check the browser tab.');
     if (action === 'enter') {
       checkPage();
-      focusPage(page);
-      page.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
-      page.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+      await sendKeyNoFocus(page, 'Enter');
     }
     for (let attempt = 0; attempt < 12; attempt++) {
       await delay(150, undefined, { signal });
@@ -1522,7 +1688,7 @@ function attachBrowser(window, pagePath) {
   function restoreSessionData(saved, active, profile) {
     for (const item of tabs.values()) {
       if (!item) continue;
-      window.contentView.removeChildView(item);
+      detachView(item);
       item.webContents.close();
     }
     tabs.clear();
@@ -1590,9 +1756,11 @@ function attachBrowser(window, pagePath) {
   }
   function destroy() {
     for (const page of devtools.keys()) closeDevTools(page);
+    for (const entry of audibleHold.values()) if (entry.timer) clearTimeout(entry.timer);
+    audibleHold.clear();
     for (const item of tabs.values()) {
       if (item && !item.webContents.isDestroyed()) {
-        try { window.contentView.removeChildView(item); } catch { /* gone */ }
+        detachView(item);
         item.webContents.close();
       }
     }
@@ -1601,6 +1769,8 @@ function attachBrowser(window, pagePath) {
     privateTabs.clear();
     wipePrivate();
     view = null;
+    lastAudioKey = '0|0';
+    if (!contents.isDestroyed()) contents.send('browser:session-audio', { sessionId, audible: false, muted: false });
   }
   function applyExtensions() {
     return Promise.all([...tabs.values()].map((item) => (item && !item.webContents.isDestroyed() ? extensions.applyToPage(item.webContents) : null)));
@@ -1608,7 +1778,7 @@ function attachBrowser(window, pagePath) {
   return {
     get partition() { return partition; },
     get page() { return view?.webContents ?? null; },
-    syncView, state, loadPending, getSessionData, hasLivePages, restoreSessionData, handleTabs, destroy, captureTab, captureAll, applyExtensions,
+    syncView, state, toggleSound, loadPending, getSessionData, hasLivePages, restoreSessionData, handleTabs, destroy, captureTab, captureAll, applyExtensions,
     toggleDevTools, detachDevTools, dockDevTools, closeDevTools,
     open, prepare, read, follow, back, search, activePage, messageTarget, sendMessage, buttonTarget, clickButton, fieldTarget, typeField,
     privateActive: () => privateTabs.has(activeTab),
@@ -1726,7 +1896,8 @@ function attachBrowser(window, pagePath) {
     if (action === 'get') return getSession(sessionId).getSessionData();
     if (action === 'restore') { getSession(sessionId).restoreSessionData(saved, active, profile); }
   });
-  handle('tabs', (req) => getSession().handleTabs(req));
+  handle('tabs', (req) => getSession(req?.sessionId || visibleSessionId).handleTabs(req));
+  handle('toggleSound', (sessionId) => getSession(sessionId || visibleSessionId).toggleSound());
   handle('navigation', (action) => {
     const current = getSession();
     const page = current.page;
@@ -1799,7 +1970,24 @@ function attachBrowser(window, pagePath) {
     pageState.flushSync();
     for (const entry of sessions.values()) entry.destroy();
     sessions.clear();
+    if (parkHost && !parkHost.isDestroyed()) { parkHost.destroy(); parkHost = null; }
   });
+  const aiFocusMethods = new Set(['open', 'prepare', 'follow', 'back', 'forward', 'reload', 'search', 'clickButton', 'typeField', 'sendMessage', 'clickAt', 'hover', 'drag', 'draw', 'typeText', 'pressKey', 'scroll', 'runScript', 'tabAction', 'screenshot']);
+  function withAiFocusGuard(result) {
+    if (!result?.then) return result;
+    if (aiActionDepth === 0) aiSavedAppFocus = !contents.isDestroyed() && !window.isDestroyed() && window.isFocused() && contents.isFocused();
+    aiActionDepth++;
+    const release = () => {
+      aiActionDepth = Math.max(0, aiActionDepth - 1);
+      if (aiActionDepth === 0) {
+        if (aiSavedAppFocus && !contents.isDestroyed() && !window.isDestroyed() && window.isFocused() && !contents.isFocused()) {
+          contents.focus();
+        }
+        aiSavedAppFocus = false;
+      }
+    };
+    return result.then((value) => { release(); return value; }, (error) => { release(); throw error; });
+  }
   // The AI's way in. A device of the local network is open to the AI only after the user allowed that host (until Relay closes).
   const allowedHosts = new Set();
   const localHost = (url) => (isNetworkUrl(url) ? new URL(url).hostname : null);
@@ -1826,7 +2014,8 @@ function attachBrowser(window, pagePath) {
           if (['messageTarget', 'buttonTarget', 'fieldTarget'].includes(method)) throw error;
           return Promise.reject(error);
         }
-        const result = current[method](...args);
+        const rawResult = current[method](...args);
+        const result = aiFocusMethods.has(method) ? withAiFocusGuard(rawResult) : rawResult;
         // A redirect, a link or the history may have led there: its title and content stay with the user.
         return result?.then ? result.then((value) => {
           if (method === 'tabAction') return { ...value, tabs: value.tabs.map((tab) => (needsConsent(tab.url) ? { ...tab, url: '', title: 'Local network page' } : tab)) };
