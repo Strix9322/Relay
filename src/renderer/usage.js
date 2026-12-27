@@ -316,11 +316,21 @@ async function showCreditsRing(provider, version) {
     const cached = balanceCache.get(provider);
     if (cached && Date.now() - cached.at < 20000) balance = cached.value;
     else {
+      // The last known credit is shown while the fresh one is read.
+      const kept = limitCache.get('credit:' + provider);
+      if (kept) paintCreditsRing(provider, supported, kept);
       balance = await providersApi.balance(provider).catch(() => null);
       balanceCache.set(provider, { at: Date.now(), value: balance });
+      if (balance && !balance.error) keepLimits('credit:' + provider, balance);
+      else if (!balance && kept) balance = kept;
     }
   }
   if (version !== ringVersion) return;
+  paintCreditsRing(provider, supported, balance);
+}
+
+function paintCreditsRing(provider, supported, balance) {
+  const name = providerInfo[provider]?.name ?? provider;
   if (!supported || !balance || balance.error || !Number.isFinite(balance.amount)) {
     ringInfo = { provider, info: { windows: [], live: true, note: !supported
       ? `${name} does not let Relay read the remaining credit. Check it on the provider's billing page.`
@@ -353,6 +363,25 @@ async function showCreditsRing(provider, version) {
   limitRing.dataset.level = balance.amount < 0.5 ? 'high' : balance.amount < 2 && limitLevel(left) === 'low' ? 'mid' : limitLevel(left);
   limitRing.title = detail;
   limitRing.setAttribute('aria-label', detail);
+}
+
+// The last limits of every provider are kept (also between starts): a chat shows its ring at once when it is opened,
+// and the fresh numbers replace them when they arrive.
+const limitCacheKey = 'relay-limits.v1';
+const limitCache = (() => {
+  try { return new Map(Object.entries(JSON.parse(localStorage.getItem(limitCacheKey)) ?? {})); } catch { return new Map(); }
+})();
+function keepLimits(provider, info) {
+  limitCache.set(provider, info);
+  try { localStorage.setItem(limitCacheKey, JSON.stringify(Object.fromEntries(limitCache))); } catch { /* kept until Relay closes */ }
+}
+// A kept window that has reset since is empty again, and whatever was "reached" then is not known to be now.
+function keptLimits(provider) {
+  const info = limitCache.get(provider);
+  if (!info?.windows) return info ?? null;
+  const past = (window) => window.resetsAt && window.resetsAt <= Date.now();
+  if (!info.windows.some(past)) return info;
+  return { ...info, reached: undefined, windows: info.windows.map((window) => past(window) ? { ...window, usedPercent: 0, status: undefined, resetsAt: null } : window) };
 }
 
 // Right after the start the saved model counts, not the stand-in (Ollama) that is selected until it is restored.
@@ -405,7 +434,7 @@ async function refreshLimitRing() {
     const used = last?.contextTokens && windowSize ? Math.max(0, Math.min(100, Math.round(100 * last.contextTokens / windowSize))) : 0;
     const detail = last?.contextTokens && windowSize
       ? `Context window: ${100 - used}% left (${compact.format(Math.max(0, windowSize - last.contextTokens))} of ${compact.format(windowSize)} tokens)`
-      : 'Context window: 100% left';
+      : windowSize ? 'Context window: 100% left' : 'Context window: size not reported by the provider';
     ringInfo = { provider, info: { windows: [{ label: 'Context window', usedPercent: used, resetsAt: null }], live: true,
       note: `${detail}. ${providerInfo[provider]?.name ?? provider} does not report plan usage limits to Relay.` } };
     if (limitPopover.matches(':popover-open')) renderLimitPopover();
@@ -416,9 +445,17 @@ async function refreshLimitRing() {
     limitRing.setAttribute('aria-label', detail);
     return;
   }
+  const kept = keptLimits(provider);
+  if (kept) paintPlanRing(provider, ringModelName, kept);
   let info;
   try { info = await agentsApi.limits(provider); } catch { info = null; }
+  if (info) keepLimits(provider, info);
   if (version !== ringVersion) return;
+  // A read that failed leaves what is shown.
+  if (info || !kept) paintPlanRing(provider, ringModelName, info);
+}
+
+function paintPlanRing(provider, ringModelName, info) {
   const allWindows = info?.windows ?? [];
   const own = provider === 'antigravity' ? antigravityGroupFor(allWindows, ringModelName) : allWindows;
   const activeGroup = provider === 'antigravity' ? (own[0]?.group ?? '') : '';

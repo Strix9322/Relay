@@ -532,7 +532,7 @@ function branchFromRow(row) {
   const copy = history.slice(0, index + 1).map((entry) => structuredClone(entry));
   const title = currentConversation.title.replace(/ \(branch\)$/, '') + ' (branch)';
   const branch = { title, updatedAt: Date.now(), mode: scope, project: currentConversation.project, codeMode: agentMode.value,
-    assignedModel: currentConversation.assignedModel, messages: scope === 'code' ? copy : [], chatMessages: scope === 'chat' ? copy : [] };
+    assignedModel: currentConversation.assignedModel, effort: { ...currentConversation.effort }, messages: scope === 'code' ? copy : [], chatMessages: scope === 'chat' ? copy : [] };
   selectConversation(branch);
   window.showToast?.('Branched into a new conversation.', { key: 'branch', kind: 'info', duration: 3000 });
 }
@@ -698,6 +698,7 @@ function convMetaKey(entry, active) {
     entry.project || '',
     entry.boardId || '',
     entry.assignedModel?.model || '',
+    entry.effort ? JSON.stringify(entry.effort) : '',
     entry.resultsPanelOpen ?? '',
     entry.contextPanelOpen ?? '',
     msgs.length,
@@ -810,6 +811,7 @@ function serializeConversationEntry(entry, active, sources) {
     id: entry.id ??= crypto.randomUUID(),
     browser: entry.browser,
     assignedModel: entry.assignedModel,
+    ...(entry.effort && { effort: entry.effort }),
     edited: entry.edited, changedFiles: entry.changedFiles, changesBase: entry.changesBase,
     title: savedTitle, project: entry.project, updatedAt: entry.updatedAt, boardId: entry.boardId, todos: entry.todos, codeDeclined: entry.codeDeclined,
     originDevice: conversationDevice(entry),
@@ -920,7 +922,11 @@ window.addEventListener('beforeunload', saveConversationsSync);
 // that wrote its last reply. Only a model that can be used right now counts.
 window.restoreConversationModel = (conversation = currentConversation) => {
   const remembered = rememberedModel(conversation);
-  if (!remembered || typeof chooseModel !== 'function' || (remembered.model === selectedModel && remembered.provider === selectedProvider)) return;
+  // The same model still has to take this chat's own effort level.
+  if (!remembered || typeof chooseModel !== 'function' || (remembered.model === selectedModel && remembered.provider === selectedProvider)) {
+    if (selectedModel && typeof refreshThinking === 'function') void refreshThinking();
+    return;
+  }
   window.relayRestoringModel = true;
   try { chooseModel(remembered.model, remembered.provider); } finally { window.relayRestoringModel = false; }
 };
@@ -940,9 +946,9 @@ function rememberedModel(conversation) {
 function selectConversation(conversation) {
   if (conversation === currentConversation) return;
   stopChatVideo();
-  // A reply running in the chat on screen keeps going in the background. Only a message that is still being
-  // prepared (not on screen yet) or an image flow has to finish first.
-  if (activeTurn && (!activeTurn.response || activeTurn.waitingForCompaction || activeTurn.imageRetry || activeTurn.imageFlow)) return;
+  // A reply running in the chat on screen keeps going in the background, also while it waits for a compaction. Only a
+  // message that is still being prepared (not on screen yet) or an image flow has to finish first.
+  if (activeTurn && (!activeTurn.response || activeTurn.imageRetry || activeTurn.imageFlow)) return;
   const leaving = currentConversation;
   // A chat that never had a model chosen keeps the one on screen when it is left.
   if (selectedModel) leaving.assignedModel ??= { provider: selectedProvider, model: selectedModel };
@@ -1035,7 +1041,7 @@ function selectConversation(conversation) {
     window.relayRestoringModel = true;
     try { chooseModel(remembered.model, remembered.provider); } finally { window.relayRestoringModel = false; }
     conversation.assignedModel = remembered;
-  }
+  } else if (selectedModel) void refreshThinking();
   // Back in a chat that is still answering: pick up its turn again.
   conversation.unread = false;
   rememberMode(conversation);
@@ -1360,6 +1366,17 @@ function appendCompactDivider(note, scope = composer.dataset.mode, before = null
   if (before?.parentNode === chatLog) before.before(row);
   else chatLog.append(row);
   syncChatScrollPosition();
+  return row;
+}
+
+// The same divider for a chat that is not on screen: it goes into the rows that chat keeps.
+function keepCompactDivider(owner, note, scope, before) {
+  if (!owner.rows) return; // drawn from the saved history when the chat is opened
+  const row = appendCompactDivider(note, scope);
+  row.remove();
+  const at = owner.rows.indexOf(before);
+  owner.rows.splice(at < 0 ? owner.rows.length : at, 0, row);
+  if (before?.parentNode) before.before(row); // shown in a side column
 }
 
 const compactingByConv = new Map(); // conversation -> { token, startedAt }
@@ -1472,10 +1489,10 @@ async function summarizeContext(owner, scope, { auto, focus }) {
     target.push({ role: 'assistant', content, compact: true, compactNote: note, label: 'Context summary' });
     // The ring and counters follow the new, smaller context until the next reply measures it for real.
     if (last) last.usage = { ...last.usage, contextTokens: after };
-    if (owner === currentConversation) {
-      const waiting = owner.turn?.waitingForCompaction && owner.turn;
-      appendCompactDivider(note, scope, waiting?.handoff ?? waiting?.user?.row);
-    }
+    const waiting = owner.turn?.waitingForCompaction && owner.turn;
+    const next = waiting?.handoff ?? waiting?.user?.row;
+    if (owner === currentConversation) appendCompactDivider(note, scope, next);
+    else keepCompactDivider(owner, note, scope, next);
     owner.updatedAt = Date.now();
     dirtyConversations.add(owner);
     saveConversations();
@@ -2523,6 +2540,8 @@ aiService.onTool((id, action) => {
       card.append(icon, label, operation, document.createElement('small'));
       activity.append(card);
       cards.set(id, card);
+      card.dataset.tool = name;
+      tuckStep(card);
     }
     card.lastChild.textContent = status;
     card.dataset.status = status;
@@ -2554,7 +2573,9 @@ aiService.onTool((id, action) => {
       turn.runningCommandCard.remove();
       turn.runningCommandCard = null;
     }
-    activity.append(commandOutputRow(action.command));
+    const output = commandOutputRow(action.command);
+    activity.append(output);
+    tuckStep(output);
     const tool = action.command.text.startsWith('[VM] ') ? 'VM' : 'Shell';
     const status = action.command.exit == null || action.command.exit === 0 ? 'Ran Command' : 'Command Failed';
     setActivityLine(turn, action.label ?? `Using ${tool} · ${status}`);
@@ -2590,7 +2611,9 @@ aiService.onTool((id, action) => {
     const text = String(action.label ?? '');
     // A progress event without a label is not a step: it would only add an empty row with a lone dot.
     if (!text.trim() && !action.command && !action.url) return;
-    const last = activity.lastElementChild;
+    const end = activity.lastElementChild;
+    const group = end?.classList.contains('step-group') ? end : null;
+    const last = group ? group.querySelector('.step-group-list').lastElementChild : end;
     // Identical steps in a row (eight edits of the same file) become one row with a counter.
     if (!action.generatedImageId && last?.classList.contains('step-row') && last.dataset.label === text) {
       const count = Number(last.dataset.count || 1) + 1;
@@ -2603,6 +2626,7 @@ aiService.onTool((id, action) => {
       }
       badge.textContent = '×' + count;
       addStepDelta(last, action.delta);
+      if (group) updateStepGroup(group);
     } else {
       if (action.generatedImageId && action.imagePrompt) {
         const promptEl = promptRow(String(action.imagePrompt));
@@ -2613,7 +2637,7 @@ aiService.onTool((id, action) => {
       if (action.generatedImageId) row.dataset.generatedImageId = action.generatedImageId;
       activity.append(row);
       addStepDelta(row, action.delta);
-      tuckComputerStep(row);
+      tuckStep(row);
     }
     setActivityLine(turn, action.label);
   }
@@ -2777,16 +2801,40 @@ function renderQueuedActions(turn, item) {
   if (!item.handed) bar.append(actionButton('ph-trash', 'Delete', () => withdrawQueued(turn, item, false)), actionButton('ph-pencil-simple', 'Edit', () => withdrawQueued(turn, item, true)));
   item.row.append(bar);
 }
+// Move a row next to a target, both in its live DOM container (the active chat or a side grid column) and in a detached `owner.rows` array.
+function placeRow(owner, row, target, position) {
+  if (!row || !target || row === target) return;
+  if (target.parentNode) {
+    if (position === 'before') target.before(row);
+    else target.after(row);
+  }
+  const rows = owner?.rows;
+  if (Array.isArray(rows)) {
+    const targetAt = rows.indexOf(target);
+    if (targetAt >= 0) {
+      const oldAt = rows.indexOf(row);
+      if (oldAt >= 0) rows.splice(oldAt, 1);
+      const insertAt = rows.indexOf(target) + (position === 'before' ? 0 : 1);
+      rows.splice(insertAt, 0, row);
+    }
+  }
+}
 // The agent took the message in: it is a normal message now, and part of the conversation history.
 function onSteered(turn, token) {
   const item = (turn.queue ?? []).find((entry) => entry.token === token);
   if (!item || item.delivered) return;
   // Taken in: the bubble moves up under the previous message (after the ones taken in before it), not staying below the answer.
-  const earlier = (turn.queue ?? []).filter((entry) => entry.delivered && entry.row?.isConnected).at(-1);
-  // (A resumed message has no user bubble of its own: the one before its reply is the anchor.)
-  const anchor = earlier?.row ?? turn.user?.row ?? turn.user ?? turn.response?.row?.previousElementSibling;
+  const owner = turn.owner;
+  const inContainer = (node) => Boolean(node && (node.parentNode || owner?.rows?.includes(node)));
+  const earlier = (turn.queue ?? []).filter((entry) => entry.delivered && entry.row !== item.row && inContainer(entry.row)).at(-1);
+  // (A resumed message has no user bubble of its own: it goes right before its reply.)
+  const userRow = turn.user?.row ?? turn.user ?? null;
+  const anchor = earlier?.row ?? (inContainer(userRow) ? userRow : null);
   item.delivered = true;
-  if (item.row && anchor?.after) anchor.after(item.row);
+  if (item.row) {
+    if (anchor) placeRow(owner, item.row, anchor, 'after');
+    else if (turn.response?.row) placeRow(owner, item.row, turn.response.row, 'before');
+  }
   item.row?.classList.remove('queued');
   item.row?.querySelector(':scope > .message-actions')?.remove();
   if (typeof syncChatScrollPosition === 'function' && turn === activeTurn) syncChatScrollPosition();
@@ -2975,7 +3023,7 @@ async function submitPrompt(options) {
       turn.workStatus.append(turn.workDots, turn.workTime);
       turn.response.body.before(turn.workStatus);
     }
-    const settings = { ...settingsForTurn(model, mode, parsed.text, provider), commandMode: agentMode.value };
+    const settings = { ...settingsForTurn(model, mode, parsed.text, provider, owner), commandMode: agentMode.value };
     // Every model shows its "Thinking…" row at once; some send their first thought late, some never do.
     const showThinking = () => {
       if (settings.thinking === 'off') turn.thinkingOff = true;
@@ -3009,9 +3057,12 @@ async function submitPrompt(options) {
       updateWorkStatus(turn);
       showThinking();
     }
-    await hydrateImages(modelHistory(history));
+    // Another chat may be on screen by now (the wait for a compaction, pictures read from disk), and `history` then
+    // holds that chat: the message is sent with what its own chat said.
+    const own = liveHistory();
+    await hydrateImages(modelHistory(own));
     // Also hydrate the latest assistant turn's generated images so the model can inspect/compare them on follow-up turns.
-    const latestGeneratedMsg = modelHistory(history).findLast((message) => message.role === 'assistant' && message.generatedImages?.length);
+    const latestGeneratedMsg = modelHistory(own).findLast((message) => message.role === 'assistant' && message.generatedImages?.length);
     let latestGeneratedData = null;
     if (latestGeneratedMsg) {
       const resolved = await Promise.all(latestGeneratedMsg.generatedImages.slice(0, 4).map(async (image) => {
@@ -3030,8 +3081,8 @@ async function submitPrompt(options) {
       restoreDraft('');
       return;
     }
-    if (mode !== 'chat' && !owner.incognito) settings.editor = window.relayEditor?.context?.();
-    settings.whiteboard = owner.incognito ? undefined : window.relayBoard?.beginTurn(turn.id, history.findLast(message => message.boardObservation)?.boardObservation);
+    if (mode !== 'chat' && !owner.incognito && shown()) settings.editor = window.relayEditor?.context?.();
+    settings.whiteboard = owner.incognito || !shown() ? undefined : window.relayBoard?.beginTurn(turn.id, own.findLast(message => message.boardObservation)?.boardObservation);
     if (owner.incognito) Object.assign(settings, { incognito: true, memory: [], autoMemory: false });
     // Old Relay versions appended a hidden board image after the user's attachments.
     const forModel = ({ boardObservation, boardImage, replyTo, hidden, generatedImages: _gen, ...message }, original) => {
@@ -3047,7 +3098,7 @@ async function submitPrompt(options) {
     settings.codeSuggest = mode === 'chat' && !owner.incognito && !owner.codeDeclined;
     // Tool results of an attempt that ended without a reply go with this message.
     if (!resume && owner.pendingToolLog?.length) outgoing.toolLog = owner.pendingToolLog;
-    const result = await aiService.chat({ id: turn.id, model, mode: owner.incognito ? 'chat' : mode, provider, fromMobile: Boolean(options?.fromMobile), messages: [...modelHistory(history), ...(outgoing ? [outgoing] : [])].map((message, index, all) => forModel(index === all.length - 1 ? message : { ...message, audio: undefined }, message)), settings });
+    const result = await aiService.chat({ id: turn.id, model, mode: owner.incognito ? 'chat' : mode, provider, fromMobile: Boolean(options?.fromMobile), messages: [...modelHistory(own), ...(outgoing ? [outgoing] : [])].map((message, index, all) => forModel(index === all.length - 1 ? message : { ...message, audio: undefined }, message)), settings });
     // Code mode was accepted before the model answered: this turn is withdrawn and the same message is sent again in Code.
     if (result.codeRestart && !resume && !turn.stopRequested && shown()) {
       turn.codeRestart = true;
@@ -3237,7 +3288,11 @@ async function submitPrompt(options) {
     } else if (turn.queue?.some((item) => !item.delivered)) {
       // Another chat is on screen: the messages the agent did not take in become the draft of this one.
       const waiting = turn.queue.filter((item) => !item.delivered);
-      for (const item of waiting) item.row?.remove();
+      for (const item of waiting) {
+        item.row?.remove();
+        const at = owner.rows?.indexOf(item.row) ?? -1;
+        if (at >= 0) owner.rows.splice(at, 1);
+      }
       (owner.drafts ??= {})[mode === 'chat' ? 'chat' : 'code'] = waiting.map((item) => item.typed).filter(Boolean).join('\n');
     } else if (!turn.stopRequested) {
       // Finished while another chat was on screen: it gets a blue dot in the list.

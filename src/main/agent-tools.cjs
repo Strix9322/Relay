@@ -209,8 +209,9 @@ function normalizeQuestions(args) {
 function wakeupTools() {
   return [
     tool('schedule_wakeup', 'Have Relay start you again in this chat later: once after minutes, or every minutes with repeat true (monitoring, such as "check the printer every 5 minutes"). Each time you get a message with your prompt and do that task. Call cancel_wakeup with the id once it is no longer needed (the print or job finished). Never wait or sleep inside a command for this; end your reply after scheduling.', { minutes: { type: 'number' }, prompt: string, repeat: { type: 'boolean' }, label: string }, ['minutes', 'prompt']),
-    tool('wait_for_process', 'Have Relay wake you in this chat when a background process started with start_process ends; you then get its exit code and last output. End your reply after calling it (say what you are waiting for) instead of polling process_output.', { id: string, prompt: string }, ['id']),
-    tool('cancel_wakeup', 'Stop a wake-up set with schedule_wakeup or wait_for_process.', { id: string }, ['id']),
+    tool('wait_for_command', 'Run a shell command in the background and have Relay wake you in this chat with its output when it finishes, when its output matches until (regex or text), or after timeout_minutes. End your reply after calling it (say what you are waiting for) instead of polling or sleeping.', { command: string, prompt: string, label: string, until: string, timeout_minutes: { type: 'number' } }, ['command']),
+    tool('wait_for_process', 'Have Relay wake you in this chat when a background process started with start_process ends (or when its output matches until); you then get its exit code and last output. End your reply after calling it (say what you are waiting for) instead of polling process_output.', { id: string, prompt: string, label: string, until: string }, ['id']),
+    tool('cancel_wakeup', 'Stop a wake-up set with schedule_wakeup, wait_for_command, or wait_for_process.', { id: string }, ['id']),
   ];
 }
 
@@ -469,6 +470,34 @@ async function runTool(call, context) {
       report({ wakeup: { id, kind: 'timer', minutes, repeat, prompt, label }, label: `Using Schedule · ${repeat ? 'Every' : 'In'} ${minutesText(minutes)} · ${label}` });
       return { scheduled: true, id, repeat, minutes, note: 'Relay will start you again in this chat' + (repeat ? ' every ' + minutesText(minutes) : ' in ' + minutesText(minutes)) + '. End your reply now.' };
     }
+    if (name === 'wait_for_command') {
+      if (mode === 'chat' || ['ask', 'plan'].includes(commandMode)) return { error: 'Shell commands cannot be run in this mode. Switch to Code mode (Auto or Review) first.' };
+      const command = typeof args.command === 'string' ? args.command.trim() : '';
+      if (!command || command.length > 2000 || command.includes('\0')) return { error: 'Enter a command up to 2000 characters.' };
+      if (browser && webPolicy !== 'off' && /(?:^|[\s;&|"'\\\/])(?:msedge|chrome|firefox|brave|opera|vivaldi)(?:\.exe)?\b|start-process\s+["']?(?:https?:|msedge|chrome|firefox)|(?:^|[\s;&|])(?:start|explorer|xdg-open|open)\s+["']?https?:/i.test(command)) {
+        return { error: 'Do not open an outside browser. Use the Relay browser panel.' };
+      }
+      if (/SendKeys|SendInput|keybd_event|mouse_event|SetCursorPos|AppActivate|user32(?:\.dll)?|System\.Windows\.Forms\.(?:Cursor|SendKeys)|UIAutomation|xdotool|ydotool|pyautogui|pynput|AutoHotkey|nircmd/i.test(command)) {
+        return { error: 'Controlling the mouse, keyboard or windows from a command is not allowed. Use the relay_computer tool, which asks the user for permission first.' };
+      }
+      const root = workspace?.root || require('electron').app.getPath('home') || process.cwd();
+      if (commandMode !== 'auto' && !await approve({ title: 'Approve background command', subject: root,
+        description: `Run this ${shellName} command in the background and wake the chat with its output?`, preview: command })) return { denied: true };
+      signal?.throwIfAborted();
+      const label = (String(args.label ?? '').trim() || command).replace(/\s+/g, ' ').slice(0, 80);
+      const until = typeof args.until === 'string' ? args.until.trim().slice(0, 300) : '';
+      const rawTimeout = args.timeout_minutes === undefined || args.timeout_minutes === null ? null : Number(args.timeout_minutes);
+      if (rawTimeout !== null && (!Number.isFinite(rawTimeout) || rawTimeout < 0.5 || rawTimeout > 1440)) return { error: 'timeout_minutes must be between 0.5 and 1440.' };
+      const processes = require('./processes.cjs');
+      const started = processes.start({ command, name: label, cwd: root });
+      const id = 'w' + require('node:crypto').randomUUID().slice(0, 8);
+      const prompt = String(args.prompt ?? '').trim().slice(0, 2000);
+      report({
+        wakeup: { id, kind: 'command', processId: started.id, command: started.command, label, prompt, ...(until && { until }), ...(rawTimeout !== null && { timeoutMinutes: rawTimeout }) },
+        label: 'Using Shell · Waiting for ' + label,
+      });
+      return { waiting: true, id, process_id: started.id, command: started.command, note: 'Relay will wake you in this chat when ' + label + (until ? ` prints output matching "${until}" or ends` : ' ends') + '. End your reply now.' };
+    }
     if (name === 'wait_for_process') {
       const processes = require('./processes.cjs');
       const item = processes.list().find((entry) => entry.id === String(args.id ?? ''));
@@ -478,9 +507,11 @@ async function runTool(call, context) {
         return { already_ended: true, status: done.status, exit_code: done.exitCode, output: done.text };
       }
       const id = 'w' + require('node:crypto').randomUUID().slice(0, 8);
+      const label = (String(args.label ?? '').trim() || item.name).replace(/\s+/g, ' ').slice(0, 80);
+      const until = typeof args.until === 'string' ? args.until.trim().slice(0, 300) : '';
       const prompt = String(args.prompt ?? '').trim().slice(0, 2000);
-      report({ wakeup: { id, kind: 'process', processId: item.id, command: item.name, prompt }, label: 'Using Shell · Waiting for ' + item.name });
-      return { waiting: true, id, note: 'Relay will wake you in this chat when ' + item.name + ' ends. End your reply now.' };
+      report({ wakeup: { id, kind: 'process', processId: item.id, command: item.name, label, prompt, ...(until && { until }) }, label: 'Using Shell · Waiting for ' + label });
+      return { waiting: true, id, note: 'Relay will wake you in this chat when ' + label + (until ? ` prints output matching "${until}" or ends` : ' ends') + '. End your reply now.' };
     }
     if (name === 'cancel_wakeup') {
       const id = String(args.id ?? '').trim();

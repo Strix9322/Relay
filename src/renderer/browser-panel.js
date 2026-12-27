@@ -224,8 +224,19 @@ browserBridge.onState(({ url, back, forward, loading, error, tabs, activeTab, de
   }
   browserPanel.setAttribute('aria-busy', String(Boolean(loading)));
   // The browser's tab in the strip shows a speaker too while any page of it plays sound.
-  const audible = tabs.some((page) => page.audible && !page.muted);
-  if (window.relayBrowserAudible !== audible) { window.relayBrowserAudible = audible; document.dispatchEvent(new CustomEvent('relay:browser-audio')); }
+  const playing = tabs.filter((page) => page.audible && !page.muted).map((page) => page.id);
+  const silenced = tabs.filter((page) => page.muted).map((page) => page.id);
+  const audible = playing.length > 0;
+  const muted = !audible && silenced.length > 0;
+  // What that speaker does: silences every page that is heard, or brings back the silenced ones.
+  window.relayToggleBrowserSound = () => {
+    for (const id of audible ? playing : silenced) void browserBridge.tabs({ action: 'mute', id }).catch(showBrowserError);
+  };
+  if (window.relayBrowserAudible !== audible || window.relayBrowserMuted !== muted) {
+    window.relayBrowserAudible = audible;
+    window.relayBrowserMuted = muted;
+    document.dispatchEvent(new CustomEvent('relay:browser-audio'));
+  }
   const signature = JSON.stringify([activeTab, tabs]);
   if (browserTabs.dataset.state === signature) return;
   browserTabs.dataset.state = signature;

@@ -98,29 +98,52 @@ function stepRow(label, url) {
   return row;
 }
 
-// Computer Use steps that follow each other fold into one row ("Computer Use · Clicked · 20 steps"); the caret opens them.
-const computerStep = /^Computer Use · /;
-function tuckComputerStep(row) {
-  if (!row || !computerStep.test(row.dataset.label || '')) return;
+// Steps of one tool that follow each other fold into one row ("Browser · Clicked “New Game” · 20 steps"); the caret opens
+// them. Computer Use folds from the second step, the others from the third.
+const foldAt = (tool) => (tool === 'Computer Use' ? 2 : 3);
+function stepTool(node) {
+  if (!node) return '';
+  const is = (name) => node.classList.contains(name);
+  if (is('step-row')) return toolLabel.exec(node.dataset.label || '')?.[1] ?? '';
+  // Commands and connector calls carry their tool; a shown picture stays where it is.
+  return is('command-output') || is('connector-call') ? node.dataset.tool || '' : '';
+}
+function stepText(node) {
+  if (node.classList.contains('step-row')) return String(node.dataset.label).replace(toolLabel, '$2');
+  return node.querySelector('code')?.textContent ?? '';
+}
+// The group row shows the latest step and how many there are (a row "×15" counts as fifteen).
+function updateStepGroup(group) {
+  const rows = [...group.querySelector('.step-group-list').children];
+  const total = rows.reduce((sum, row) => sum + Number(row.dataset.count || 1), 0);
+  group.querySelector('.step-group-summary .step-target').textContent = stepText(rows[rows.length - 1]);
+  group.querySelector('.step-group-count').textContent = total + ' steps';
+}
+function tuckStep(row) {
+  const tool = stepTool(row);
+  if (!tool) return;
   const before = row.previousElementSibling;
-  let group = before?.classList.contains('computer-steps') ? before : null;
-  if (!group) {
-    if (!before || !computerStep.test(before.dataset.label || '')) return;
+  let group = before?.classList.contains('step-group') && before.dataset.tool === tool ? before : null;
+  if (group) group.querySelector('.step-group-list').append(row);
+  else {
+    const run = [row];
+    for (let node = before; run.length < foldAt(tool) && stepTool(node) === tool; node = node.previousElementSibling) run.unshift(node);
+    if (run.length < foldAt(tool)) return;
     group = document.createElement('details');
-    group.className = 'computer-steps';
+    group.className = 'step-group';
+    group.dataset.tool = tool;
     const summary = document.createElement('summary');
-    summary.className = 'step-row computer-steps-summary';
-    summary.innerHTML = '<i class="ph ph-desktop step-icon" aria-hidden="true"></i><span class="step-tool">Computer Use</span><span class="step-target"></span><span class="computer-steps-count"></span><i class="ph ph-caret-down computer-steps-caret" aria-hidden="true"></i>';
+    summary.className = 'step-row step-group-summary';
+    summary.innerHTML = '<i class="ph step-icon" aria-hidden="true"></i><span class="step-tool"></span><span class="step-target"></span><span class="step-group-count"></span><i class="ph ph-caret-down step-group-caret" aria-hidden="true"></i>';
+    summary.querySelector('.step-icon').classList.add(toolIcons[tool] ?? 'ph-plugs-connected');
+    summary.querySelector('.step-tool').textContent = tool;
     const inner = document.createElement('div');
-    inner.className = 'computer-steps-list';
-    before.before(group);
+    inner.className = 'step-group-list';
+    run[0].before(group);
     group.append(summary, inner);
-    inner.append(before);
+    inner.append(...run);
   }
-  group.querySelector('.computer-steps-list').append(row);
-  const rows = group.querySelectorAll('.computer-steps-list > .step-row');
-  group.querySelector('.computer-steps-summary .step-target').textContent = String(row.dataset.label).replace(computerStep, '');
-  group.querySelector('.computer-steps-count').textContent = rows.length + ' steps';
+  updateStepGroup(group);
 }
 
 // Green +N and red −N at the right of an edit step; repeated edits of one file add up.
@@ -219,6 +242,7 @@ function formatWorkDuration(ms) {
 function commandOutputRow({ text, output, exit }) {
   const details = document.createElement('details');
   details.className = 'command-output';
+  details.dataset.tool = String(text).startsWith('[VM] ') ? 'VM' : 'Shell';
   const summary = document.createElement('summary');
   const icon = document.createElement('i');
   icon.className = 'ph ph-terminal-window command-icon';
@@ -304,13 +328,15 @@ function restoreWorkSummary(response, message) {
   for (const step of steps) {
     if (step.prompt) list.append(promptRow(step.prompt));
     if (step.command) {
-      list.append(commandOutputRow({ text: step.command, output: step.output, exit: step.exit }));
+      const row = commandOutputRow({ text: step.command, output: step.output, exit: step.exit });
+      list.append(row);
+      tuckStep(row);
     } else if (Number.isInteger(step.imageIndex) && (savedImages[step.imageIndex]?.data || savedImages[step.imageIndex]?.id || savedImages[step.imageIndex]?.src)) {
       list.append(imageStepRow(step.label, savedImages[step.imageIndex]));
     } else {
       const row = stepRow(step.label, step.url);
       list.append(row);
-      tuckComputerStep(row);
+      tuckStep(row);
     }
   }
   turn.activitySteps = steps.length;
@@ -370,4 +396,4 @@ function foldActivity(turn) {
   turn.activity = null;
 }
 
-if (typeof module !== 'undefined') module.exports = { shortenPaths, stepRow };
+if (typeof module !== 'undefined') module.exports = { shortenPaths, stepRow, tuckStep };

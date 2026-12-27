@@ -1,17 +1,20 @@
 'use strict';
 // Wake-ups, like a background wait in T3 Code: an agent (any model or app) asks Relay to start it again in the same chat
-// later, after a time (once or repeating, for monitoring) or when a background process ends. Relay keeps the timer and,
-// when it is due, sends the next message itself: the agent's own prompt plus, for a process, its exit code and output.
-// The chat shows what is waiting above the composer (next run, Run now, Stop). Timers survive a restart; process waits
-// do not (the processes end with the app).
+// later, after a time (once or repeating, for monitoring) or when a background command/process produces matching output
+// or ends. Relay keeps the timer or command watch and, when it is due, sends the next message itself: the agent's own
+// prompt plus, for a command or process, its exit code and output. The chat shows what is waiting above the composer
+// (next run or elapsed time, Run now, Stop). Timers survive a restart; command/process waits do not (the processes end
+// with the app).
 (() => {
   const storeKey = 'relay.wakeups.v1';
   const minMs = 30000;
   const read = () => { try { const list = JSON.parse(localStorage.getItem(storeKey) || '[]'); return Array.isArray(list) ? list.filter((w) => w?.kind === 'timer') : []; } catch { return []; } };
   let list = read();
+  const checking = new Set();
   const save = () => { try { localStorage.setItem(storeKey, JSON.stringify(list.filter((w) => w.kind === 'timer'))); } catch { /* optional */ } };
   const conversationOf = (id) => (typeof conversations !== 'undefined' ? conversations : []).find((c) => c.id === id) ?? (currentConversation?.id === id ? currentConversation : null);
   const idOf = (conversation) => conversation ? (conversation.id ??= crypto.randomUUID()) : null;
+  const isShell = (w) => w.kind === 'process' || w.kind === 'command';
   const every = (w) => (w.repeat ? Math.max(minMs, w.minutes * 60000) : 0);
   const span = (ms) => {
     const s = Math.max(0, Math.round(ms / 1000));
@@ -20,6 +23,10 @@
     return m < 60 ? m + ':' + String(s % 60).padStart(2, '0') : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
   };
   const minutesText = (minutes) => minutes < 1 ? Math.round(minutes * 60) + ' s' : minutes >= 60 && minutes % 60 === 0 ? minutes / 60 + ' h' : (Math.round(minutes * 10) / 10) + ' min';
+  function matchesUntil(text, pattern) {
+    if (!pattern || !text) return false;
+    try { return new RegExp(pattern, 'i').test(text); } catch { return String(text).toLowerCase().includes(String(pattern).toLowerCase()); }
+  }
 
   function add(owner, spec) {
     if (!spec?.id || list.some((w) => w.id === spec.id)) return;
@@ -31,9 +38,12 @@
       const same = (w) => w.convId === convId && w.kind === 'timer' && w.repeat && (w.label === spec.label || Number(w.minutes) === Number(spec.minutes));
       list = list.filter((w) => !same(w));
     }
-    if (spec.kind === 'process') list = list.filter((w) => !(w.convId === convId && w.kind === 'process' && w.processId === spec.processId));
+    if (isShell(spec)) list = list.filter((w) => !(w.convId === convId && isShell(w) && w.processId === spec.processId));
     const entry = { ...spec, convId, created: Date.now(), runs: 0 };
     if (spec.kind === 'timer') entry.dueAt = Date.now() + Math.max(minMs, Number(spec.minutes) * 60000);
+    if (isShell(spec) && Number.isFinite(Number(spec.timeoutMinutes)) && Number(spec.timeoutMinutes) > 0) {
+      entry.timeoutAt = entry.created + Math.max(minMs, Number(spec.timeoutMinutes) * 60000);
+    }
     list.push(entry);
     save();
     render();
@@ -41,19 +51,25 @@
   function cancel(id) {
     const before = list.length;
     list = list.filter((w) => w.id !== id);
+    checking.delete(id);
     if (list.length !== before) { save(); render(); }
   }
 
   // The message the agent gets when it is woken.
   async function messageFor(w) {
-    if (w.kind === 'process') {
+    if (isShell(w)) {
       let done = null;
       try { done = await window.relayProcesses?.output(w.processId); } catch { /* the process is gone */ }
-      const code = done?.exitCode ?? '?';
+      const code = done?.exitCode ?? (done?.status === 'running' ? 'running' : '?');
       const text = String(done?.text ?? '').slice(-4000);
+      const name = w.label || w.command;
+      const reason = w.reason === 'matched' ? `matched output "${w.until}"`
+        : w.reason === 'timeout' ? 'timed out waiting for output'
+        : w.reason === 'checked' ? 'checked before exit'
+        : `ended with exit code ${code}`;
       return {
-        shown: `Background command finished: ${w.command} (exit code ${code})`,
-        hidden: `[Relay wake-up ${w.id}] The background process ${w.processId} (${w.command}) ended with exit code ${code}.\nLast output:\n${text || '(no output)'}\n\n${w.prompt || 'Continue the task with this result.'}`,
+        shown: `Background command ${w.reason === 'matched' ? 'matched' : w.reason === 'timeout' ? 'timed out' : w.reason === 'checked' ? 'checked' : 'finished'}: ${name} (exit code ${code})`,
+        hidden: `[Relay wake-up ${w.id}] The background ${w.kind === 'command' ? 'command' : 'process'} ${w.processId} (${w.command}) ${reason}.\nLast output:\n${text || '(no output)'}\n\n${w.prompt || 'Continue the task with this result.'}`,
       };
     }
     return {
@@ -83,11 +99,26 @@
       return true;
     } finally { firing = false; }
   }
+  async function checkOutput(w) {
+    if (checking.has(w.id) || w.ended || !w.until || !window.relayProcesses?.output) return;
+    checking.add(w.id);
+    try {
+      const done = await window.relayProcesses.output(w.processId);
+      if (!list.includes(w) || w.ended) return;
+      if (matchesUntil(done?.text, w.until)) { w.reason = 'matched'; w.ended = true; void fire(w); render(); }
+      else if (done?.status && done.status !== 'running') { w.ended = true; void fire(w); render(); }
+    } catch { /* wait for the next tick or process exit */ }
+    finally { checking.delete(w.id); }
+  }
   function tick() {
     const now = Date.now();
     for (const w of list) {
       if (w.kind === 'timer' && w.dueAt <= now) { void fire(w); break; }
-      if (w.kind === 'process' && w.ended) { void fire(w); break; }
+      if (isShell(w)) {
+        if (!w.ended && w.timeoutAt && now >= w.timeoutAt) { w.reason = 'timeout'; w.ended = true; }
+        if (w.ended) { void fire(w); break; }
+        if (w.until) void checkOutput(w);
+      }
     }
     render();
   }
@@ -95,7 +126,7 @@
   window.relayProcesses?.onChanged?.((processes) => {
     let changed = false;
     for (const w of list) {
-      if (w.kind !== 'process' || w.ended) continue;
+      if (!isShell(w) || w.ended) continue;
       const item = processes.find((p) => p.id === w.processId);
       if (!item || item.status !== 'running') { w.ended = true; changed = true; }
     }
@@ -105,6 +136,18 @@
 
   // ----- The bar above the composer -----
   let dock = null;
+  function statusOf(w) {
+    if (isShell(w)) {
+      if (w.ended) {
+        const done = w.reason === 'matched' ? 'output matched' : w.reason === 'timeout' ? 'timed out' : w.reason === 'checked' ? 'checking output' : 'finished';
+        return done + (activeTurn ? ', after this answer' : ', sending the result');
+      }
+      const elapsed = span(Date.now() - w.created);
+      return (w.until ? `waiting for "${w.until}"` : 'waiting for output') + ' · ' + elapsed;
+    }
+    const due = w.dueAt <= Date.now();
+    return due ? (activeTurn ? 'due, after this answer' : 'due now') : (w.repeat ? 'every ' + minutesText(w.minutes) + ' · next in ' : 'in ') + span(w.dueAt - Date.now());
+  }
   function render() {
     dock ??= document.getElementById('wakeup-dock');
     if (!dock) return;
@@ -112,28 +155,25 @@
     const mine = convId ? list.filter((w) => w.convId === convId) : [];
     dock.hidden = !mine.length;
     if (!mine.length) { delete dock.dataset.key; return; } // the content stays while the bar slides away
-    const w = [...mine].sort((a, b) => (a.kind === 'process' ? 0 : a.dueAt) - (b.kind === 'process' ? 0 : b.dueAt))[0];
-    const key = mine.map((item) => item.id + (item.ended ? '!' : '')).join(',');
-    const due = w.kind === 'timer' && w.dueAt <= Date.now();
-    const status = w.kind === 'process'
-      ? (w.ended ? 'finished, sending the result' : 'waiting for it to end')
-      : due ? (activeTurn ? 'due, after this answer' : 'due now') : (w.repeat ? 'every ' + minutesText(w.minutes) + ' · next in ' : 'in ') + span(w.dueAt - Date.now());
+    const w = [...mine].sort((a, b) => (isShell(a) ? 0 : a.dueAt) - (isShell(b) ? 0 : b.dueAt))[0];
+    const key = mine.map((item) => item.id + (item.ended ? '!' : '') + (item.reason || '')).join(',');
+    const status = statusOf(w) + (mine.length > 1 ? ' · +' + (mine.length - 1) + ' more' : '');
     if (dock.dataset.key === key) {
       const small = dock.querySelector('.limit-banner-text small');
-      if (small) small.textContent = status + (mine.length > 1 ? ' · +' + (mine.length - 1) + ' more' : '');
+      if (small) small.textContent = status;
       return;
     }
     dock.dataset.key = key;
     const icon = document.createElement('span');
     icon.className = 'limit-banner-icon';
-    icon.innerHTML = `<i class="ph ${w.kind === 'process' ? 'ph-hourglass-medium' : w.repeat ? 'ph-arrows-clockwise' : 'ph-alarm'}" aria-hidden="true"></i>`;
+    icon.innerHTML = `<i class="ph ${isShell(w) ? 'ph-terminal-window' : w.repeat ? 'ph-arrows-clockwise' : 'ph-alarm'}" aria-hidden="true"></i>`;
     const text = document.createElement('span');
     text.className = 'limit-banner-text';
     const strong = document.createElement('strong');
-    strong.textContent = w.kind === 'process' ? w.command : w.label;
-    strong.title = w.prompt || '';
+    strong.textContent = isShell(w) ? (w.label || w.command) : w.label;
+    strong.title = [isShell(w) ? w.command : '', w.prompt || ''].filter(Boolean).join('\n');
     const small = document.createElement('small');
-    small.textContent = status + (mine.length > 1 ? ' · +' + (mine.length - 1) + ' more' : '');
+    small.textContent = status;
     text.append(strong, small);
     const actions = document.createElement('span');
     actions.className = 'limit-banner-actions';
@@ -146,8 +186,17 @@
       b.addEventListener('click', run);
       return b;
     };
-    if (w.kind === 'timer') actions.append(button('Run now', 'ph-play', () => { w.dueAt = Date.now(); tick(); }));
-    actions.append(button('Stop', 'ph-stop', () => { for (const item of mine) cancel(item.id); }, true));
+    actions.append(button('Run now', 'ph-play', () => {
+      if (isShell(w)) { w.reason = 'checked'; w.ended = true; }
+      else w.dueAt = Date.now();
+      tick();
+    }));
+    actions.append(button('Stop', 'ph-stop', () => {
+      for (const item of mine) {
+        if (item.kind === 'command' && item.processId) void window.relayProcesses?.stop?.(item.processId);
+        cancel(item.id);
+      }
+    }, true));
     dock.replaceChildren(icon, text, actions);
   }
   document.addEventListener('conversation-changed', render);

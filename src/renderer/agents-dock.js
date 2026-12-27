@@ -78,14 +78,24 @@
     const stats = statsOf(owner);
     const before = map.get(event.id);
     if (!before) stats.launched++;
+    // Written to again: what it was asked and answered before stays, for its small chat.
+    const history = before && !running(before) && running(event)
+      ? [...(before.history ?? []), { brief: before.brief, findings: before.findings, note: before.note, status: before.status, fromUser: before.fromUser }].slice(-20)
+      : before?.history;
+    const fromUser = expected.has(event.id) ? expected.get(event.id).text === event.brief : before?.brief === event.brief && Boolean(before?.fromUser);
     if ((!before || running(before)) && !running(event) && Object.hasOwn(stats, event.status)) stats[event.status]++;
-    map.set(event.id, { ...event, log: Array.isArray(event.log) ? event.log : [] });
+    map.set(event.id, { ...event, ...(history && { history }), ...(fromUser && { fromUser }), log: Array.isArray(event.log) ? event.log : [] });
     // The newest ones are kept (finished helpers go first, the oldest of them).
     while (map.size > keepAgents) { const oldest = [...map.values()].find((agent) => !running(agent)); if (!oldest) break; map.delete(oldest.id); }
     if (owner === currentConversation) queueRender();
+    window.refreshAgentChat?.(event.id);
     // Saved with the chat when a helper starts and when it finishes (not on every step).
     if (!running(event) || (event.log?.length ?? 0) <= 1) save();
   };
+  // Messages sent from a helper's small chat: their events belong to the chat that helper is listed in.
+  const expected = new Map();
+  window.expectSubagent = (id, owner, text) => { if (owner) expected.set(id, { owner, text }); else expected.delete(id); };
+  window.relayAI?.onSubagent?.((event) => { const known = expected.get(event?.id); if (known) window.updateSubagent(event, known.owner); });
   window.showAgentsFor = (conversation) => { expanded.clear(); fullReport.clear(); rows.clear(); list.replaceChildren(); list.scrollTop = 0; render(); };
   // Helpers that are done stay in the list (also after the next message) until the user clears them.
   window.clearFinishedAgents = () => {};
@@ -181,6 +191,15 @@
 
   // The list and its rows stay on the page, so scrolling is never thrown back to the top: only what changed is redrawn.
   const list = el('div', { class: 'agents-list' });
+  // Double-click a helper: its own small chat beside the conversation.
+  list.addEventListener('dblclick', (event) => {
+    const target = event.target.closest('.agent-main');
+    const id = target?.closest('.agent-row')?.dataset.id;
+    if (!id) return;
+    expanded.delete(id);
+    render();
+    window.openAgentChat?.(id, currentConversation);
+  });
   const rows = new Map(); // id -> { node, agent, shape, open }
   function updateList(agents) {
     const top = list.scrollTop;

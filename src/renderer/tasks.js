@@ -14,12 +14,15 @@
     return content ? { content, status, ...(task?.active ? { active: String(task.active).slice(0, 200) } : {}) } : null;
   }).filter(Boolean);
 
+  // The working view only: the other chat columns are copies with the same ids.
+  const ownRows = () => [...document.querySelectorAll('.workspace > main #chat-log .chat-message.assistant')];
+
   // The card stays anchored to the reply that created/updated it, so a later turn without tasks never steals it.
   function place() {
     if (list.hidden) return;
     let row = targetRow?.isConnected ? targetRow : null;
     if (!row) {
-      const rows = [...document.querySelectorAll('#chat-log .chat-message.assistant')];
+      const rows = ownRows();
       const savedIndex = typeof currentConversation !== 'undefined' ? currentConversation?.todoRowIndex : undefined;
       row = Number.isInteger(savedIndex) && savedIndex >= 0 && savedIndex < rows.length ? rows[savedIndex] : rows[rows.length - 1];
       targetRow = row ?? null;
@@ -63,6 +66,8 @@
 
   function render(tasks) {
     shown = tasks;
+    // A chat brought back from a side column still carries that column's copy of the list inside its reply.
+    for (const copy of document.querySelectorAll('.workspace > main .task-list[data-mirror]')) copy.remove();
     const activeOwns = typeof activeTurn !== 'undefined' && Boolean(activeTurn && targetRow && activeTurn.response?.row === targetRow);
     list.toggleAttribute('data-idle', !activeOwns);
     list.toggleAttribute('hidden', !tasks.length);
@@ -93,7 +98,7 @@
     const row = ownerTurn?.response?.row ?? null;
     if (owner === currentConversation) {
       targetRow = row?.isConnected ? row : targetRow;
-      const rows = [...document.querySelectorAll('#chat-log .chat-message.assistant')];
+      const rows = ownRows();
       const idx = row ? rows.indexOf(row) : rows.length - 1;
       owner.todoRowIndex = idx >= 0 ? idx : undefined;
       render(clean);
@@ -110,7 +115,7 @@
     if (owner !== currentConversation || !row || !normalize(owner.todos).some((task) => task.status !== 'completed')) return null;
     const before = { index: owner.todoRowIndex, row: targetRow };
     targetRow = row;
-    owner.todoRowIndex = [...document.querySelectorAll('#chat-log .chat-message.assistant')].indexOf(row);
+    owner.todoRowIndex = ownRows().indexOf(row);
     render(normalize(owner.todos));
     return () => {
       owner.todoRowIndex = before.index;

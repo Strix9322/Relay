@@ -36,7 +36,20 @@ const delegationTool = {
   },
 };
 
-const delegationGuidance = 'NEVER call delegate_subagents on your own. Do not spawn subagents unless the user explicitly asks you to delegate, use subagents/helpers/parallel agents, or explicitly asks to run or consult another model (for example "use subagents", "delegate this", "ask DeepSeek", or "have Claude review it"). Without direct delegation from the user, do all exploration, research, coding, verification and answering yourself in the main context. When the user DOES explicitly ask for subagents: pick the helper by difficulty (trivial lookups go to a fast model with low effort; normal investigation or review to a mid model with medium effort; hard reasoning, bugs, security or architecture to the strongest model with high effort). Leave model and effort out to use your own. You choose the helper\'s model and provider yourself; prefer the user\'s connected subscriptions (claude, codex, antigravity) over API providers. Use role answer for text-only work such as choosing a digit, independent samples, or transforming supplied text. Include any input in its brief. Give workers that need evidence a clear question, relevant paths or sources, applicable constraints, and a concrete deliverable. When deciding how many subagents to use on your own, use at most 5. When the user explicitly asks for more than 5 subagents (any number up to 500, in digits, words, or by asking for the maximum), set user_requested_count: true so you can run up to 500. A single batch runs assignments in parallel. After it returns, reconcile or verify the important evidence before making decisions. You own edits, tests that execute code, and the final answer. Use role build when a part of the work can be done independently (a module, a test suite, a document): the helper changes files and runs commands in the same workspace as you, so give parallel build helpers different files or areas, and never two the same file. A build report comes back for your review: read what changed, run the tests yourself, fix or redo what is not good, and only then tell the user; you stay responsible for the result. Talk about helpers in plain language, the way a colleague would: give the result and what it means for the user. Do not announce that you are about to delegate, and do not recite how it was run (no provider or model identifiers, raw report fields, aliases or fallbacks) unless the user asked which model ran. If a model the user asked for could not be used, say that in one short sentence and give the result anyway.';
+// Writing again to a helper that already reported: it goes on with everything it read and did.
+const messageTool = { type: 'function', function: {
+  name: 'message_subagent',
+  description: 'Send a follow-up to a subagent that already reported (its id is in the report): a question, a correction or the next step. It keeps its brief, what it read and did, and its report, so write only what is new. It runs again with the same role and model. Use this instead of a new subagent when the work builds on what that one did.',
+  parameters: { type: 'object', properties: {
+    id: { type: 'string', description: 'The id from the subagent report.' },
+    message: { type: 'string', description: 'What it should do or answer next.' },
+    wait: { type: 'boolean', description: 'true: return only when its answer is ready.' },
+  }, required: ['id', 'message'] },
+} };
+// How many helpers can still be written to (the oldest are dropped first).
+const REMEMBERED = 200;
+
+const delegationGuidance = 'A helper that reported can be continued with message_subagent (its id, plus only what is new): it remembers its brief, work and report. Prefer that to a new helper when the next step builds on its work, also in a later reply of the same chat. NEVER call delegate_subagents on your own. Do not spawn subagents unless the user explicitly asks you to delegate, use subagents/helpers/parallel agents, or explicitly asks to run or consult another model (for example "use subagents", "delegate this", "ask DeepSeek", or "have Claude review it"). Without direct delegation from the user, do all exploration, research, coding, verification and answering yourself in the main context. When the user DOES explicitly ask for subagents: pick the helper by difficulty (trivial lookups go to a fast model with low effort; normal investigation or review to a mid model with medium effort; hard reasoning, bugs, security or architecture to the strongest model with high effort). Leave model and effort out to use your own. You choose the helper\'s model and provider yourself; prefer the user\'s connected subscriptions (claude, codex, antigravity) over API providers. Use role answer for text-only work such as choosing a digit, independent samples, or transforming supplied text. Include any input in its brief. Give workers that need evidence a clear question, relevant paths or sources, applicable constraints, and a concrete deliverable. When deciding how many subagents to use on your own, use at most 5. When the user explicitly asks for more than 5 subagents (any number up to 500, in digits, words, or by asking for the maximum), set user_requested_count: true so you can run up to 500. A single batch runs assignments in parallel. After it returns, reconcile or verify the important evidence before making decisions. You own edits, tests that execute code, and the final answer. Use role build when a part of the work can be done independently (a module, a test suite, a document): the helper changes files and runs commands in the same workspace as you, so give parallel build helpers different files or areas, and never two the same file. A build report comes back for your review: read what changed, run the tests yourself, fix or redo what is not good, and only then tell the user; you stay responsible for the result. Talk about helpers in plain language, the way a colleague would: give the result and what it means for the user. Do not announce that you are about to delegate, and do not recite how it was run (no provider or model identifiers, raw report fields, aliases or fallbacks) unless the user asked which model ran. If a model the user asked for could not be used, say that in one short sentence and give the result anyway.';
 
 // Also classify older callers' briefs that use Explore for independent binary samples.
 const binaryAnswer = /^(?:(?:please|proszę)[, ]+)?(?:return|reply(?: with)?|output|choose|pick|zwróć|odpowiedz|podaj|wybierz)\s+(?:(?:only|just|exactly|wyłącznie|tylko|dokładnie)\s+)?(?:(?:the digit|a digit|digit|cyfrę|liczbę|bit)\s+)?["'`]?([01])["'`]?\s*(?:or|albo|lub|\/|bądź)\s*["'`]?([01])["'`]?(?:[,. ]+(?:without (?:any )?(?:extra|additional) text|bez (?:żadnego )?(?:dodatkowego )?tekstu))?[.!\s]*$/iu;
@@ -85,7 +98,17 @@ function createSubagentScheduler(limit = MAX_SUBAGENTS) {
   });
 }
 
-function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
+// A stopped helper gets this long to end by itself (and say what it used); a runner that does not answer is left behind.
+function untilStopped(work, signal, grace) {
+  return new Promise((resolve, reject) => {
+    let timer = null;
+    const stopped = () => { timer ??= setTimeout(() => reject(signal.reason), grace); };
+    if (signal.aborted) stopped(); else signal.addEventListener('abort', stopped, { once: true });
+    work.then(resolve, reject).finally(() => { clearTimeout(timer); signal.removeEventListener('abort', stopped); });
+  });
+}
+
+function createSubagentTurn({ schedule, signal, run, emit, announce, price, memory = new Map(), busy = new Set(), stopGrace = 2000 }) {
   const tasks = new Map();
   const counters = Object.fromEntries(usageFields.map(name => [name, 0]));
   const stops = new Map();     // worker id -> stop function (the stop button of one helper)
@@ -94,7 +117,8 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
   function start(task) {
     const own = new AbortController();
     const childSignal = AbortSignal.any([signal, own.signal]);
-    const worker = { ...task, id: randomUUID(), status: 'queued', activity: 'Starting', steps: 0, log: [] };
+    const { thread, agentId, ...shown } = task;
+    const worker = { ...shown, id: agentId ?? randomUUID(), status: 'queued', activity: 'Starting', steps: 0, log: [] };
     const publish = () => emit({ ...worker, log: [...worker.log] });
     const report = (activity) => {
       if (childSignal.aborted || worker.status !== 'running' || worker.activity === activity) return;
@@ -103,7 +127,12 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
       worker.log = [...worker.log.slice(-11), { at: Date.now(), activity }];
       publish();
     };
-    stops.set(worker.id, () => own.abort(new Error('Stopped by the user.')));
+    stops.set(worker.id, () => {
+      if (own.signal.aborted) return;
+      worker.activity = 'Stopping';
+      publish();
+      own.abort(new Error('Stopped by the user.'));
+    });
     publish();
     return schedule(async () => {
       worker.status = 'running';
@@ -131,7 +160,7 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
         }
       };
       let result;
-      try { result = await run(task, childSignal, report, meta); }
+      try { result = await untilStopped(Promise.resolve(run(task, childSignal, report, meta)), childSignal, stopGrace); }
       catch (error) { if (error && typeof error === 'object' && error.usage) await account(error.usage); throw error; }
       await account(result);
       childSignal.throwIfAborted();
@@ -140,6 +169,11 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
       worker.findings = findings.length > 30000 ? findings.slice(0, 30000) + '\n[Report shortened]' : findings;
       if (result.notice) worker.note = String(result.notice).slice(0, 320);
       if (Array.isArray(result.files) && result.files.length) worker.files = result.files.slice(0, 60);
+      // What it needs to be written to again: the model it really ran on and the conversation so far.
+      memory.delete(worker.id);
+      memory.set(worker.id, { role: task.role, title: task.title, provider: worker.provider, model: worker.model, effort: worker.effort || undefined,
+        thread: result.thread ?? [...(thread ?? []), { role: 'user', content: task.brief }, { role: 'assistant', content: findings }] });
+      for (const old of memory.keys()) { if (memory.size <= REMEMBERED) break; memory.delete(old); }
       worker.status = 'completed';
       worker.activity = 'Report ready';
     }, childSignal).catch(error => {
@@ -191,7 +225,30 @@ function createSubagentTurn({ schedule, signal, run, emit, announce, price }) {
       return { list, keys };
   }
 
+  function followUpError(args) {
+    const id = String(args?.id ?? '');
+    const message = typeof args?.message === 'string' ? args.message.trim() : '';
+    if (!message || message.length > 5000) return { error: 'Give a message up to 5,000 characters.' };
+    if (!memory.has(id)) return { error: 'No subagent with that id can be written to (it did not finish, or Relay was restarted). Start a new one and give it the context in its brief.' };
+    if (busy.has(id)) return { error: 'That subagent is still working on your last message.' };
+    return null;
+  }
+
   return {
+    checkFollowUp: followUpError,
+    titleOf: (id) => memory.get(id)?.title,
+    async followUp(args) {
+      signal.throwIfAborted();
+      const error = followUpError(args);
+      if (error) return error;
+      const id = String(args.id);
+      const { thread, ...kept } = memory.get(id);
+      busy.add(id);
+      try {
+        const report = await start({ ...kept, brief: args.message.trim(), thread, agentId: id });
+        return { reports: [report] };
+      } finally { busy.delete(id); }
+    },
     check: (args) => read(args).error ? { error: read(args).error } : null,
     async delegate(args) {
       signal.throwIfAborted();
@@ -230,6 +287,7 @@ function createDelegator({ helpers, signal, inLoop, precheck, started, waiting }
   const done = new Map();    // report id -> report
   const sleepers = [];
   let count = 0;
+  let messages = 0;
   let userRequestedMore = false;
   let shown = false;
   const wake = () => { for (const resolve of sleepers.splice(0)) resolve(); };
@@ -277,6 +335,20 @@ function createDelegator({ helpers, signal, inLoop, precheck, started, waiting }
       return { started: args.tasks.map((task) => task.title), note: 'The subagents are working. Do your own part if there is any, then call wait_subagents. Reports arrive one by one.' };
     },
     next,
+    async message(args) {
+      const refused = helpers.checkFollowUp(args);
+      if (refused) return refused;
+      const id = String(args.id);
+      const number = 'm' + (++messages);
+      const title = helpers.titleOf(id);
+      working.set(number, title);
+      helpers.followUp(args)
+        .then((result) => { for (const report of result.reports ?? []) done.set(report.id, report); }, () => {})
+        .finally(() => { working.delete(number); wake(); });
+      if (args.wait === true) return next(true);
+      if (!inLoop) return next(false);
+      return { sent_to: title, note: 'It is working on your message. Call wait_subagents for its answer.' };
+    },
     unread: () => working.size > 0 || done.size > 0,
     usage: () => helpers.usage(),
     usageByModel: () => helpers.usageByModel(),
@@ -298,7 +370,9 @@ function namedHelperModel(said, candidates, base) {
 }
 
 async function runToolWorker({ model, think, task, signal, stream, tools, invoke, cleanAnswer, local = false }) {
-  const messages = [{ role: 'system', content: workerInstructions(task.role) }, { role: 'user', content: task.brief }];
+  // A follow-up carries on the helper's own conversation, tool calls and results included.
+  const messages = [...(task.thread?.[0]?.role === 'system' ? task.thread : [{ role: 'system', content: workerInstructions(task.role) }, ...(task.thread ?? [])]),
+    { role: 'user', content: task.brief }];
   const usage = Object.fromEntries(usageFields.map(name => [name, 0]));
   const cache = new Map();
   // No time or round limit: a helper works until it reports, or until the user stops it.
@@ -337,7 +411,7 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
       continue;
     }
     const content = cleanAnswer(carried + text);
-    if (!calls.length) return { ...usage, content, ...(truncated && { notice: 'The helper hit the output length limit; its report may be incomplete.' }) };
+    if (!calls.length) return { ...usage, content, thread: [...messages, { role: 'assistant', content: text }], ...(truncated && { notice: 'The helper hit the output length limit; its report may be incomplete.' }) };
     if (truncated) {
       // A tool call that was cut off cannot be trusted: its arguments are incomplete. Tell the helper to do it in smaller pieces.
       messages.push({ role: 'assistant', content });
@@ -372,5 +446,5 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
   }
 }
 
-module.exports = { MAX_SUBAGENTS, DEFAULT_SUBAGENTS, activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, namedHelperModel, waitTool,
+module.exports = { MAX_SUBAGENTS, DEFAULT_SUBAGENTS, activityForTool, createDelegator, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, messageTool, namedHelperModel, waitTool,
   runToolWorker, workerBuild, workerFiles, workerInstructions, workerWeb };

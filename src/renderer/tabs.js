@@ -869,12 +869,13 @@
     render();
   }
   document.addEventListener('relay:conversation', () => { if (!applying) followConversation(); });
-  let prevBrowserAudible = Boolean(window.relayBrowserAudible);
+  const browserHasSound = () => Boolean(window.relayBrowserAudible || window.relayBrowserMuted);
+  let prevBrowserSound = browserHasSound();
   let browserSoundAnim = null; // { dir: 'in' | 'out', at: number }
   document.addEventListener('relay:browser-audio', () => {
-    const next = Boolean(window.relayBrowserAudible);
-    if (next !== prevBrowserAudible) {
-      prevBrowserAudible = next;
+    const next = browserHasSound();
+    if (next !== prevBrowserSound) {
+      prevBrowserSound = next;
       browserSoundAnim = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         ? null
         : { dir: next ? 'in' : 'out', at: Date.now() };
@@ -1941,14 +1942,18 @@
     element.append(icon(iconOf(tab), 'tab-icon'), title);
     if (tab.kind === 'browser' && tab.id === loaded.browser) {
       const now = Date.now();
-      const audible = Boolean(window.relayBrowserAudible);
+      const audible = browserHasSound();
+      const muted = Boolean(window.relayBrowserMuted);
       const exiting = !audible && browserSoundAnim?.dir === 'out' && now - browserSoundAnim.at < 220;
       if (audible || exiting) {
-        const sound = document.createElement('span');
+        const sound = document.createElement('button');
+        sound.type = 'button';
         sound.className = 'tab-sound';
-        sound.dataset.state = 'playing';
-        sound.title = 'Playing sound';
-        sound.innerHTML = '<svg class="tab-sound-icon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.2h2.7L9.5 5v10l-3.8-3.2H3z"/><path class="wave w1" d="M12.6 7.4a3.6 3.6 0 0 1 0 5.2"/><path class="wave w2" d="M15 5.2a6.6 6.6 0 0 1 0 9.6"/></svg>';
+        sound.dataset.state = muted ? 'muted' : 'playing';
+        sound.title = muted ? 'Unmute browser' : 'Mute browser';
+        sound.setAttribute('aria-label', sound.title);
+        sound.addEventListener('click', (event) => { event.stopPropagation(); window.relayToggleBrowserSound?.(); });
+        sound.innerHTML = muted ? '<i class="ph ph-speaker-slash" aria-hidden="true"></i>' : '<svg class="tab-sound-icon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.2h2.7L9.5 5v10l-3.8-3.2H3z"/><path class="wave w1" d="M12.6 7.4a3.6 3.6 0 0 1 0 5.2"/><path class="wave w2" d="M15 5.2a6.6 6.6 0 0 1 0 9.6"/></svg>';
         if (audible && browserSoundAnim?.dir === 'in' && now - browserSoundAnim.at < 240) {
           sound.dataset.anim = 'in';
           const elapsed = now - browserSoundAnim.at;

@@ -340,17 +340,21 @@ composer.addEventListener('drop', (event) => {
 // Status line under the composer: turns, steps, speed, tokens, cache and context use.
 const turnStats = document.getElementById('turn-stats');
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+// The model list kept as data (src/model-manifest.json, refreshed from the repository).
+let modelManifest = null;
+const readModelManifest = () => window.relayProviders?.manifest?.().then((manifest) => { modelManifest = manifest; }).catch(() => {});
+void readModelManifest();
+setInterval(readModelManifest, 60 * 60 * 1000);
+// The size of a model's context window when a reply did not come with it, in T3 Code's order: what the provider or the
+// model list says, else what an earlier reply of this model reported (any chat). Nothing is guessed from a name.
 function knownContextWindow(provider, model) {
-  const id = String(model ?? '').toLowerCase();
-  if (provider === 'anthropic' || provider === 'claude' || id.includes('claude')) return 200000;
-  if (provider === 'gemini' || id.includes('gemini') || id.includes('hydrogen') || id.includes('neon')) return 1048576;
-  if (provider === 'openai' || provider === 'codex' || id.includes('gpt-') || /^o\d/.test(id)) return /gpt-4\.1/.test(id) ? 1047576 : /gpt-4o/.test(id) ? 128000 : /^o\d/.test(id) ? 200000 : 400000;
-  // V4 and V4.1 Flash have a one-million-token window; the older deepseek-chat and -reasoner have 128K.
-  if (provider === 'deepseek' || id.includes('deepseek')) return /flash|v4/.test(id) ? 1000000 : 128000;
-  if (provider === 'xai' || id.includes('grok')) return 256000;
-  if (provider === 'mistral' || id.includes('mistral')) return 128000;
-  if (provider === 'groq') return 131072;
-  return null;
+  const listed = provider === 'openrouter' && typeof openrouterInfo !== 'undefined' ? openrouterInfo[model]?.context : null;
+  if (listed) return listed;
+  const id = String(model ?? '').replace(/\[[^\]]*\]$/, '').replace(/-\d{8}$/, '');
+  const entry = modelManifest?.providers?.[provider]?.find((item) => item.id === id || item.aliases?.includes(id));
+  if (entry) return entry.contextWindow;
+  const histories = [messages, chatMessages, ...conversations.flatMap((chat) => [chat.messages ?? [], chat.chatMessages ?? []])];
+  return reportedContextWindow(histories, provider, model);
 }
 function statItem(icon, text, title) {
   const item = document.createElement('span');
@@ -527,8 +531,14 @@ function renderContextPanel() {
   if (data) actions.append(fold);
   actions.append(close);
   header.append(head, actions);
-  if (!data) { contextPanel.replaceChildren(header, Object.assign(document.createElement('p'), { className: 'results-empty', textContent: 'Send a message to see what fills the context window.' })); return; }
-  const percent = Math.round(100 * data.used / data.windowSize);
+  if (!data) {
+    // The window's size is unknown: the tokens used are still worth showing.
+    const used = currentHistory().findLast((message) => message.role === 'assistant' && message.usage?.contextTokens)?.usage.contextTokens;
+    contextPanel.replaceChildren(header, Object.assign(document.createElement('p'), { className: 'results-empty',
+      textContent: used ? compact.format(used) + ' tokens used' : 'Send a message to see what fills the context window.' }));
+    return;
+  }
+  const percent = Math.min(100, Math.round(100 * data.used / data.windowSize));
   const summary = document.createElement('div');
   summary.className = 'ctx-summary';
   summary.innerHTML = '<b></b><span></span>';

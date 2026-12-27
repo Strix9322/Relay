@@ -103,6 +103,17 @@ function latestWords(live) {
   return lines.length ? '\n\nThe latest messages, word for word:\n' + lines.join('\n\n') : '';
 }
 
+// The newest window size a reply of this model came with.
+function reportedContextWindow(histories, provider, model) {
+  let best = null;
+  for (const history of histories) {
+    for (const { usage, provider: by, model: used } of history) {
+      if (usage?.contextWindow && (usage.provider ?? by) === provider && (usage.model ?? used) === model && (!best || (usage.at ?? 0) >= (best.at ?? 0))) best = usage;
+    }
+  }
+  return best?.contextWindow ?? null;
+}
+
 // Whether the last measured reply left the context window nearly full.
 function contextNearlyFull(history) {
   const last = history.findLast((message) => message.role === 'assistant' && message.usage?.contextTokens);
@@ -169,4 +180,4 @@ function mergeResumed(old, fresh) {
   return Object.assign(old, merged);
 }
 
-if (typeof module !== 'undefined') module.exports = { latestWords, modelHistory, estimateTokens, estimateContextMessages, contextNearlyFull, autoCompactAt, autoCompactTokens, autoCompactLimit, resumeRequest, joinResumed, resumedWorkMs, mergeResumedUsage, mergeResumed };
+if (typeof module !== 'undefined') module.exports = { reportedContextWindow, latestWords, modelHistory, estimateTokens, estimateContextMessages, contextNearlyFull, autoCompactAt, autoCompactTokens, autoCompactLimit, resumeRequest, joinResumed, resumedWorkMs, mergeResumedUsage, mergeResumed };

@@ -26,7 +26,7 @@ const widgetPages = require('./widget-pages.cjs');
 const { apps: connectorApps, createAppConnectors } = require('./app-connectors.cjs');
 const { readClaudeMemory, readAppMemory, memoryPointer, isMemoryFile } = require('./claude-memory.cjs');
 const { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
-  runToolWorker, createDelegator, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
+  runToolWorker, createDelegator, messageTool, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
 const { normalizeServers, createMcpTurn, tools: mcpToolDefinitions } = require('./mcp-client.cjs');
 const { whiteboardInstructions, whiteboardTool, whiteboardDrawTool } = require('./whiteboard-bridge.cjs');
 const http = require('node:http');
@@ -69,6 +69,8 @@ function startAgentBridge(onCall) {
 }
 
 const { app, powerSaveBlocker } = require('electron');
+const { createModelManifest } = require('./model-manifest.cjs');
+const modelManifest = createModelManifest({ cacheFile: () => require('node:path').join(app.getPath('userData'), 'model-manifest.json') });
 
 // When the user writes: the date, the time and the time zone of this computer, sent with every message (in the message
 // itself, not in the instructions, so the instructions stay the same and a running agent process can take the next message).
@@ -674,7 +676,79 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
 
   const workerContexts = new Map();
   const scheduleSubagent = createSubagentScheduler();
+  const helperMemory = new Map();  // helpers that reported, so a later reply can write to them again
   const delegations = new Set();   // the helpers of running replies, so the page can stop one of them
+  const busyHelpers = new Set();   // helpers being written to, by a reply or from their own small chat
+  // The user writes to a helper from its small chat. No reply is running for this, so there is nothing to approve
+  // actions in: the helper reads and searches only.
+  contents.ipc.handle('ai:subagent:message', async (event, payload) => {
+    const { id, message, mode, webPolicy } = payload ?? {};
+    if (!trusted(event) || typeof id !== 'string' || id.length > 64 || typeof message !== 'string') return { error: 'Invalid request.' };
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const workspace = mode === 'chat' ? null : getWorkspace();
+    const web = webPolicy !== 'off' && webPolicy !== 'ask';
+    const names = [...(workspace ? workerFiles : []), ...(web ? workerWeb : [])];
+    const direct = createSubagentTurn({
+      schedule: scheduleSubagent, memory: helperMemory, busy: busyHelpers, signal,
+      emit: (agent) => { if (!contents.isDestroyed()) contents.send('ai:subagent:update', agent); },
+      async run(task, workerSignal, update, meta) {
+        const textOnly = task.role === 'answer';
+        const allowed = textOnly ? [] : names;
+        const context = { mode: workspace ? 'ask' : 'chat', workspace, getWorkspace, search, signal: workerSignal, webPolicy: web ? webPolicy : 'off', report() {} };
+        const invoke = async (name, args) => {
+          workerSignal.throwIfAborted();
+          if (name === 'permission') {
+            const tool = String(args?.tool_name ?? '').replace(/^mcp__relay__|^mcp_relay_/, '');
+            return allowed.includes(tool) || ['Read', 'Glob', 'Grep', 'LS', 'ToolSearch'].includes(tool)
+              ? { behavior: 'allow', updatedInput: args?.input ?? {} } : { behavior: 'deny', message: 'Read-only here.' };
+          }
+          if (!allowed.includes(name)) return { error: 'This tool is unavailable here. Say what should change; the main agent can do it.' };
+          update(activityForTool(name, args));
+          return runTool({ function: { name, arguments: args ?? {} } }, context);
+        };
+        const provider = task.provider, model = task.model;
+        const think = task.effort === 'true' ? true : task.effort === 'false' ? false : task.effort || undefined;
+        meta({ usageProvider: provider, usageModel: model, model, provider, effort: task.effort ?? '' });
+        const note = textOnly ? '' : '[The user is writing to you directly. You can only read and search now. If something has to be changed, say what, so the main agent can do it.]\n\n';
+        const asked = { ...task, brief: note + task.brief };
+        let stream;
+        if (providers.ids.includes(provider)) stream = await providers.connect(provider, model);
+        else if (provider === 'local') stream = async (body, signal) => ndjson((await request('chat', { body, signal })).body);
+        else if (!cliAgents.ids.includes(provider)) throw new Error('The model of this subagent is not available any more.');
+        const tools = allowed.length ? toolsFor('ask', { commandMode: 'ask' }).filter((tool) => allowed.includes(tool.function.name)) : [];
+        if (stream) return runToolWorker({ model, think, task: asked, signal: workerSignal, stream, tools, invoke, cleanAnswer: finalAnswer, local: provider === 'local' });
+        const workerId = randomUUID();
+        workerContexts.set(workerId, invoke);
+        try {
+          const workerMcp = textOnly ? undefined : await bridge.spec({ turnId: workerId, workerTools: allowed });
+          workerSignal.throwIfAborted();
+          const result = await cliAgents.turn({
+            id: provider, model, think, mode: textOnly || !workspace ? 'chat' : 'ask', cwd: (textOnly ? null : workspace?.root) ?? cliAgents.scratchDirectory(),
+            incognito: !['antigravity', 'xai'].includes(provider), worker: textOnly ? 'answer' : true, webPolicy: web && !textOnly ? webPolicy : 'off',
+            signal: workerSignal, mcp: workerMcp,
+            decide: async (name) => !textOnly && ['Read', 'Glob', 'Grep', 'LS', 'ToolSearch', ...(web ? ['WebFetch', 'WebSearch'] : [])].includes(String(name).replace(/^mcp__relay__|^mcp_relay_/, '')),
+            messages: [...(task.thread ?? []).filter((entry) => ['user', 'assistant'].includes(entry.role) && !entry.tool_calls), { role: 'user', content: asked.brief }],
+            relayInstructions: workerInstructions(textOnly ? 'answer' : 'explore'),
+            progress: () => update('Writing findings'),
+            report(action) { if (action?.label) update(action.label); },
+          });
+          return { ...result, content: finalAnswer(result.content ?? '') };
+        } finally {
+          workerContexts.delete(workerId);
+        }
+      },
+    });
+    delegations.add(direct);
+    try {
+      const result = await direct.followUp({ id, message });
+      return result.error ? { error: result.error } : { ok: true };
+    } catch (error) {
+      return { error: String(error?.message ?? error).slice(0, 320) };
+    } finally {
+      delegations.delete(direct);
+    }
+  });
   contents.ipc.handle('ai:subagent:stop', (event, id) => {
     if (!trusted(event) || typeof id !== 'string' || id.length > 64) return false;
     for (const turn of delegations) if (turn.cancel(id)) return true;
@@ -691,6 +765,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     if (!agentContext) return { error: 'No Relay turn is active.' };
     if (name === delegationTool.function.name) return agentContext.delegation?.delegate(args) ?? { error: 'Delegation is unavailable.' };
     if (name === waitTool.function.name) return agentContext.delegation?.next(args?.all === true) ?? { error: 'Delegation is unavailable.' };
+    if (name === messageTool.function.name) return agentContext.delegation?.message(args) ?? { error: 'Delegation is unavailable.' };
     if (mcpToolDefinitions.some(tool => tool.name === name)) {
       if (!agentContext.mcpTurnId || mcpTurnId !== agentContext.mcpTurnId) return { error: 'MCP tools are unavailable for this turn.' };
       return agentContext.mcp.run(name, args, agentContext.approve, agentContext.report, agentContext.mode);
@@ -704,7 +779,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       if (agentContext.webPolicy === 'off') return { error: 'Web access is disabled for this turn.' };
     } else if (name === 'search_web' || name === 'fetch_url') {
       if (!agentContext.searchTurnId || searchTurnId !== agentContext.searchTurnId) return { error: 'Web search is unavailable for this turn.' };
-    } else if (typeof name !== 'string' || !(name.startsWith('browser_') || (name.startsWith('vm_') && agentContext.vm) || (name === computerTool[0] && agentContext.computer) || (name === 'relay_panel' && agentContext.ui) || (name === 'update_tasks' && agentContext.agentName === 'Antigravity') || (name === 'suggest_code_mode' && agentContext.codeSuggest) || (/^(?:sheet|doc|slide|office)_/.test(name) && agentContext.tabsUi) || ((name.startsWith('design3d_')) && agentContext.tabsUi) || ['ask_user', 'generate_image', 'show_visual', 'show_image', 'show_video', 'share_file', 'remember_fact', 'forget_fact', 'schedule_wakeup', 'wait_for_process', 'cancel_wakeup'].includes(name) || (['run_command', 'start_process', 'process_output', 'stop_process', 'list_processes'].includes(name) && agentContext.commands))) return { error: 'Unknown Relay tool.' };
+    } else if (typeof name !== 'string' || !(name.startsWith('browser_') || (name.startsWith('vm_') && agentContext.vm) || (name === computerTool[0] && agentContext.computer) || (name === 'relay_panel' && agentContext.ui) || (name === 'update_tasks' && agentContext.agentName === 'Antigravity') || (name === 'suggest_code_mode' && agentContext.codeSuggest) || (/^(?:sheet|doc|slide|office)_/.test(name) && agentContext.tabsUi) || ((name.startsWith('design3d_')) && agentContext.tabsUi) || ['ask_user', 'generate_image', 'show_visual', 'show_image', 'show_video', 'share_file', 'remember_fact', 'forget_fact', 'schedule_wakeup', 'wait_for_command', 'wait_for_process', 'cancel_wakeup'].includes(name) || (['run_command', 'start_process', 'process_output', 'stop_process', 'list_processes'].includes(name) && agentContext.commands))) return { error: 'Unknown Relay tool.' };
     return runTool({ function: { name, arguments: args && typeof args === 'object' ? args : {} } }, agentContext);
   });
   const pageUrl = pathToFileURL(pagePath).href;
@@ -767,6 +842,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
   for (const [action, handler] of Object.entries({
     models: providers.list, modelsFresh: (provider) => providers.list(provider, true), modelInfo: providers.modelInfo, priceList: providers.priceList, status: async () => (await providers.status()).filter(entry => entry.id !== 'xai'),
     configure: providers.configure, reasoning: providers.reasoning, console: providers.openConsole, balance: providers.balance,
+    manifest: () => modelManifest.current(),
   })) {
     contents.ipc.handle('providers:' + action, (event, value) => {
       if (!trusted(event)) throw new Error('Invalid provider request.');
@@ -1276,7 +1352,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     const memoryTools = autoMemory || memoryAsked;
     // Relay's wake-ups reach Claude Code, Codex and Antigravity through Relay's MCP server; their own schedulers end with the turn.
     const hasWakeups = ['claude', 'codex', 'antigravity'].includes(provider) && !incognito;
-    const wakeupGuidance = 'To check something again later ("every 5 minutes", "in an hour") or to continue when a long background command ends, use the schedule_wakeup or wait_for_process tools of the relay MCP server and end your reply: Relay starts you again in this chat with the result. Do not use your own app schedules, timers or sleeping commands for this, because they do not reach Relay. A repeating wake-up keeps running by itself: when Relay wakes you for a check, only report and do not schedule it again. Call cancel_wakeup when the monitoring is no longer needed.';
+    const wakeupGuidance = 'To check something again later ("every 5 minutes", "in an hour"), run a long command in the background and wake up with its output, or wait for a background process to end, use the schedule_wakeup, wait_for_command, or wait_for_process tools of the relay MCP server and end your reply: Relay starts you again in this chat with the result. Do not use your own app schedules, timers, polling loops or sleeping commands for this, because they do not reach Relay. A repeating wake-up keeps running by itself: when Relay wakes you for a check, only report and do not schedule it again. Call cancel_wakeup when the monitoring or wait is no longer needed.';
     const earlierUserPrompts = messages.slice(0, -1).filter(message => message.role === 'user').map(message => message.promptText ?? '');
     const helperPrompt = /^\s*(?:this one|ten|tego|ten model)[.!\s]*$/iu.test(latestPrompt)
       ? earlierUserPrompts.at(-1) ?? latestPrompt : latestPrompt;
@@ -1447,7 +1523,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       const buildNames = canBuild ? [...readNames, ...workerBuild.filter((name) => name !== 'run_command' || commandsEnabled)] : readNames;
       const toolsOf = (names) => toolsFor(names === buildNames && canBuild ? 'auto' : workerMode, { commandMode: names === buildNames && canBuild ? 'auto' : workerMode }).filter(tool => names.includes(tool.function.name));
       const turnHelpers = createSubagentTurn({
-        schedule: scheduleSubagent, signal, emit: subagent => report({ subagent }),
+        schedule: scheduleSubagent, memory: helperMemory, busy: busyHelpers, signal, emit: subagent => report({ subagent }),
         // What a helper cost, in dollars: the user's own rates first, else the OpenRouter price list (when OpenRouter is set up).
         async price({ provider: from, model: name, input, output, cached, cacheWrite }) {
           if (!from || !name) return null;
@@ -1554,7 +1630,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
               worker: textOnly ? 'answer' : true,
               webPolicy: !textOnly && (canResearch || (subagentAuto && webPolicy !== 'off')) ? webPolicy : 'off', signal: workerSignal, mcp: workerMcp,
               decide: (toolName, input) => allowWorkerCliTool(toolName, input),
-              messages: [{ role: 'user', content: task.brief }], relayInstructions: workerInstructions(task.role),
+              messages: [...(task.thread ?? []).filter((entry) => ['user', 'assistant'].includes(entry.role) && !entry.tool_calls), { role: 'user', content: task.brief }],
+              relayInstructions: workerInstructions(task.role),
               progress: () => update('Writing findings'),
               report(action) {
                 if (action?.actualModel) meta({ model: String(action.actualModel).split('[')[0], usageModel: String(action.actualModel).split('[')[0], provider: target.provider });
@@ -1930,7 +2007,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         return true;
       });
       if (mcp.enabled) offered.push(...mcpToolDefinitions.map(tool => ({ type: 'function', function: tool })));
-      if (delegation) offered.push(delegationTool, waitTool);
+      if (delegation) offered.push(delegationTool, waitTool, messageTool);
       if (connectorList.length) offered.push(connectorKit.connectorTool(connectorList));
       const { tools: shown } = applyGroups(offered, loadedGroups, lazyEarly);
       if (activeConnectorSpecs.length) {
@@ -2118,7 +2195,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       ...(generatedImages.length && { images: generatedImages }),
       ...(attachedVideos.size && { videos: [...attachedVideos.values()] }),
       content, boardReadId, inputTokens, outputTokens, webEvidence, cachedTokens: remote ? cachedTokens : null, cacheWriteTokens: remote ? cacheWriteTokens : null, steps, generationMs, contextTokens,
-      contextWindow: remote ? null : numCtx ?? null, ...(lazyEarly && { toolGroups: [...loadedGroups] }), ...(connectorUnsupportedNotice && !extra.notice && { notice: connectorUnsupportedNotice }), ...extra,
+      contextWindow: remote ? providers.contextWindow?.(provider, model) ?? null : numCtx ?? null, ...(lazyEarly && { toolGroups: [...loadedGroups] }), ...(connectorUnsupportedNotice && !extra.notice && { notice: connectorUnsupportedNotice }), ...extra,
     }, delegation);
     browser?.setActor?.({ provider, model });
     whiteboard?.setActor?.({ provider, model });
@@ -2198,7 +2275,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       const parallelReads = new Set(['read_file', 'list_files', 'find_files', 'search_files', 'view_image', 'search_web', 'fetch_url']);
       const isLiveTool = (name) => name === computerTool[0]
         || /^(?:browser_|vm_|office_|doc_|sheet_|slide_|design3d_|whiteboard_)/.test(name)
-        || ['update_tasks', waitTool.function.name, 'run_command', 'start_process', 'stop_process', 'process_output', 'list_processes', 'ask_user', 'relay_panel', 'mcp_call_tool', 'use_connector'].includes(name);
+        || ['update_tasks', waitTool.function.name, messageTool.function.name, 'run_command', 'start_process', 'stop_process', 'process_output', 'list_processes', 'ask_user', 'relay_panel', 'mcp_call_tool', 'use_connector'].includes(name);
       const roundCallSig = (list) => list.map((call) => {
         const n = call?.function?.name ?? '';
         const a = call?.function?.arguments && typeof call.function.arguments === 'object' ? { ...call.function.arguments } : {};
@@ -2453,6 +2530,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
             const toolStarted = Date.now();
             const outcome = delegation && name === delegationTool.function.name ? await delegation.delegate(call.function.arguments)
               : delegation && name === waitTool.function.name ? await delegation.next(call.function.arguments?.all === true)
+              : delegation && name === messageTool.function.name ? await delegation.message(call.function.arguments)
               : connectors && projectConnectors.bySanitizedName.has(name)
               ? await connectors.executeToolCall(projectConnectors.bySanitizedName.get(name), call.function.arguments, { provider, model, cwd: projectRootForConnectors, approve: context.approve, report, signal })
               : name === 'use_connector' && connectorList.length ? await useConnector(call.function.arguments)

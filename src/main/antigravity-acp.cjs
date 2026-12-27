@@ -112,6 +112,14 @@ function open(binary, env, cwd) {
     try { child.stdin.end(); } catch { /* already closed */ }
     setTimeout(() => { if (child.exitCode === null) child.kill(); }, 1500).unref?.();
   };
+  // Stop: the calls still waiting end now, and the CLI goes with everything it started (a plain kill leaves its
+  // children running and holding the pipes, so the process would never count as closed).
+  connection.kill = () => {
+    fail(new Error('Stopped.'));
+    if (child.exitCode !== null) return;
+    if (process.platform === 'win32' && child.pid) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
+    else child.kill();
+  };
   connection.start = () => connection.call('initialize', { protocolVersion: 1, clientInfo: { name: 'relay', title: 'Relay', version: '1' },
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
   return connection;
@@ -187,7 +195,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio
   const tools = new Map();
   const abort = () => {
     if (sessionId) connection.notify('session/cancel', { sessionId });
-    setTimeout(() => connection.close(), 800);
+    setTimeout(() => connection.kill(), 800);
   };
   signal.addEventListener('abort', abort, { once: true });
   connection.onUpdate = (update) => {

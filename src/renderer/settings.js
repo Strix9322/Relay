@@ -466,6 +466,22 @@ addEventListener('keydown', (event) => {
 // Reasoning levels: Ollama reports them per model, hosted providers per model family.
 let reasoningLevels = [];
 let thinkingRequest = 0;
+
+// Each chat keeps its own effort for a model. The level picked last anywhere is only where a new chat starts.
+// A 3D or PCB Design session has its model on screen instead of a chat, so it does not touch the chat behind it.
+function shownChat() {
+  try {
+    const session = (window.relayModelOwners ?? []).some((get) => get());
+    return session ? undefined : currentConversation;
+  } catch { return undefined; }
+}
+function effortFor(provider, model, chat) {
+  const key = `${provider}:${model}`;
+  return chat?.effort?.[key] ?? relaySettings.thinking?.[key] ?? relaySettings.thinking?.[model];
+}
+function keepEffort(chat, provider, model, level) {
+  if (chat && level) (chat.effort ??= {})[`${provider}:${model}`] ??= level;
+}
 const fastSwitch = document.getElementById('reasoning-fast');
 const fastSetting = settingsControls['codex-fast'];
 fastSwitch.addEventListener('change', () => {
@@ -484,8 +500,7 @@ ultracodeSetting.addEventListener('change', updatePickerLabel);
 function currentReasoningLabel() {
   let value = thinkingLevel.disabled ? '' : thinkingLevel.value;
   if (!value && selectedModel) {
-    const key = `${selectedProvider}:${selectedModel}`;
-    const saved = relaySettings.thinking?.[key] ?? relaySettings.thinking?.[selectedModel];
+    const saved = effortFor(selectedProvider, selectedModel, shownChat());
     if (saved && saved !== 'off' && thinkingLabels[saved]) value = saved;
   }
   // Wait for the effort level if thinking capabilities are still loading without a saved value, so Ultracode/Fast never flash before effort.
@@ -547,7 +562,8 @@ async function refreshThinking() {
     if (levels.length) {
       thinkingLevel.replaceChildren(...levels.map((level) => new Option(thinkingLabels[level] ?? level, level)));
       const key = `${provider}:${model}`;
-      let prior = relaySettings.thinking?.[key] ?? relaySettings.thinking?.[model];
+      const chat = shownChat();
+      let prior = effortFor(provider, model, chat);
       // Ultracode used to be one of the levels: a saved choice of it turns the switch on, at the effort it stood for.
       if (prior === 'ultracode' && provider === 'claude') {
         prior = 'xhigh';
@@ -559,6 +575,7 @@ async function refreshThinking() {
       const fallback = /^qwen3\.5(?::|$)/i.test(model) ? 'off' : levels.includes('medium') ? 'medium' : levels.includes('high') ? 'high' : levels.includes('off') ? 'off' : levels[0];
       thinkingLevel.value = levels.includes(prior) ? prior : levels.includes(fallback) ? fallback : levels[0];
       thinkingLevel.disabled = false;
+      keepEffort(chat, provider, model, thinkingLevel.value);
     }
   } catch {
     if (version === thinkingRequest) reasoningNote.textContent = 'Could not read this model’s capabilities.';
@@ -573,6 +590,10 @@ function saveThinkingChoice(value) {
   relaySettings.thinking ??= {};
   relaySettings.thinking[`${selectedProvider}:${selectedModel}`] = value;
   writeLocal('relay.settings.v1', relaySettings);
+  const chat = shownChat();
+  if (!chat) return;
+  (chat.effort ??= {})[`${selectedProvider}:${selectedModel}`] = value;
+  if (typeof saveConversations === 'function') saveConversations();
 }
 thinkingLevel.addEventListener('change', () => saveThinkingChoice(thinkingLevel.value));
 modelPicker.addEventListener('change', () => void refreshThinking());
@@ -1428,7 +1449,10 @@ document.getElementById('save-memory')?.addEventListener('click', () => {
 });
 renderMemory();
 
-function settingsForTurn(model, mode, prompt, provider = selectedProvider) {
+function settingsForTurn(model, mode, prompt, provider = selectedProvider, chat = shownChat()) {
+  const onScreen = chat === shownChat() && model === selectedModel && provider === selectedProvider && !thinkingLevel.disabled;
+  const thinking = onScreen ? thinkingLevel.value : effortFor(provider, model, chat) || undefined;
+  keepEffort(chat, provider, model, thinking);
   const code = mode !== 'chat';
   const skillInstructions = window.relaySkills?.instructionsFor
     ? window.relaySkills.instructionsFor(provider)
@@ -1444,8 +1468,7 @@ function settingsForTurn(model, mode, prompt, provider = selectedProvider) {
   const score = (note) => Number(note.scope === 'project') +
     (note.text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((word) => words.has(word)).length;
   return {
-    thinking: model === selectedModel && !thinkingLevel.disabled ? thinkingLevel.value
-      : relaySettings.thinking?.[`${selectedProvider}:${model}`] || undefined,
+    thinking,
     context: Number(settingsControls['context-window'].value),
     generation: Number(settingsControls['generation-limit'].value),
     localLight: settingsControls['local-light-mode'].checked,

@@ -1122,8 +1122,19 @@
 :root[data-light]:root .approval-dock { background-image: none; box-shadow: none; }
 :root[data-light] .approval-dock .approval-inline .approval-allow, :root[data-light] .approval-dock .approval-inline .approval-deny { background: transparent; border-color: var(--line-strong); color: var(--text, color-mix(in srgb, var(--tone-ink) 95.4%, var(--tone-paper))); }
 :root[data-light] .approval-dock .approval-inline .approval-allow:hover, :root[data-light] .approval-dock .approval-inline .approval-deny:hover { background: var(--surface-hover); border-color: var(--line-strong); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
-:root[data-light] .computer-steps-count { color: var(--text-muted); }
-:root[data-light] .computer-steps-caret { color: var(--text-muted); }
+:root[data-light] .step-group-count { color: var(--text-muted); }
+:root[data-light] .step-group-caret { color: var(--text-muted); }
+:root[data-light] .agent-chat { border: 1px solid var(--line-strong, var(--line)); background: var(--surface-2, color-mix(in srgb, var(--tone-ink) 5.3%, var(--tone-paper))); box-shadow: 0 10px 34px rgb(40 28 12 / 11.7%); }
+:root[data-light] .agent-chat header { border-bottom: 1px solid var(--line); }
+:root[data-light] .agent-chat-status { color: var(--text-muted); }
+:root[data-light] .agent-chat button { border: 0; background: none; color: var(--text-muted); }
+:root[data-light] .agent-chat button:hover:not(:disabled) { background: var(--surface-hover, color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent)); color: inherit; }
+:root[data-light] .agent-chat-msg small { color: var(--text-muted); }
+:root[data-light] .agent-chat-msg[data-side='asker'] .agent-chat-text { background: var(--surface-hover, color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent)); }
+:root[data-light] .agent-chat-busy { color: var(--text-muted); }
+:root[data-light] .agent-chat-error:not(:empty) { color: hsl(0 85% 43%); }
+:root[data-light] .agent-chat-form { border-top: 1px solid var(--line); }
+:root[data-light] .agent-chat-form textarea { border: 1px solid var(--line); background: transparent; color: inherit; }
 /* tabs.css */
 :root[data-light] .titlebar .icon-button#app-menu, :root[data-light] .titlebar .icon-button#tab-overview, :root[data-light] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-light] .titlebar .icon-button#app-menu:hover, :root[data-light] .titlebar .icon-button#tab-overview:hover, :root[data-light] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
@@ -2872,8 +2883,19 @@
 :root[data-palette]:root .approval-dock { background-image: none; box-shadow: none; }
 :root[data-palette] .approval-dock .approval-inline .approval-allow, :root[data-palette] .approval-dock .approval-inline .approval-deny { background: transparent; border-color: var(--line-strong); color: var(--text, color-mix(in srgb, var(--tone-ink) 95.4%, var(--tone-paper))); }
 :root[data-palette] .approval-dock .approval-inline .approval-allow:hover, :root[data-palette] .approval-dock .approval-inline .approval-deny:hover { background: var(--surface-hover); border-color: var(--line-strong); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
-:root[data-palette] .computer-steps-count { color: var(--text-muted); }
-:root[data-palette] .computer-steps-caret { color: var(--text-muted); }
+:root[data-palette] .step-group-count { color: var(--text-muted); }
+:root[data-palette] .step-group-caret { color: var(--text-muted); }
+:root[data-palette] .agent-chat { border: 1px solid var(--line-strong, var(--line)); background: var(--surface-2, color-mix(in srgb, var(--tone-ink) 5.3%, var(--tone-paper))); box-shadow: 0 10px 34px #0008; }
+:root[data-palette] .agent-chat header { border-bottom: 1px solid var(--line); }
+:root[data-palette] .agent-chat-status { color: var(--text-muted); }
+:root[data-palette] .agent-chat button { border: 0; background: none; color: var(--text-muted); }
+:root[data-palette] .agent-chat button:hover:not(:disabled) { background: var(--surface-hover, color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent)); color: inherit; }
+:root[data-palette] .agent-chat-msg small { color: var(--text-muted); }
+:root[data-palette] .agent-chat-msg[data-side='asker'] .agent-chat-text { background: var(--surface-hover, color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 5.1%, transparent)); }
+:root[data-palette] .agent-chat-busy { color: var(--text-muted); }
+:root[data-palette] .agent-chat-error:not(:empty) { color: rgb(248 113 113); }
+:root[data-palette] .agent-chat-form { border-top: 1px solid var(--line); }
+:root[data-palette] .agent-chat-form textarea { border: 1px solid var(--line); background: transparent; color: inherit; }
 /* tabs.css, dark palettes */
 :root[data-palette] .titlebar .icon-button#app-menu, :root[data-palette] .titlebar .icon-button#tab-overview, :root[data-palette] .titlebar .icon-button#tab-add { color: color-mix(in srgb, var(--tone-ink) 74.5%, var(--tone-paper)); }
 :root[data-palette] .titlebar .icon-button#app-menu:hover, :root[data-palette] .titlebar .icon-button#tab-overview:hover, :root[data-palette] .titlebar .icon-button#tab-add:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }

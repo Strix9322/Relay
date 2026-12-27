@@ -1498,7 +1498,8 @@ function createCliAgents({ describeWidget } = {}) {
         // The model that really runs (an alias such as "haiku" becomes e.g. claude-haiku-5-5): the page shows the exact one.
         if (event.type === 'system' && event.subtype === 'init' && typeof event.model === 'string') report({ actualModel: event.model });
         if (event.type === 'user' && !event.parent_tool_use_id && waiting.length) {
-          const echoed = (event.message?.content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
+          const raw = event.message?.content;
+          const echoed = typeof raw === 'string' ? raw : (raw ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
           const at = waiting.findIndex((message) => message.content === echoed);
           if (at >= 0) steering?.ack(waiting.splice(at, 1)[0]);
         }
@@ -1636,9 +1637,9 @@ function createCliAgents({ describeWidget } = {}) {
     } finally {
       if (!liveEntry) cleanupTempFiles(tempFiles);
     }
-    // A turn that ended well leaves its process waiting for the next message; one that failed is closed.
+    // A turn that ended well leaves its process waiting for the next message; one that failed or has unread steered input is closed.
     if (liveEntry && !liveEntry.dead) {
-      if (signal.aborted || code !== 0 || failure) killLive(liveEntry);
+      if (signal.aborted || code !== 0 || failure || waiting.length) killLive(liveEntry);
       else parkLive(liveEntry);
     }
     if (steering) steering.handler = null;
@@ -1666,7 +1667,8 @@ function createCliAgents({ describeWidget } = {}) {
       cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
       steps: tools.size, generationMs: Date.now() - (firstOutput ?? runStarted),
       contextTokens: (() => { const call = lastCall ?? usage; return (call.input_tokens ?? 0) + (call.cache_read_input_tokens ?? 0) + (call.cache_creation_input_tokens ?? 0) + (call.output_tokens ?? 0); })(),
-      contextWindow: Object.values(modelUsage).map((entry) => entry?.contextWindow).find(Number.isFinite) ?? null,
+      // The window of the model that answered; helpers it ran (a smaller model) report theirs too.
+      contextWindow: modelUsage[model]?.contextWindow ?? (Math.max(0, ...Object.values(modelUsage).map((entry) => entry?.contextWindow).filter(Number.isFinite)) || null),
       outputTokens: usage.output_tokens ?? 0,
     };
   }

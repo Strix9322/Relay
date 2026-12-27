@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld('relayAI', {
   setMode: (id, mode) => ipcRenderer.invoke('ai:mode', id, mode),
   steer: (id, message) => ipcRenderer.invoke('ai:steer', id, message),
   stopSubagent: (id) => ipcRenderer.invoke('ai:subagent:stop', id),
+  messageSubagent: (payload) => ipcRenderer.invoke('ai:subagent:message', payload),
+  onSubagent: (callback) => ipcRenderer.on('ai:subagent:update', (_event, agent) => callback(agent)),
   pull: (request) => ipcRenderer.invoke('ai:pull', request),
   cancelPull: (id) => ipcRenderer.send('ai:pull:cancel', id),
   approve: (id, allowed) => ipcRenderer.send('ai:approval', id, allowed),
@@ -139,6 +141,7 @@ contextBridge.exposeInMainWorld('relayProviders', {
   configure: (provider, key, options = {}) => ipcRenderer.invoke('providers:configure', { provider, key, ...options }),
   reasoning: (provider, model) => ipcRenderer.invoke('providers:reasoning', { provider, model }),
   openConsole: (provider) => ipcRenderer.invoke('providers:console', provider),
+  manifest: () => ipcRenderer.invoke('providers:manifest'),
 });
 
 contextBridge.exposeInMainWorld('relayWorkspace', {

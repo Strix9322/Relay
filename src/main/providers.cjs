@@ -354,6 +354,9 @@ function createProviders() {
   const modelCapabilities = new Map();
   // OpenRouter publishes pricing and output types for each model; the picker shows them.
   const modelInfoStore = new Map();
+  const modelWindows = new Map(); // provider -> Map(model, context window in tokens), as its model list says
+  const listedWindow = (entry) => Number(entry.context_length ?? entry.max_input_tokens ?? entry.inputTokenLimit ?? entry.context_window ?? entry.max_context_length) || 0;
+  const contextWindow = (id, model) => modelWindows.get(id)?.get(model) ?? null;
   const nonnegative = (raw) => {
     if (typeof raw !== 'number' && (typeof raw !== 'string' || !raw.trim())) return null;
     const number = Number(raw);
@@ -474,6 +477,7 @@ function createProviders() {
     const models = new Map();
     for (const [model, capabilities] of cached.models) models.set(model, capabilities ?? undefined);
     if (id === 'openrouter') modelInfoStore.set(id, new Map(cached.info ?? []));
+    modelWindows.set(id, new Map(cached.windows ?? []));
     for (const model of extra) if (!models.has(model)) models.set(model, undefined);
     modelCapabilities.set(id, models);
     return [...models.keys()].sort().slice(0, 2000);
@@ -534,6 +538,10 @@ function createProviders() {
           if (id === 'together' && entry.type && !['chat', 'language'].includes(entry.type)) continue;
           const model = String(entry.id ?? entry.name ?? '').replace(/^models\//, '');
           if (!validId(model) || !provider.include.test(model) || provider.exclude?.test(model)) continue;
+          if (listedWindow(entry)) {
+            if (!modelWindows.has(id)) modelWindows.set(id, new Map());
+            modelWindows.get(id).set(model, listedWindow(entry));
+          }
           models.set(model, id === 'mistral' ? {
             images: entry.capabilities?.vision === true, tools: entry.capabilities?.function_calling === true,
           } : id === 'openrouter' ? {
@@ -564,7 +572,7 @@ function createProviders() {
           modelInfoStore.set(id, info);
           rememberPrices(data);
         }
-        if (!overrideBase && models.size) writeModelCache(id, { at: Date.now(), models: [...models.entries()], info: [...info.entries()] });
+        if (!overrideBase && models.size) writeModelCache(id, { at: Date.now(), models: [...models.entries()], info: [...info.entries()], windows: [...(modelWindows.get(id) ?? [])] });
       }
     } catch (error) {
       // The provider did not answer in time or could not be reached (not a refused key or an empty account): its last good list is used.
@@ -1101,7 +1109,7 @@ function createProviders() {
     }
     return { id, configured: true };
   }
-  return { configure, list, status, connect, editorInfill, reasoning, openConsole, balance, modelInfo, priceList, imageModels, generateImage, visualCapabilities, ensureCapabilities, groqSpeechModel, configureGroqSpeech, transcribeGroq, ids: Object.keys(catalog) };
+  return { configure, list, status, connect, editorInfill, reasoning, openConsole, balance, modelInfo, priceList, imageModels, generateImage, visualCapabilities, ensureCapabilities, contextWindow, groqSpeechModel, configureGroqSpeech, transcribeGroq, ids: Object.keys(catalog) };
 }
 
 module.exports = { createProviders, providerCatalog: catalog, serverToolSteps, keepDetails };
