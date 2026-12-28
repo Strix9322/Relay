@@ -91,7 +91,7 @@
     };
     document.addEventListener('relay:dictation', onState);
     if (dictation().state() !== 'idle') { document.removeEventListener('relay:dictation', onState); return setTimeout(() => void listen(), 500); }
-    dictation().toggle((spoken) => { text = String(spoken ?? '').trim(); });
+    dictation().toggle((spoken) => { text = String(spoken ?? '').trim(); window.relaySpoken?.remember(text); });
   }
 
   // ----- sending and waiting for the answer -----

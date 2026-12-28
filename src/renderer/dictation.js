@@ -193,9 +193,13 @@
     else if (recorder?.state === 'recording') recorder.stop();
   }
 
+  // Emptied by hand: what was dictated into it is gone.
+  field.addEventListener('input', (event) => { if (event.isTrusted && !field.value) window.relaySpoken?.forget(); });
+
   function deliver(text) {
     if (cancelled) return;
     if (!text) { toast('No speech heard.', 'info'); return; }
+    if (!insertResult) window.relaySpoken?.remember(text);
     if (!insertResult && (owner !== currentConversation || ownerMode !== composer.dataset.mode)) {
       const targetDrafts = owner === currentConversation ? drafts : (owner.drafts ??= {});
       targetDrafts[ownerMode] = [targetDrafts[ownerMode], text].filter(Boolean).join(' ');

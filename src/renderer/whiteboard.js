@@ -882,7 +882,42 @@
     byId('board-fill').setAttribute('aria-pressed', String(state.fill));
     byId('board-dash').setAttribute('aria-pressed', String(state.dash));
     byId('board-selection').hidden = !state.selection.length;
+    showOptions();
   }
+  // Colour, width, fill and dashes belong to a tool: only those it uses are shown, in a box under its button.
+  // With the select tool they follow what is selected.
+  const options = byId('board-options');
+  const optionsBar = options.parentElement;
+  const widthField = widthInput.closest('.board-width');
+  function showOptions() {
+    const selecting = state.tool === 'select';
+    const kinds = selecting ? selected().map((item) => item.type) : [state.tool];
+    const uses = {
+      color: kinds.some((kind) => !['select', 'hand', 'picker', 'eraser', 'image'].includes(kind)),
+      // The width of a new text sets its size; a written one keeps it.
+      width: kinds.some((kind) => ['pen', 'highlighter', 'eraser', 'line', 'arrow'].includes(kind) || boxShapes.includes(kind) || (kind === 'text' && !selecting)),
+      fill: kinds.some((kind) => boxShapes.includes(kind)),
+      dash: kinds.some((kind) => kind === 'line' || kind === 'arrow' || boxShapes.includes(kind)),
+    };
+    colors.hidden = !uses.color;
+    widthField.hidden = !uses.width;
+    byId('board-fill').hidden = !uses.fill;
+    byId('board-dash').hidden = !uses.dash;
+    options.hidden = !Object.values(uses).some(Boolean);
+    placeOptions();
+  }
+  function placeOptions() {
+    if (options.hidden || !optionsBar.clientWidth) return;
+    const anchor = extraShapes.includes(state.tool) ? byId('board-shape-more') : document.querySelector('.board-tool[data-tool="' + state.tool + '"]');
+    const bar = optionsBar.getBoundingClientRect();
+    const box = anchor.getBoundingClientRect();
+    const left = box.left - bar.left + box.width / 2 - options.offsetWidth / 2;
+    options.style.left = Math.max(8, Math.min(optionsBar.clientWidth - options.offsetWidth - 8, left)) + 'px';
+  }
+  new ResizeObserver(placeOptions).observe(optionsBar);
+  // Out of the way while something is being drawn under it.
+  canvas.addEventListener('pointerdown', () => { optionsBar.dataset.drawing = 'true'; });
+  for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => { delete optionsBar.dataset.drawing; });
   function setColor(color, { apply = true } = {}) {
     state.color = color;
     updateCursor();

@@ -787,6 +787,7 @@ function serializeConversationEntry(entry, active, sources) {
         content: (message.promptText ?? message.content).slice(0, 16000),
         promptText: message.promptText?.slice(0, 16000),
         hidden: message.hidden,
+        spoken: message.spoken,
         label: message.label, thumbnails: message.thumbnails, boardImage: message.boardImage,
         boardObservation: message === lastBoardRead ? message.boardObservation : undefined,
         replyTo: message.replyTo,
@@ -1663,6 +1664,7 @@ function appendMessage(role, content, files = [], savedImages = [], savedMessage
   syncChatScrollPosition();
   if (content) renderMessage(body, content, { workspaceLinks: role === 'assistant' });
   else if (role === 'user' && (docItems.length || pictures.length || savedImages.length)) body.hidden = true;
+  if (role === 'user' && savedMessage?.spoken) window.relaySpoken?.decorate(body, savedMessage.spoken);
   return { row, body };
 }
 
@@ -2762,20 +2764,23 @@ async function queueMessage() {
   const text = typed || files.map((file) => file.name).join(', ');
   if (!text) return;
   const item = { token: crypto.randomUUID(), text, typed, files, replyTo: replyTarget, handed: false, delivered: false, row: null, message: null };
+  item.spoken = window.relaySpoken?.take(typed) ?? [];
   (turn.queue ??= []).push(item);
   if (turn.owner) { turn.owner.updatedAt = Date.now(); renderConversations(); }
   promptField.value = '';
   setReplyTarget();
   clearAttachments();
   renderQueued(turn, item);
+  if (item.spoken.length) window.relaySpoken.decorate(item.row?.querySelector('.message-body'), item.spoken);
   updateComposer();
   promptField.focus();
   try {
     const message = await buildMessage(text, files);
     message.promptText = typed;
+    if (item.spoken.length) message.spoken = item.spoken;
     item.message = message;
     if (activeTurn === turn && !item.delivered) {
-      const taken = await aiService.steer(turn.id, { token: item.token, content: message.content, images: message.images ?? [] });
+      const taken = await aiService.steer(turn.id, { token: item.token, content: window.relaySpoken?.mark(message.content, message.spoken) ?? message.content, images: message.images ?? [] });
       item.handed = Boolean(taken);
       item.final = taken === 'final';
       if (item.handed && !item.delivered) renderQueuedActions(turn, item);
@@ -2795,6 +2800,7 @@ async function withdrawQueued(turn, item, restore) {
   }
   if (item.delivered) return;
   item.row?.remove();
+  window.relaySpoken?.restore(item.spoken);
   const at = turn.owner?.rows?.indexOf(item.row) ?? -1;
   if (at >= 0) turn.owner.rows.splice(at, 1);
   turn.queue = (turn.queue ?? []).filter((entry) => entry !== item);
@@ -2896,6 +2902,7 @@ function deliverQueued(turn) {
   const hold = (turn.stopRequested && !turn.sendNext) || promptField.value.trim();
   promptField.value = hold && promptField.value.trim() ? promptField.value.trim() + '\n' + text : text;
   for (const item of waiting) for (const file of item.files) addAttachment(file);
+  for (const item of waiting) window.relaySpoken?.restore(item.spoken);
   const replyTo = waiting.find((item) => item.replyTo)?.replyTo;
   if (replyTo && !replyTarget) setReplyTarget(replyTo);
   updateComposer();
@@ -3002,6 +3009,7 @@ async function submitPrompt(options) {
       return;
     }
     turn.handoff?.remove();
+    window.relaySpoken?.restore(turn.outgoing?.spoken);
     turn.user?.row.remove();
     turn.response?.row.remove();
     if (!shown()) {
@@ -3029,6 +3037,8 @@ async function submitPrompt(options) {
     if (!resume) {
       outgoing.promptText = typedText;
       if (options?.fromMobile) outgoing.fromMobile = true;
+      const dictated = window.relaySpoken?.take(typedText) ?? [];
+      if (dictated.length) outgoing.spoken = dictated;
       if (silent) outgoing.silent = silent === 'wake' ? 'wake' : true;
       if (hiddenContext) outgoing.hidden = hiddenContext.slice(0, 16000);
       if (picture) outgoing.hidden = [outgoing.hidden, window.relayImageMode.order(picture)].filter(Boolean).join('\n\n');
@@ -3043,7 +3053,7 @@ async function submitPrompt(options) {
     if (previous && !resume) turn.handoff = appendHandoff(previous, { provider, model });
     followChatBottom = true;
     if (!resume) {
-      turn.user = appendMessage('user', typedText, files, [], options?.fromMobile ? { fromMobile: true } : undefined);
+      turn.user = appendMessage('user', typedText, files, [], options?.fromMobile || outgoing.spoken ? { fromMobile: options?.fromMobile, spoken: outgoing.spoken } : undefined);
       if (silent) turn.user.row.dataset.silent = silent === 'wake' ? 'wake' : '';
     }
     // The lists sort by the last edit: a chat moves to the top when it is written to, not only when the answer ends.
@@ -3127,7 +3137,12 @@ async function submitPrompt(options) {
     settings.whiteboard = owner.incognito || !shown() ? undefined : window.relayBoard?.beginTurn(turn.id, own.findLast(message => message.boardObservation)?.boardObservation);
     if (owner.incognito) Object.assign(settings, { incognito: true, memory: [], autoMemory: false });
     // Old Relay versions appended a hidden board image after the user's attachments.
-    const forModel = ({ boardObservation, boardImage, replyTo, hidden, generatedImages: _gen, ...message }, original) => {
+    const forModel = ({ boardObservation, boardImage, replyTo, hidden, spoken, generatedImages: _gen, ...message }, original) => {
+      // Both forms of the text alike: the harnesses send the typed one too when they differ.
+      if (spoken && window.relaySpoken) {
+        message.content = window.relaySpoken.mark(message.content, spoken);
+        if (message.promptText) message.promptText = window.relaySpoken.mark(message.promptText, spoken);
+      }
       if (hidden) message.content = String(message.content ?? '') + String.fromCharCode(10, 10) + hidden;
       if (boardImage) message.images = message.images?.slice(0, -1);
       if (replyTo) message.content = `Reply to this excerpt from an earlier assistant message:\n${JSON.stringify(replyTo)}\n\nUser's reply:\n${message.content}`;

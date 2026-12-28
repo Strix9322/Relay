@@ -83,6 +83,7 @@
     <script src="composer-docks.js" defer></script>
     <script src="agents-dock.js" defer></script>
     <script src="agent-chat.js" defer></script>
+    <script src="spoken.js" defer></script>
     <script src="dictation.js" defer></script>
     <script src="voice-mode.js" defer></script>
     <script src="ui-control.js" defer></script>
@@ -315,13 +316,15 @@
             <button type="button" id="board-add-image" class="icon-button" title="Add a picture (or paste or drop one onto the board)" aria-label="Add picture"><i class="ph ph-image" aria-hidden="true"></i></button>
             <input type="file" id="board-image-file" accept="image/*" multiple hidden>
           </div>
-          <div class="board-group" id="board-colors" role="radiogroup" aria-label="Colour">
-            <input type="color" id="board-color-custom" class="board-swatch board-swatch-custom" title="Any colour" aria-label="Custom colour" value="#1b1b1f">
-          </div>
-          <label class="board-width" title="Line width"><span class="sr-only">Line width</span><input id="board-width" type="range" min="1" max="14" value="3"></label>
-          <div class="board-group">
-            <button type="button" id="board-fill" class="icon-button" title="Fill new shapes with the colour" aria-label="Fill shapes" aria-pressed="false"><i class="ph ph-selection-background" aria-hidden="true"></i></button>
-            <button type="button" id="board-dash" class="icon-button" title="Dashed lines" aria-label="Dashed lines" aria-pressed="false"><i class="ph ph-dots-three" aria-hidden="true"></i></button>
+          <div class="board-options" id="board-options" role="group" aria-label="Tool options" hidden>
+            <div class="board-group" id="board-colors" role="radiogroup" aria-label="Colour">
+              <input type="color" id="board-color-custom" class="board-swatch board-swatch-custom" title="Any colour" aria-label="Custom colour" value="#1b1b1f">
+            </div>
+            <label class="board-width" title="Line width"><span class="sr-only">Line width</span><input id="board-width" type="range" min="1" max="14" value="3"></label>
+            <div class="board-group">
+              <button type="button" id="board-fill" class="icon-button" title="Fill new shapes with the colour" aria-label="Fill shapes" aria-pressed="false"><i class="ph ph-selection-background" aria-hidden="true"></i></button>
+              <button type="button" id="board-dash" class="icon-button" title="Dashed lines" aria-label="Dashed lines" aria-pressed="false"><i class="ph ph-dots-three" aria-hidden="true"></i></button>
+            </div>
           </div>
           <div class="board-group" id="board-selection" hidden>
             <button type="button" id="board-duplicate" class="icon-button" title="Duplicate (Ctrl+D)" aria-label="Duplicate"><i class="ph ph-copy" aria-hidden="true"></i></button>

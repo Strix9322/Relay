@@ -67,6 +67,7 @@
 :root[data-light] .browser-tab-title { border: 0; background: transparent; }
 :root[data-light] .browser-address input { border-color: transparent; background: color-mix(in srgb, var(--tone-ink) 7%, var(--tone-paper)); }
 :root[data-light] .browser-address input:focus { outline: none; border-color: var(--line-strong); }
+:root[data-light] .browser-panel[aria-busy='true'] .browser-address::after { background: linear-gradient(var(--accent), var(--accent)) no-repeat; }
 :root[data-light] #browser-status-close { color: var(--text-muted); }
 :root[data-light] #browser-status-close:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] #browser-devtools-dock { border-left: 1px solid var(--line-strong); background: var(--surface-1); }
@@ -514,6 +515,7 @@
 :root[data-light] .sr-only { border: 0; }
 :root[data-light] .whiteboard-panel { border-left: 1px solid var(--line); background: color-mix(in srgb, var(--tone-ink) 93.3%, var(--tone-paper)); }
 :root[data-light] .board-bar { border-bottom: 1px solid var(--line); background: var(--surface-1); }
+:root[data-light] .board-options { border: 1px solid var(--line-strong); background: var(--surface-1); box-shadow: 0 10px 25px rgb(40 28 12 / 7.3%); }
 :root[data-light] .board-sep { background: var(--line-strong); }
 :root[data-light] .board-tool, :root[data-light] .board-bar .icon-button { border: 1px solid transparent; background: transparent; color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
 :root[data-light] .board-tool:hover, :root[data-light] .board-bar .icon-button:hover:enabled { background: var(--surface-hover); }
@@ -760,6 +762,7 @@
 :root[data-light] #microphone.recording { color: hsl(0 85% 43%); background: color-mix(in srgb, hsl(0 85% 43%) 14%, transparent); }
 :root[data-light] #microphone.working i { border: 2px solid currentColor; border-top-color: transparent; }
 :root[data-light] .dictation-preview { color: var(--text-muted); }
+:root[data-light] .spoken-mark { color: var(--text-muted); }
 :root[data-light] .step-tool { color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
 :root[data-light] .step-tool + .step-target { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-light] .vm-bar { border-bottom: 1px solid var(--line); background: transparent; }
@@ -1839,6 +1842,7 @@
 :root[data-palette] .browser-tab-title { border: 0; background: transparent; }
 :root[data-palette] .browser-address input { border-color: transparent; background: color-mix(in srgb, var(--tone-ink) 7%, var(--tone-paper)); }
 :root[data-palette] .browser-address input:focus { outline: none; border-color: var(--line-strong); }
+:root[data-palette] .browser-panel[aria-busy='true'] .browser-address::after { background: linear-gradient(var(--accent), var(--accent)) no-repeat; }
 :root[data-palette] #browser-status-close { color: var(--text-muted); }
 :root[data-palette] #browser-status-close:hover { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] #browser-devtools-dock { border-left: 1px solid var(--line-strong); background: var(--surface-1); }
@@ -2286,6 +2290,7 @@
 :root[data-palette] .sr-only { border: 0; }
 :root[data-palette] .whiteboard-panel { border-left: 1px solid var(--line); background: color-mix(in srgb, var(--tone-ink) 93.3%, var(--tone-paper)); }
 :root[data-palette] .board-bar { border-bottom: 1px solid var(--line); background: var(--surface-1); }
+:root[data-palette] .board-options { border: 1px solid var(--line-strong); background: var(--surface-1); box-shadow: 0 10px 25px #0005; }
 :root[data-palette] .board-sep { background: var(--line-strong); }
 :root[data-palette] .board-tool, :root[data-palette] .board-bar .icon-button { border: 1px solid transparent; background: transparent; color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
 :root[data-palette] .board-tool:hover, :root[data-palette] .board-bar .icon-button:hover:enabled { background: var(--surface-hover); }
@@ -2532,6 +2537,7 @@
 :root[data-palette] #microphone.recording { color: rgb(255 93 93); background: color-mix(in srgb, rgb(255 93 93) 14%, transparent); }
 :root[data-palette] #microphone.working i { border: 2px solid currentColor; border-top-color: transparent; }
 :root[data-palette] .dictation-preview { color: var(--text-muted); }
+:root[data-palette] .spoken-mark { color: var(--text-muted); }
 :root[data-palette] .step-tool { color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
 :root[data-palette] .step-tool + .step-target { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-palette] .vm-bar { border-bottom: 1px solid var(--line); background: transparent; }

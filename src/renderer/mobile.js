@@ -671,6 +671,7 @@
           '[Context: sent from Relay Mobile. Do not mention the phone or mobile unless relevant. ' +
           'Only use file/image sharing tools when you actually want to send a file or image to the user; merely mentioning a file path in text will not attach it.]';
       }
+      for (const part of (Array.isArray(request.spoken) ? request.spoken : [])) window.relaySpoken?.remember(part);
       void submitPrompt({ noResume: true, literalText: true, fromMobile: type === 'send' }).catch(() =>
         error('Nie udało się wysłać wiadomości.'),
       );

@@ -106,6 +106,7 @@ function saveTunnel(info) {
 let wakeId = null;
 // Turns a recording from the phone's microphone into text (Groq Whisper with the computer's key); set by ai.cjs.
 let dictation = null;
+const dictated = [];
 function setMobileDictation(fn) { dictation = fn; }
 function keepAwake(on) {
   try {
@@ -317,7 +318,11 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
         // The harness of the chat the recording was made in (an older phone app names none).
         const named = (value) => typeof value === 'string' && value.length <= 200 ? value : '';
         dictation(audio.bytes, { mime: audio.mime, name: audio.name, language, provider: named(msg.provider), model: named(msg.model) }).then(
-          (result) => reply({ text: String(result?.text ?? '') }),
+          (result) => {
+            const text = String(result?.text ?? '');
+            if (text.trim()) { dictated.push(text.trim()); if (dictated.length > 20) dictated.shift(); }
+            reply({ text });
+          },
           (error) => reply({ error: error?.message || 'Speech recognition failed.' }),
         );
         return;
@@ -364,6 +369,8 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
           return invalid('Brak ustawień modelu. Wybierz model ponownie na telefonie.');
         }
         if(field(msg.reply))action.reply=msg.reply;
+        const spoken = typeof msg.text === 'string' ? dictated.filter((part) => msg.text.includes(part)) : [];
+        if (spoken.length) action.spoken = spoken;
         if(msg.upload!==undefined){
           try { action.files=upload.take(msg); } catch(e){return invalid(e.message);}
         }
