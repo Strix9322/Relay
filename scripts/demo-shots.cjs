@@ -10,6 +10,8 @@ const { app, BrowserWindow, desktopCapturer } = require('electron');
 const { DatabaseSync } = require('node:sqlite');
 
 const out = path.join(__dirname, '..', 'docs', 'images');
+// New documents are saved to the Documents folder: keep the demo's ones inside its own profile.
+app.setPath('documents', path.join(app.getPath('userData'), 'documents'));
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const now = Date.now();
 const minutes = (count) => now - count * 60000;
@@ -35,7 +37,7 @@ const trip = [
 - Salt mine in Wieliczka (book ahead) or a quiet morning in Podgórze
 - Farewell dinner with a view of the castle
 
-Want me to turn this into a checklist with opening hours and booking links?`, 'claude', 'claude-sonnet-5-5', 'Claude Sonnet 5.5'),
+Want me to turn this into a checklist with opening hours and booking links?`, 'claude', 'claude-sonnet-5-6', 'Claude Sonnet 5.6'),
 ];
 
 const ownership = [
@@ -54,7 +56,7 @@ fn main() {
 Three rules to remember:
 1. One owner at a time.
 2. Moving transfers ownership; copying is only for simple types.
-3. Borrow with \`&\` when you only need to read, and \`&mut\` when you must change.`, 'codex', 'gpt-5.5', 'GPT-5.5'),
+3. Borrow with \`&\` when you only need to read, and \`&mut\` when you must change.`, 'codex', 'gpt-6-astra', 'GPT-6 Astra'),
 ];
 
 const darkMode = [
@@ -71,7 +73,7 @@ const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'li
 document.documentElement.dataset.theme = saved ?? system;
 \`\`\`
 
-I ran the tests and checked both themes in the browser: no contrast problems.`, 'claude', 'claude-sonnet-5-5', 'Claude Sonnet 5.5'),
+I ran the tests and checked both themes in the browser: no contrast problems.`, 'claude', 'claude-sonnet-5-6', 'Claude Sonnet 5.6'),
 ];
 
 // A coding turn with the steps an agent takes: editing files, using the browser, running the tests, searching the web.
@@ -86,7 +88,7 @@ const weatherApp = [
 - \`styles.css\` uses CSS grid, so the cards wrap on narrow screens
 - \`forecast.test.js\` checks the temperature formatting (12 tests pass)
 
-I opened it in the browser, resized it and checked both layouts.`, 'claude', 'claude-sonnet-5-5', 'Claude Sonnet 5.5'),
+I opened it in the browser, resized it and checked both layouts.`, 'claude', 'claude-sonnet-5-6', 'Claude Sonnet 5.6'),
     trajectory: {
       start: started, end: started + 186000, main: [],
       steps: [
@@ -145,11 +147,19 @@ async function windowPicture(win) {
   const size = win.getContentBounds();
   const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: size.width * 2, height: size.height * 2 } });
   const mine = sources.find((item) => item.id.startsWith('window:' + Number(win.getMediaSourceId().split(':')[1])));
-  const found = mine ?? sources.find((item) => item.name === win.getTitle());
-  return found && !found.thumbnail.isEmpty() ? found.thumbnail : null;
+  // Only by window id: a title match could pick a real Relay window of the same name.
+  return mine && !mine.thumbnail.isEmpty() ? mine.thumbnail : null;
 }
+// The computer's name is shown beside each session: not something to publish.
+const hideHostname = `(() => {
+  const name = ${JSON.stringify(require('node:os').hostname())};
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node; (node = walker.nextNode());) if (node.nodeValue.includes(name)) node.nodeValue = node.nodeValue.replaceAll(name, 'My computer');
+})()`;
 async function shot(win, name) {
   await delay(900);
+  await evaluate(win, hideHostname);
+  await delay(200);
   fs.mkdirSync(out, { recursive: true });
   const file = path.join(out, name + '.png');
   // Linux, in a virtual display of its own (Xephyr, Xvfb): the whole display is the picture, browser page included.
@@ -215,8 +225,8 @@ app.whenReady().then(async () => {
     win.setAlwaysOnTop(true);
     win.focus();
     await delay(7000);
-    // the Graphite theme for every picture
-    await js(win, `(() => { const select = document.getElementById('app-theme'); select.value = 'graphite'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    // the default theme (Terracotta) for every picture
+    await js(win, `(() => { const select = document.getElementById('app-theme'); select.value = 'terracotta'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await delay(800);
 
     // Home and the conversations
@@ -315,7 +325,7 @@ app.whenReady().then(async () => {
     await shot(win, 'code-editor');
     await openNew(win, 'Virtual machine', 3500);
     // Whether this computer has VirtualBox is not part of the picture.
-    await js(win, `document.getElementById('vm-notice').hidden = true`);
+    await js(win, `document.getElementById('vm-notice').hidden = true; document.getElementById('vm-stage-message').hidden = true`);
     await shot(win, 'virtual-machine');
 
     // Settings, providers and connectors from home
