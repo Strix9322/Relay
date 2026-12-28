@@ -5,26 +5,29 @@ const mobileFiles=(()=>{
   if(!keys.has(obj))keys.set(obj,crypto.randomUUID());
   return keys.get(obj);
  };
- const LINK_EXT=/\.(?:png|jpe?g|gif|webp|svg|pdf|stl|obj|glb|gltf|3mf|csv|tsv|json|txt|md|html|css|js|jsx|ts|tsx|py|sh|c|cpp|rs|go|java|kt|sql|ya?ml|xml|zip|docx?|xlsx?|pptx?|mp3|wav|mp4)$/i;
- const pathHandles=new Map();
- const pathKey=p=>{
-  if(!pathHandles.has(p))pathHandles.set(p,crypto.randomUUID());
-  return pathHandles.get(p);
- };
- function linkedFiles(message){
-  if(message.role!=='assistant'||typeof message.content!=='string')return [];
-  const out=[], seen=new Set();
-  for(const m of message.content.matchAll(/!?\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g)){
-    let target=m[1].replace(/^<|>$/g,'');
-    if(/^(?:https?:|mailto:|data:|#)/i.test(target))continue;
-    if(target.startsWith('file://'))target=decodeURIComponent(target.slice(7));
-    target=target.split(/[?#]/)[0];
-    if(!LINK_EXT.test(target)||seen.has(target))continue;
-    seen.add(target);
-    const name=target.split(/[\\/]/).pop()||target;
-    out.push({id:pathKey(target),name,image:/\.(?:png|jpe?g|gif|webp)$/i.test(name),path:target,source:{name}});
+ const VIDEO=/\.(?:mp4|m4v|mov|webm)$/i;
+ // What a link of a reply may point at to get a card on the phone (folders and programs do not).
+ const LINKED=/\.(?:png|jpe?g|gif|webp|svg|pdf|stl|obj|glb|gltf|3mf|csv|tsv|json|txt|md|html?|css|js|jsx|ts|tsx|py|sh|c|cpp|rs|go|java|kt|sql|ya?ml|xml|zip|docx?|xlsx?|pptx?|odt|ods|odp|rtf|mp3|wav|ogg|mp4|m4v|mov|webm)$/i;
+ const samePath=path=>String(path).replaceAll('\\','/').toLowerCase();
+ // The files of a reply that are not on its saved lists: attached videos and whatever the text links to, as the chat on
+ // the computer shows them. The same objects for the same paths, so their handles stay.
+ const linkedSources=new Map();
+ function linked(message){
+  if(message.role!=='assistant')return [];
+  const found=new Map();
+  const add=(path,name)=>{
+   if(typeof path!=='string'||!LINKED.test(path)||found.has(samePath(path)))return;
+   let source=linkedSources.get(samePath(path));
+   if(!source)linkedSources.set(samePath(path),source={path,name:name||path.split(/[\\/]/).pop()});
+   found.set(samePath(path),source);
+  };
+  for(const video of message.videos||[])add(video.path,video.name);
+  for(const link of String(message.content||'').matchAll(/\]\(\s*(?:<relay-file:([^>\n]+)>|relay-file:([^\s)]+))/gi)){
+   let path=link[1]||link[2];
+   try{path=decodeURIComponent(path);}catch{}
+   add(path.replaceAll('\\','/'));
   }
-  return out;
+  return [...found.values()];
  }
  // Pictures the user attached on the computer (kept in the image store, with the file names they had): the phone loads
  // them like any other picture, instead of showing only their names. The same objects every time, so their handles stay.
@@ -45,17 +48,54 @@ const mobileFiles=(()=>{
   files.push(...userImages(message));
   for(const source of [...(message.files||[]),...(message.officeDocs||[]),...(message.attachedFiles||[])]){
     const path=source.savedPath||source.path;
-    if(path)files.push({source,path});
+    if(path)files.push({source,path,video:message.role==='assistant'&&VIDEO.test(path)});
   }
-  return files.map(({source,path,image})=>{
+  // A linked file that is already listed (a relative path names the same file) is not shown twice.
+  const listed=files.filter(f=>f.path).map(f=>samePath(f.path));
+  for(const source of linked(message)){
+    const full=samePath(source.path);
+    if(!listed.some(path=>full===path||full.endsWith('/'+path)))files.push({source,path:source.path,video:VIDEO.test(source.path)});
+  }
+  return files.map(({source,path,image,video})=>{
    const name=String(source.name||path?.split(/[\\/]/).pop()||'Image.'+(source.mime?.split('/')[1]||'png'));
-   return {id:key(source),name,image:!!image||/\.(png|jpe?g|gif|webp)$/i.test(name),path,source};
+   return {id:key(source),name,image:!!image||/\.(png|jpe?g|gif|webp)$/i.test(name),video:!!video,path,source};
   });
+ }
+ // A frame of the video and its shape, for the player on the phone before the file is there.
+ const posters=new Map();
+ function poster(path){
+  if(!posters.has(path))posters.set(path,(async()=>{
+   const player=document.createElement('video');
+   player.crossOrigin='anonymous';
+   player.muted=true;
+   player.preload='auto';
+   const wait=event=>new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error()),10000);
+    player.addEventListener(event,()=>{clearTimeout(timer);resolve();},{once:true});
+    player.addEventListener('error',()=>{clearTimeout(timer);reject(Error());},{once:true});
+   });
+   try{
+    const loaded=wait('loadeddata');
+    player.src=await window.relayViewer.media(path);
+    await loaded;
+    // The very first frame of many videos is black.
+    const seeked=wait('seeked');
+    player.currentTime=Math.min(1,(player.duration||0)/3);
+    await seeked;
+    const canvas=document.createElement('canvas'),scale=Math.min(1,640/Math.max(player.videoWidth,player.videoHeight));
+    canvas.width=Math.max(1,Math.round(player.videoWidth*scale));
+    canvas.height=Math.max(1,Math.round(player.videoHeight*scale));
+    canvas.getContext('2d').drawImage(player,0,0,canvas.width,canvas.height);
+    return {thumb:canvas.toDataURL('image/webp',.7),ratio:canvas.width/canvas.height,duration:Math.round(player.duration)||0};
+   }finally{player.removeAttribute('src');player.load();}
+  })().catch(error=>{posters.delete(path);throw error;}));
+  return posters.get(path);
  }
  let cached,release;
  async function read(id,offset,thumb){
   const item=currentHistory().slice(-40).filter(m=>!m.silent&&!m.compact).flatMap(list).find(f=>f.id===id);
-  if(!item||thumb&&!item.image)throw Error();
+  if(!item||thumb&&!item.image&&!item.video)throw Error();
+  if(thumb&&item.video)return {id,...await poster(item.path)};
   const root=currentProject();
   let bytes;
   const path=item.path||item.source?.savedPath||item.source?.path;
@@ -84,5 +124,5 @@ const mobileFiles=(()=>{
   release=setTimeout(()=>{cached=null;},30000);
   return {id,offset,data:part.toBase64(),size:bytes.length};
  }
- return {key,read,cards:message=>list(message).map(({id,name,image,source})=>({id,name,image,...(Number.isFinite(source?.size)?{size:source.size}:{})}))};
+ return {key,read,cards:message=>list(message).map(({id,name,image,video,source})=>({id,name,image,...(video&&{video}),...(Number.isFinite(source?.size)?{size:source.size}:{})}))};
 })();

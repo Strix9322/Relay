@@ -35,12 +35,18 @@ test('chat links open workspace folders and resolve files without launching them
   assert.equal(await follow(event, file), file);
   assert.equal(await follow(event, root), null);
   assert.deepEqual(opened, [root]);
-  await assert.rejects(follow(event, escape), /outside the selected workspace/);
-  await assert.rejects(follow(event, path.join(outside, 'missing.png')), /outside the selected workspace/);
+  // A full path reaches a file anywhere on this computer; a relative one never leaves the workspace.
+  const elsewhere = path.join(outside, 'promo.mp4');
+  await fs.writeFile(elsewhere, 'video');
+  assert.equal(await follow(event, elsewhere), elsewhere);
+  await assert.rejects(handlers.get('viewer:read')(event, '../Workspace Two/promo.mp4'), /outside the selected workspace/);
+  assert.equal((await handlers.get('viewer:read')(event, elsewhere)).size, 5);
+  await assert.rejects(follow(event, path.join(outside, 'missing.png')), /ENOENT/);
+  await assert.rejects(follow(event, '\\\\server\\share\\a.png'), /outside the selected workspace/);
   await assert.rejects(follow(event, 'Scene render.png'), /absolute/);
   await assert.rejects(follow({ senderFrame: { ...event.senderFrame, parent: {} } }, root), /Invalid request/);
   selected = { root: outside };
-  await assert.rejects(follow(event, file), /outside the selected workspace/);
+  assert.equal(await follow(event, file), file);
 });
 
 test('attached files are saved in the workspace once, under a safe name', async (t) => {

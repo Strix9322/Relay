@@ -271,6 +271,7 @@ if (!isDemoInstance && !app.requestSingleInstanceLock()) {
   }
 
   app.whenReady().then(() => {
+    require('./media.cjs').serve();
     showWindow();
     if (!isDemoInstance) void createTray();
     app.on('activate', showWindow);

@@ -1421,6 +1421,8 @@
   async function openFromChat(file) {
     if (!window.relayTabs.hasEditorChatSplit()) return false;
     await workspaceReady;
+    // The editor only holds files of the project; a linked file elsewhere opens in the viewer.
+    if (/^(?:[a-z]:|\/)/i.test(relativeToRoot(file))) return false;
     return (await operate(async () => {
       if (!window.relayTabs.hasEditorChatSplit()) return false;
       window.hideViewerNow?.();

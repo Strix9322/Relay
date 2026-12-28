@@ -51,6 +51,16 @@ function openArtifact(item) {
   return false;
 }
 
+// What the chat scrolls to and highlights for a result: the thing itself, for an attachment its own card or picture.
+function artifactTarget(item) {
+  if (item.kind === 'attachment' && item.row) {
+    const name = CSS.escape(String(item.name ?? ''));
+    const own = item.row.querySelector(`.message-files .file-card[title="${name}"], .message-images img[alt="${name}"]`);
+    if (own) return own;
+  }
+  return item.target ?? item.figure ?? item.row;
+}
+
 function artifactRow(item) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -73,7 +83,7 @@ function artifactRow(item) {
   button.append(label);
   button.addEventListener('click', () => {
     if (openArtifact(item)) return;
-    const target = item.target ?? item.figure ?? item.row;
+    const target = artifactTarget(item);
     if (!target?.isConnected) return;
     window.setChatTab?.('chat');
     followChatBottom = false;

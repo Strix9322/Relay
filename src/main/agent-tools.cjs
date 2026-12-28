@@ -4,6 +4,7 @@ const searchMemory = new Map();
 const { runCommand, shellName } = require('./commands.cjs');
 const { whiteboardTool, whiteboardDrawTool } = require('./whiteboard-bridge.cjs');
 const { maxPreviewBytes } = require('./file-viewer.cjs');
+const { videoMime } = require('./media.cjs');
 const path = require('node:path');
 
 const string = { type: 'string' };
@@ -149,7 +150,7 @@ function toolsFor(mode, { light = false, web = true, codeSuggest = false, whiteb
   if (design3d) extra.push(...design3dToolsFor());
   extra.push(tool('view_image', 'Look at a PNG, JPEG or WebP file of the workspace yourself (a render, screenshot, chart or picture you made or were given): the picture comes back to you. Nothing is opened and the user is shown nothing. Always check your own renders this way.', { path: string }, ['path']));
   extra.push(tool('show_image', 'Display an existing PNG, JPEG or WebP image from the selected workspace directly in the reply. Use a relative path.', { path: string }, ['path']));
-  extra.push(tool('show_video', 'Attach an existing MP4 (H.264) or WebM video up to 60 MB from the selected workspace so the user can play it in the reply. Use a relative path.', { path: string }, ['path']));
+  extra.push(tool('show_video', 'Show an existing MP4 (H.264) or WebM video as a player in the reply. The path is relative to the workspace, or a full path to a file anywhere on this computer: never copy a video just to show it.', { path: string }, ['path']));
   extra.push(tool('share_file', 'Hand the user a file of the workspace: it appears as a card under your reply. Only for a finished result they would want to open (a report, document, export, a file they asked for), never for files you merely created or edited as part of the work.', { path: string }, ['path']));
   extra.push(tasksTool(), ...wakeupTools());
   if (autoMemory) extra.push(tool('remember_fact', 'Save one short fact to the user\'s long-term memory: when they ask you to remember something, or state a lasting preference or fact about themselves or their project. One self-contained sentence. Never secrets, and nothing temporary.', { text: string }, ['text']),
@@ -415,10 +416,13 @@ async function runTool(call, context) {
     if (name === 'show_video') {
       ensureWorkspace();
       if (!showVideo || typeof args.path !== 'string') return { error: 'Choose a workspace video.' };
-      const { target, stat } = await workspace.target(args.path);
-      const mime = { '.mp4': 'video/mp4', '.webm': 'video/webm' }[path.extname(target).toLowerCase()];
-      if (!mime || !stat.isFile() || stat.size === 0 || stat.size > maxPreviewBytes) {
-        return { error: 'Choose a nonempty MP4 or WebM file up to 60 MB.' };
+      // A full path may lie outside the workspace: the chat streams it from there. Network shares are refused.
+      const { target, stat } = path.isAbsolute(args.path) && !/^[\\/]{2}/.test(args.path)
+        ? { target: path.resolve(args.path), stat: await require('node:fs/promises').stat(args.path) }
+        : await workspace.target(args.path);
+      const mime = videoMime(target);
+      if (!mime || !stat.isFile() || stat.size === 0) {
+        return { error: 'Choose a nonempty MP4 or WebM video.' };
       }
       ensureWorkspace();
       const filename = path.basename(target);

@@ -618,6 +618,77 @@
     return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colour, roughness: 0.42, metalness: 0, side: THREE.DoubleSide }));
   }
 
+  // ----- Instances -----
+  // A scattered item can be drawn as instances when it is only still, solid meshes, none of them mirrored.
+  function canInstance(item, moving = new Set()) {
+    item.updateMatrixWorld(true);
+    let ok = true, meshes = 0;
+    item.traverse((o) => {
+      if (moving.has(o) || !o.visible || o.userData.isFx || o.isInstancedMesh || o.isSkinnedMesh || o.isPoints || o.isLine || o.isSprite || o.isLight) ok = false;
+      else if (o.isMesh) {
+        meshes++;
+        if (Array.isArray(o.material) || o.material?.isShaderMaterial || o.matrixWorld.determinant() * item.matrixWorld.determinant() <= 0) ok = false;
+      }
+    });
+    return ok && meshes > 0;
+  }
+
+  // One InstancedMesh for every mesh of `item`, placed once for each of the `places` (objects holding a transform).
+  function instances(THREE, item, places) {
+    if (!places.length) return [];
+    item.updateMatrixWorld(true);
+    const toItem = item.matrixWorld.clone().invert();
+    const made = [], matrix = new THREE.Matrix4();
+    item.traverse((source) => {
+      if (!source.isMesh) return;
+      const local = toItem.clone().multiply(source.matrixWorld);
+      const mesh = new THREE.InstancedMesh(source.geometry, source.material, places.length);
+      places.forEach((place, i) => { place.updateMatrix(); mesh.setMatrixAt(i, matrix.multiplyMatrices(place.matrix, local)); });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.name = source.name;
+      let owner = source;
+      while (owner && !owner.userData.partId) owner = owner.parent;
+      if (owner) mesh.userData.partId = owner.userData.partId;
+      mesh.castShadow = source.castShadow;
+      mesh.receiveShadow = source.receiveShadow;
+      mesh.relaySource = source;
+      made.push(mesh);
+    });
+    return made;
+  }
+
+  // Replaces instances by separate meshes, for exports and the photo renderer, which do not understand them.
+  function expandInstances(THREE, root) {
+    const found = [];
+    root.traverse((o) => { if (o.isInstancedMesh) found.push(o); });
+    for (const source of found) {
+      const group = new THREE.Group();
+      group.name = source.name;
+      group.visible = source.visible;
+      group.userData = { ...source.userData };
+      source.updateMatrix();
+      source.matrix.decompose(group.position, group.quaternion, group.scale);
+      for (let i = 0; i < source.count; i++) {
+        const mesh = new THREE.Mesh(source.geometry, source.material);
+        source.getMatrixAt(i, mesh.matrix);
+        mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
+        mesh.castShadow = source.castShadow;
+        mesh.receiveShadow = source.receiveShadow;
+        group.add(mesh);
+      }
+      source.parent.add(group);
+      source.parent.remove(source);
+    }
+    return root;
+  }
+
+  // The next screen frame; a hidden window draws none, so the wait is bounded.
+  const nextFrame = () => new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); resolve(); };
+    const timer = setTimeout(done, 40);
+    requestAnimationFrame(done);
+  });
+
   let photoRenderer = null;
   // Path traces the model as it stands. Resolves to a PNG data URL; stops at `samples` or after `seconds`.
   async function photo(engine, { root, camera, target, environment, background, sun, width = 1600, height = 1000, samples = 160, seconds = 60, exposure = 1.1, onProgress, signal }) {
@@ -638,7 +709,7 @@
     const bounds = new THREE.Box3();
     const plain = new Map();
     const dropped = [];
-    const copy = root.clone(true);
+    const copy = expandInstances(THREE, root.clone(true));
     copy.traverse((o) => {
       // Effects drawn with their own shaders and sprites have no surface a ray could hit.
       if (o.isPoints || o.isLine || o.isSprite || o.userData.isFx || o.material?.isShaderMaterial) dropped.push(o);
@@ -668,20 +739,34 @@
     const tracer = new WebGLPathTracer(renderer);
     try {
       Object.assign(tracer, { renderDelay: 0, minSamples: 0, fadeDuration: 0, dynamicLowRes: false, rasterizeScene: false, bounces: 6, filterGlossyFactor: 0.35 });
-      tracer.tiles.set(2, 2);
+      // Small tiles: one piece of work for the graphics card stays short, so the rest of the app can draw between them.
+      let tiles = Math.min(10, Math.max(3, Math.ceil(Math.sqrt((width * height) / 100000))));
+      tracer.tiles.set(tiles, tiles);
+      const gl = renderer.getContext(), pixel = new Uint8Array(4);
+      // Waits until the card has done what it was given.
+      const settle = () => { renderer.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); };
       tracer.setScene(scene, view);
       const began = performance.now();
       let started = 0;
       while (tracer.samples < samples) {
         if (signal?.aborted) throw new Error('The render was stopped.');
-        tracer.renderSample();
+        // At most this much of each screen frame goes to the render; the rest stays for the window.
+        const slice = performance.now();
+        let longest = 0;
+        do {
+          const before = performance.now();
+          tracer.renderSample();
+          if (!tracer.isCompiling) settle();
+          longest = Math.max(longest, performance.now() - before);
+        } while (!tracer.isCompiling && tracer.samples < samples && performance.now() - slice < 8);
         if (!started && tracer.samples >= 1) started = performance.now();
         if (started && performance.now() - started > seconds * 1000) break;
         if (!started && performance.now() - began > 90000) throw new Error('This computer’s graphics could not start the photo render.');
-        // Wait for the graphics card, so the window stays responsive.
-        await new Promise((resolve) => setTimeout(resolve, tracer.isCompiling ? 100 : 0));
+        if (tracer.isCompiling) await new Promise((resolve) => setTimeout(resolve, 100));
+        else await nextFrame();
         onProgress?.(Math.min(1, tracer.samples / samples));
-        if (tracer.samples % 4 < 0.3) renderer.getContext().finish();
+        // A slower card needs smaller tiles still; they only change between whole samples.
+        if (longest > 16 && tiles < 10 && tracer.samples % 1 < 0.001) { tiles++; tracer.tiles.set(tiles, tiles); }
       }
       return { url: renderer.domElement.toDataURL('image/png'), samples: Math.floor(tracer.samples) };
     } finally {
@@ -744,7 +829,7 @@
     return points.slice(0, total).map((point) => ({ ...point, angle: random() * Math.PI * 2, scale: low + (high - low) * random() }));
   }
 
-  const api = { sculptMesh, sculptShape, isSculptable, scatterPoints, photoTriangleLimit, isFlat, isGround, sunFor, fitDistance, beforeToneMapping, resample, loftTriangles, loftGeometry, boxUv, combine, finishes, finishMaps, heightField, studioEquirect, photo };
+  const api = { sculptMesh, sculptShape, isSculptable, scatterPoints, photoTriangleLimit, isFlat, isGround, sunFor, fitDistance, beforeToneMapping, resample, loftTriangles, loftGeometry, boxUv, combine, finishes, finishMaps, heightField, studioEquirect, photo, canInstance, instances, expandInstances };
   if (typeof module !== 'undefined') module.exports = api;
   if (typeof window !== 'undefined') window.relayD3Craft = api;
 })();

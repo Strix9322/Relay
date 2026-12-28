@@ -56,7 +56,7 @@ test('show_video attaches a workspace video by reference and rejects unsupported
   const workspace = {
     target: async (name) => ({
       target: path.join(root, name),
-      stat: { size: name === 'large.webm' ? 61 * 1024 * 1024 : 1000, isFile: () => true },
+      stat: { size: name === 'empty.webm' ? 0 : 1000, isFile: () => true },
     }),
   };
   const context = {
@@ -67,7 +67,7 @@ test('show_video attaches a workspace video by reference and rejects unsupported
   assert.deepEqual(await call(filename), { attached: true, name: filename });
   assert.deepEqual(attached, [{ path: path.join(root, filename), name: filename, mime: 'video/mp4' }]);
   assert.match((await call('scene.blend')).error, /MP4 or WebM/);
-  assert.match((await call('large.webm')).error, /60 MB/);
+  assert.match((await call('empty.webm')).error, /nonempty/);
   assert.equal(attached.length, 1);
 });
 

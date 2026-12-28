@@ -181,6 +181,7 @@ contextBridge.exposeInMainWorld('relayViewer', {
   open: (path) => ipcRenderer.invoke('viewer:open', path),
   reveal: (path) => ipcRenderer.invoke('viewer:reveal', path),
   followLink: (path) => ipcRenderer.invoke('viewer:follow-link', path),
+  media: (path) => ipcRenderer.invoke('viewer:media', path),
   saveAttachment: (name, bytes) => ipcRenderer.invoke('viewer:save-attachment', name, bytes),
   saveDownload: (name, bytes) => ipcRenderer.invoke('viewer:save-download', name, bytes),
 });

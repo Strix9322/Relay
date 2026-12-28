@@ -11,6 +11,7 @@ import {
   ScrollView,
   TextInput,
   View,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -42,7 +43,8 @@ import DictateButton from './Dictation';
 import Terminal from 'lucide-react-native/icons/terminal';
 import X from 'lucide-react-native/icons/x';
 import { LimitPopover, WorkspaceSheet } from './ComposerInfo';
-import { AttachmentTray, FileCard, ImageGallery, UserImages } from './Files';
+import { AttachmentTray, FileCard, ImageGallery, UserImages, VideoCard } from './Files';
+import { Agents } from './Agents';
 import { mathMarkup } from './math';
 import { MathAnswer } from './MathAnswer';
 import { Visual } from './Visual';
@@ -601,6 +603,8 @@ const inlineMd = (t, tokens, fallback, depth = 0) =>
             size={15}
             strong={part.type === 'strong'}
             color={part.type === 'link' ? t.accent : t.text}
+            // Web links open in the browser; files of the computer have their cards under the reply.
+            onPress={part.type === 'link' && /^https?:/i.test(part.href || '') ? () => Linking.openURL(part.href).catch(() => {}) : undefined}
             style={{ fontStyle: part.type === 'em' ? 'italic' : 'normal' }}
           >
             {value}
@@ -969,7 +973,8 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
   );
   const activeWork = Boolean(item.work?.start);
   const imgs = (item.cards || []).filter((c) => c.image);
-  const others = (item.cards || []).filter((c) => !c.image);
+  const videos = (item.cards || []).filter((c) => c.video);
+  const others = (item.cards || []).filter((c) => !c.image && !c.video);
   const bodyEl = (
     <>
       {activeWork && item.text.length > 20000 ? (
@@ -980,6 +985,9 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
         !!item.text && <Answer text={item.text} live={live} />
       )}
       {imgs.length > 0 && <ImageGallery cards={imgs} fetchPart={fetchPart} />}
+      {videos.map((card) => (
+        <VideoCard key={card.id} card={card} fetchPart={fetchPart} />
+      ))}
       {(item.visuals || []).map((spec, i) => (
         <Visual key={i} spec={spec} />
       ))}
@@ -1444,6 +1452,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
           )}
           <ApprovalCard approval={chat.approval} act={relay.act} />
           <QuestionCard question={chat.question} act={relay.act} />
+          <Agents key={chat.session} agents={chat.agents} act={relay.act} />
           {!!relay.reply && (
             <Enter axis="y" distance={6} duration={200}>
               <Tap onPress={() => relay.quote(null)} style={[row, { padding: 10 }]}>

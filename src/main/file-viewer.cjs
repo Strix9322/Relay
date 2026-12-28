@@ -1,9 +1,11 @@
-// File viewer: the page asks for the bytes of a file of the workspace (to show a PDF, a document, a picture ...) and can
-// hand it to the system. Everything stays inside the workspace folder, whatever path the page names.
+// File viewer: the page asks for the bytes of a file (to show a PDF, a document, a picture ...) and can hand it to the
+// system. A path relative to the workspace stays inside it. A file elsewhere on this computer is reached only by its full
+// path, the way a link in the chat names it.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
+const { videoMime, mediaUrl } = require('./media.cjs');
 // The agents' tool bridge loads this file as plain Node, where the packed app has no 'electron' and never opens files.
 let shell;
 try { ({ shell } = require('electron')); } catch { shell = undefined; }
@@ -11,7 +13,7 @@ try { ({ shell } = require('electron')); } catch { shell = undefined; }
 const maxBytes = 60 * 1024 * 1024;
 const maxInlineTotal = 14 * 1024 * 1024;
 // Opening hands the file to the system, so only documents and pictures go: never something that would run.
-const openable = /\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|txt|md|markdown|csv|tsv|json|png|jpe?g|gif|webp|bmp|svg|html?)$/i;
+const openable = /\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|txt|md|markdown|csv|tsv|json|png|jpe?g|gif|webp|bmp|svg|html?|mp4|m4v|mov|webm|mp3|wav|ogg)$/i;
 const assetMimes = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
   bmp: 'image/bmp', svg: 'image/svg+xml', ico: 'image/x-icon', avif: 'image/avif',
@@ -143,6 +145,19 @@ async function insideWorkspace(root, requested, { allowRoot = false } = {}) {
   return { target, relative: relative.split(path.sep).join('/') };
 }
 
+// Where a link or a card points: inside the workspace as insideWorkspace sees it, or a full path outside it. Network
+// shares are refused: only looking at one would already send the Windows sign-in to that server.
+async function locate(root, requested, options) {
+  try {
+    return await insideWorkspace(root, requested, options);
+  } catch (error) {
+    if (typeof requested !== 'string' || !path.isAbsolute(requested) || requested.length > 1000 || requested.includes('\0') || /^[\\/]{2}/.test(requested)) throw error;
+    const target = await fs.realpath(path.resolve(requested));
+    if (/^[\\/]{2}/.test(target)) throw error;
+    return { target, relative: target.split(path.sep).join('/') };
+  }
+}
+
 function attachViewer(contents, pagePath, getWorkspace) {
   const pageUrl = pathToFileURL(pagePath).href;
   const allow = (event) => { if (event.senderFrame?.parent !== null || event.senderFrame.url !== pageUrl) throw new Error('Invalid request.'); };
@@ -171,19 +186,25 @@ function attachViewer(contents, pagePath, getWorkspace) {
     const root = need(event);
     const sizes = {};
     for (const requested of Array.isArray(paths) ? paths.slice(0, 20) : []) {
-      try { const { target, relative } = await insideWorkspace(root, requested); sizes[relative] = (await fs.stat(target)).size; } catch { /* skipped */ }
+      try { const { target, relative } = await locate(root, requested); sizes[relative] = (await fs.stat(target)).size; } catch { /* skipped */ }
     }
     return sizes;
   });
   contents.ipc.handle('viewer:read', async (event, requested) => {
     const root = need(event);
-    const { target, relative } = await insideWorkspace(root, requested);
+    const { target, relative } = await locate(root, requested);
     const stat = await fs.stat(target);
     if (!stat.isFile()) throw new Error('That is not a file.');
     if (stat.size > maxBytes) throw new Error('The file is too large to preview (limit 60 MB).');
     const raw = await fs.readFile(target);
     const previewHtml = /\.html?$/i.test(target) ? await inlineWorkspaceHtml(root, target, raw.toString('utf8')).catch(() => null) : null;
     return { name: path.basename(target), path: relative, size: stat.size, modified: stat.mtimeMs, bytes: new Uint8Array(raw), ...(previewHtml ? { previewHtml } : {}) };
+  });
+  // The address a video of the chat plays from.
+  contents.ipc.handle('viewer:media', async (event, requested) => {
+    const { target } = await locate(need(event), requested);
+    if (!videoMime(target) || !(await fs.stat(target)).isFile()) throw new Error('That is not a video Relay can play.');
+    return mediaUrl(target);
   });
   // A file attached to a message is saved in the workspace (folder relay-attachments), so the AI can open, run or unpack it and the
   // viewer can show it. The same content under the same name is saved once.
@@ -206,21 +227,21 @@ function attachViewer(contents, pagePath, getWorkspace) {
   });
   // Opens the file with the program the system uses for it (the viewer cannot show every kind of file).
   contents.ipc.handle('viewer:open', async (event, requested) => {
-    const { target } = await insideWorkspace(need(event), requested);
+    const { target } = await locate(need(event), requested);
     if (!openable.test(target)) throw new Error('Relay only opens documents and pictures with other programs.');
     const failure = await shell.openPath(target);
     if (failure) throw new Error(failure);
     return true;
   });
   contents.ipc.handle('viewer:reveal', async (event, requested) => {
-    const { target } = await insideWorkspace(need(event), requested, { allowRoot: true });
+    const { target } = await locate(need(event), requested, { allowRoot: true });
     shell.showItemInFolder(target);
     return true;
   });
   contents.ipc.handle('viewer:follow-link', async (event, requested) => {
     const root = need(event);
-    if (typeof requested !== 'string' || !path.isAbsolute(requested)) throw new Error('Choose an absolute workspace path.');
-    const { target } = await insideWorkspace(root, requested, { allowRoot: true });
+    if (typeof requested !== 'string' || !path.isAbsolute(requested)) throw new Error('Choose an absolute path.');
+    const { target } = await locate(root, requested, { allowRoot: true });
     const stat = await fs.stat(target);
     if (stat.isFile()) return target;
     if (!stat.isDirectory()) throw new Error('Choose a file or folder.');
@@ -230,4 +251,4 @@ function attachViewer(contents, pagePath, getWorkspace) {
   });
 }
 
-module.exports = { attachViewer, insideWorkspace, maxPreviewBytes: maxBytes };
+module.exports = { attachViewer, insideWorkspace, locate, maxPreviewBytes: maxBytes };

@@ -322,7 +322,7 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
         );
         return;
       }
-      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'rename', 'model', 'send', 'stop', 'approve', 'answer', 'widget'].includes(type))
+      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'rename', 'model', 'send', 'stop', 'approve', 'answer', 'widget', 'agentStop', 'agentMessage'].includes(type))
         return invalid();
       if (Date.now() < next.get(type))
         return socket.writeFrame(JSON.stringify({ error: 'Spróbuj ponownie za chwilę.' }));
@@ -370,6 +370,13 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
         if (typeof msg.text !== 'string' || (!msg.text.trim()&&!action.files)) return invalid('Wpisz wiadomość.');
         if (msg.text.length > 4000) return invalid('Wiadomość może mieć do 4000 znaków.');
         Object.assign(action, { text: msg.text.trim(), context: target.context });
+      } else if (type === 'agentStop' || type === 'agentMessage') {
+        if (!field(msg.key)) return invalid();
+        action.key = msg.key;
+        if (type === 'agentMessage') {
+          if (typeof msg.text !== 'string' || !msg.text.trim() || msg.text.length > 4000) return invalid();
+          action.text = msg.text.trim();
+        }
       } else if (type === 'stop') {
         if (!field(msg.turn)) return invalid();
         action.turn = msg.turn;

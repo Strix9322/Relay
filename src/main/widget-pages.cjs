@@ -17,6 +17,8 @@ function registerScheme() {
     { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
     // The files of installed add-ons (addons.cjs); one call registers every scheme, a second call would replace the first.
     { scheme: 'relay-addon', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+    // Videos of the chat (media.cjs).
+    { scheme: 'relay-media', privileges: { standard: true, secure: true, stream: true, corsEnabled: true } },
   ]);
 }
 

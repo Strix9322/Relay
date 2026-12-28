@@ -1001,7 +1001,7 @@ function selectConversation(conversation, { quiet = false } = {}) {
         }
         if (message.silent) view.row.dataset.silent = message.silent === 'wake' ? 'wake' : '';
         if (message.generatedImages?.length) void restoreGeneratedImages(view.row, message);
-        if (message.videos?.length) showChatVideos(view.row, message.videos, conversation);
+        if (message.role === 'assistant') showChatVideos(view.row, replyVideos(view.body, message.videos), conversation);
         for (const widget of message.widgets ?? []) window.relayWidgets?.attach(view.row, widget);
         for (const spec of message.visuals ?? []) { try { window.relayVisuals.attach(view.row, spec); } catch { /* a damaged saved visual is skipped */ } }
         const files = message.role === 'assistant' ? documentFilesFromBody(view.body, message.files) : message.files;
@@ -1775,69 +1775,47 @@ function renderTurnReply(turn) {
   if (turn === activeTurn) syncChatScrollPosition();
 }
 
-let activeChatVideo;
+// A player that leaves the screen must not keep sounding.
 function stopChatVideo() {
-  if (!activeChatVideo) return;
-  const { player, button, notice, url } = activeChatVideo;
-  activeChatVideo = null;
-  if (url) {
-    player.pause();
-    player.removeAttribute('src');
-    player.load();
-    URL.revokeObjectURL(url);
+  for (const player of chatLog.querySelectorAll('.chat-video video')) player.pause();
+}
+
+const videoMimeOf = (path) => /\.(?:mp4|m4v|mov)$/i.test(path) ? 'video/mp4' : /\.webm$/i.test(path) ? 'video/webm' : null;
+const samePath = (path) => String(path).replaceAll('\\', '/').toLowerCase();
+
+// The videos of a reply: the ones the AI attached and the ones its text links to, each once.
+function replyVideos(body, attached = []) {
+  const videos = new Map(attached.map((video) => [samePath(video.path), video]));
+  for (const link of body?.querySelectorAll?.('a[data-workspace-path]') ?? []) {
+    const path = link.dataset.workspacePath;
+    const mime = videoMimeOf(path);
+    if (mime && !videos.has(samePath(path))) videos.set(samePath(path), { path, name: path.split('/').at(-1), mime });
   }
-  player.hidden = true;
-  button.hidden = button.disabled = false;
-  notice.textContent = '';
+  return [...videos.values()];
 }
 
 function showChatVideos(row, videos, owner) {
   const attachments = document.createElement('div');
   attachments.className = 'chat-videos';
+  const shown = new Set([...row.querySelectorAll('.chat-video')].map((card) => card.dataset.path));
   for (const { name, path, mime } of videos) {
-    if (typeof path !== 'string' || !['video/mp4', 'video/webm'].includes(mime)) continue;
+    if (typeof path !== 'string' || !['video/mp4', 'video/webm'].includes(mime) || shown.has(samePath(path))) continue;
     const card = document.createElement('figure');
     card.className = 'chat-video';
-    const caption = document.createElement('figcaption');
-    caption.textContent = name;
+    card.dataset.path = samePath(path);
     const player = document.createElement('video');
     player.controls = true;
-    player.hidden = true;
+    player.preload = 'metadata';
     player.setAttribute('aria-label', name);
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'action-button';
-    button.textContent = 'Play video';
     const notice = document.createElement('small');
     notice.className = 'chat-video-notice';
     notice.setAttribute('role', 'status');
-    player.addEventListener('error', () => {
-      if (activeChatVideo?.player !== player) return;
-      stopChatVideo();
-      notice.textContent = 'Could not play this video.';
-    });
-    button.addEventListener('click', async () => {
-      stopChatVideo();
-      const playback = activeChatVideo = { player, button, notice };
-      button.disabled = true;
-      notice.textContent = 'Loading video…';
-      try {
-        const { bytes } = await window.relayViewer.read(path);
-        if (activeChatVideo !== playback) return;
-        if (!player.isConnected) { stopChatVideo(); return; }
-        playback.url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-        player.src = playback.url;
-        player.hidden = false;
-        button.hidden = true;
-        notice.textContent = '';
-        void player.play().catch(() => {});
-      } catch (error) {
-        if (activeChatVideo !== playback) return;
-        stopChatVideo();
-        notice.textContent = aiError(error);
-      }
-    });
-    card.append(caption, button, player, notice);
+    // The name is shown only when there is no picture, to say which video failed.
+    const failed = (message) => { player.hidden = true; notice.textContent = name + ': ' + message; };
+    player.addEventListener('error', () => failed('Could not play this video.'));
+    player.addEventListener('loadedmetadata', () => { if (owner === currentConversation) syncChatScrollPosition(); });
+    window.relayViewer.media(path).then((url) => { player.src = url; }, (error) => failed(aiError(error)));
+    card.append(player, notice);
     attachments.append(card);
     if (typeof recordArtifact === 'function') recordArtifact({ kind: 'video', name, path, row, target: card }, owner);
   }
@@ -3186,9 +3164,10 @@ async function submitPrompt(options) {
       showGeneratedImages(turn.response.row, result.images);
       turn.effects++;
     }
-    if (result.videos?.length) {
-      showChatVideos(turn.response.row, result.videos, owner);
-      turn.effects++;
+    const videos = replyVideos(turn.response.body, result.videos);
+    if (videos.length) {
+      showChatVideos(turn.response.row, videos, owner);
+      if (result.videos?.length) turn.effects++;
     }
     if (result.inputTokens || result.outputTokens) {
       if (shown()) updateTokens(result);

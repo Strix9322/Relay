@@ -90,7 +90,7 @@ export function useRelay(input) {
   const onKeyRef = useRef(onSessionKey);
   onKeyRef.current = onSessionKey;
   const chat = useMemo(
-    () => (fresh && liveChat ? { ...liveChat, session: NEW_SESSION, title: 'New session', rows: [], busy: false, turn: undefined, approval: undefined, question: undefined, tasks: undefined, stats: [], live: undefined } : liveChat),
+    () => (fresh && liveChat ? { ...liveChat, session: NEW_SESSION, title: 'New session', rows: [], busy: false, turn: undefined, approval: undefined, question: undefined, tasks: undefined, agents: undefined, stats: [], live: undefined } : liveChat),
     [fresh, liveChat],
   );
   const startFresh = useCallback(() => {

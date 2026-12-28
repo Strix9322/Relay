@@ -3,6 +3,7 @@ import {Animated,NativeModules,PanResponder,ScrollView,Image,View,Alert,Platform
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg,{Circle,Path,Rect,Text as SvgText} from 'react-native-svg';
 import {Directory,File,FileMode,Paths} from 'expo-file-system';
+import {WebView} from 'react-native-webview';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import {shareAsync} from 'expo-sharing';
 import {toByteArray} from 'base64-js';
@@ -10,6 +11,7 @@ import Box from 'lucide-react-native/icons/box';
 import Code from 'lucide-react-native/icons/code';
 import Download from 'lucide-react-native/icons/download';
 import Eye from 'lucide-react-native/icons/eye';
+import Play from 'lucide-react-native/icons/play';
 import Doc from 'lucide-react-native/icons/file-text';
 import X from 'lucide-react-native/icons/x';
 import {Enter,Tap,Label,row,fill,useTheme} from './ui';
@@ -563,6 +565,70 @@ function FileTile({ name }) {
       <KindIcon size={19} color={kind.color ? '#ffffff' : t.accent} />
     </View>
   );
+}
+
+// A video of a reply: its picture in its own shape, and after a tap the player in the same place.
+export function VideoCard({card,fetchPart}){
+ const {width:screenW}=useWindowDimensions();
+ const t=useTheme();
+ const [poster,set]=useState(null);
+ const [progress,update]=useState(null);
+ const [page,setPage]=useState(null);
+ const file=useRef(null);
+ useEffect(()=>{
+   let active=true;
+   fetchPart(card.id,null).then(part=>{if(active)set(part);}).catch(()=>{});
+   return ()=>{active=false;};
+ },[card.id,fetchPart]);
+ const ratio=Number(poster?.ratio)>0?Number(poster.ratio):16/9;
+ let width=Math.min(340,screenW-38),height=width/ratio;
+ if(height>420){height=420;width=height*ratio;}
+ async function run(save){
+   if(progress!==null)return;
+   update(0);
+   try{
+    file.current??=await download(card,fetchPart,update);
+    if(save)return await saveDownloadedFile(file.current,true);
+    // A local page beside the file: the system player of the web view, with its controls and full screen.
+    const html=new File(file.current.parentDirectory,'player.html');
+    html.create({overwrite:true});
+    html.write('<meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#000"><video src="'+encodeURIComponent(file.current.name)+'" controls autoplay playsinline style="width:100vw;height:100vh;object-fit:contain"></video>');
+    setPage({uri:html.uri,folder:file.current.parentDirectory.uri});
+   }catch(e){if(!/cancel/i.test(e.message))Alert.alert('Video',e.message);}
+   finally{update(null);}
+ }
+ const corner={position:'absolute',top:8,right:8,width:30,height:30,borderRadius:15,backgroundColor:'#00000088',alignItems:'center',justifyContent:'center'};
+ return (
+   <View style={{alignSelf:'flex-start',width:Math.round(width),height:Math.round(height),borderRadius:12,overflow:'hidden',backgroundColor:'#000'}}>
+     {page ? (
+       <WebView
+         source={{uri:page.uri}}
+         originWhitelist={['file://*']}
+         allowFileAccess
+         allowingReadAccessToURL={page.folder}
+         allowsInlineMediaPlayback
+         allowsFullscreenVideo
+         mediaPlaybackRequiresUserAction={false}
+         onShouldStartLoadWithRequest={request=>request.url.startsWith('file://')}
+         style={{flex:1,backgroundColor:'#000'}}
+       />
+     ) : (
+       <Tap label={'Play '+card.name} onPress={()=>run(false)} style={{flex:1,alignItems:'center',justifyContent:'center'}}>
+         {poster?.thumb ? <Image resizeMode="cover" source={{uri:poster.thumb}} style={{position:'absolute',top:0,left:0,right:0,bottom:0}} /> : null}
+         {progress===null ? (
+           <View style={{width:52,height:52,borderRadius:26,backgroundColor:'#000000a0',alignItems:'center',justifyContent:'center'}}>
+             <Play size={22} color="#ffffff" fill="#ffffff" />
+           </View>
+         ) : <UploadRing progress={progress} size={52} />}
+       </Tap>
+     )}
+     {!page && progress===null ? (
+       <Tap hitSlop={8} label={'Download '+card.name} onPress={()=>run(true)} style={corner}>
+         <Download size={15} color="#ffffff" />
+       </Tap>
+     ) : null}
+   </View>
+ );
 }
 
 export function FileCard({card,fetchPart}){

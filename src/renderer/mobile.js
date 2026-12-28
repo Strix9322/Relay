@@ -230,6 +230,21 @@
     }
     return entry;
   }
+  // The helpers of the chat (the subagents dock of the computer): who works on what, and what came back.
+  function agentList() {
+    const list = [...(currentConversation?.agents?.values() ?? currentConversation?.subagents ?? [])].slice(-20);
+    if (!list.length) return undefined;
+    return list.map((a) => {
+      const running = a.status === 'queued' || a.status === 'running';
+      return {
+        id: String(a.id), title: String(a.title ?? 'Subagent').slice(0, 160), status: a.status, native: Boolean(a.native),
+        activity: String((running ? a.activity : a.note) ?? '').slice(0, 200),
+        brief: String(a.brief ?? '').slice(0, 1200),
+        report: running ? '' : String(a.findings || a.note || '').slice(0, 4000),
+      };
+    });
+  }
+  let sentAgents;
   function tasksList() {
     const items = currentConversation?.todos;
     if (!Array.isArray(items) || !items.length) return undefined;
@@ -282,7 +297,7 @@
     timer = setTimeout(() => {
       timer = null;
       if (Date.now() - lastRead > 6000 || privateView() || currentConversation !== owner) return;
-      if (turn !== activeTurn) return snapshot();
+      if (turn !== activeTurn || JSON.stringify(agentList()) !== sentAgents) { snapshot(); return; }
       const update = live(turn, false);
       const signature = JSON.stringify(update);
       if (signature !== lastLive) {
@@ -345,7 +360,10 @@
         if (target) target.tasks = tasks;
       }
     }
+    const agents = agentList();
+    sentAgents = JSON.stringify(agents);
     bridge.publish({
+      agents,
       session: id(currentConversation),
       title: currentConversation.title,
       model: selectedModel,
@@ -497,6 +515,22 @@
     }
     if (session !== id(currentConversation)) return error('Zmieniono sesję na komputerze. Spróbuj ponownie.');
     if (type === 'widget') return widgetRequest(request);
+    if (type === 'agentStop' || type === 'agentMessage') {
+      const owner = currentConversation;
+      const agent = owner.agents?.get(request.key);
+      if (!agent) return error('That subagent is no longer in this chat.');
+      if (type === 'agentStop') {
+        void window.relayAI.stopSubagent(agent.id).catch(() => error('The subagent could not be stopped.'));
+        return snapshot();
+      }
+      if (agent.native || agent.status === 'queued' || agent.status === 'running') return error('This subagent cannot be written to now.');
+      const chatMode = owner.mode ?? 'chat';
+      window.expectSubagent?.(agent.id, owner, request.text);
+      void window.relayAI.messageSubagent({ id: agent.id, message: request.text, mode: chatMode, webPolicy: chatMode === 'code' ? document.getElementById('code-web')?.value : undefined })
+        .then((result) => { if (result?.error) error(result.error); }, (failure) => error(String(failure?.message ?? failure)))
+        .finally(() => { window.expectSubagent?.(agent.id, null); if (currentConversation === owner) snapshot(); });
+      return snapshot();
+    }
     if(type==='download'||type==='thumbnail'){
       const owner=currentConversation,root=currentProject();
       try{

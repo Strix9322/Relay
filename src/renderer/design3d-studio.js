@@ -27,134 +27,8 @@
     };
   }
 
-  // ----- Safe zero-eval parametric expression evaluator (CSP safe) -----
-  function evalExpr(expr, params = {}, t = 0, vars = null) {
-    if (typeof expr === 'number') return Number.isFinite(expr) ? expr : 0;
-    if (typeof expr === 'boolean') return expr ? 1 : 0;
-    if (typeof expr !== 'string') return 0;
-    const raw = expr.trim();
-    if (!raw) return 0;
-    if (/^[+-]?\d+(?:\.\d+)?$/.test(raw)) return Number(raw);
-    if (raw.startsWith('$') && /^\$[a-zA-Z_][a-zA-Z0-9_]*$/.test(raw)) {
-      const val = params[raw.slice(1)];
-      if (typeof val === 'boolean') return val ? 1 : 0;
-      const num = Number(val);
-      return Number.isFinite(num) ? num : 0;
-    }
-    const tokens = [];
-    let i = 0;
-    while (i < raw.length) {
-      const ch = raw[i];
-      if (/\s/.test(ch)) { i++; continue; }
-      if (/[0-9.]/.test(ch)) {
-        let j = i;
-        while (j < raw.length && /[0-9.]/.test(raw[j])) j++;
-        tokens.push({ type: 'num', val: Number(raw.slice(i, j)) || 0 });
-        i = j; continue;
-      }
-      if (ch === '$') {
-        let j = i + 1;
-        while (j < raw.length && /[a-zA-Z0-9_]/.test(raw[j])) j++;
-        const v = params[raw.slice(i + 1, j)];
-        tokens.push({ type: 'num', val: typeof v === 'boolean' ? (v ? 1 : 0) : (Number(v) || 0) });
-        i = j; continue;
-      }
-      if (/[a-zA-Z_]/.test(ch)) {
-        let j = i;
-        while (j < raw.length && /[a-zA-Z0-9_]/.test(raw[j])) j++;
-        const id = raw.slice(i, j);
-        if (id === 't') tokens.push({ type: 'num', val: Number(t) || 0 });
-        else if (id === 'pi' || id === 'PI') tokens.push({ type: 'num', val: Math.PI });
-        else if (id === 'true') tokens.push({ type: 'num', val: 1 });
-        else if (id === 'false') tokens.push({ type: 'num', val: 0 });
-        else if (vars && Object.hasOwn(vars, id) && raw[j] !== '(') tokens.push({ type: 'num', val: Number(vars[id]) || 0 });
-        else tokens.push({ type: 'id', val: id });
-        i = j; continue;
-      }
-      const two = raw.slice(i, i + 2);
-      if (['>=', '<=', '==', '!=', '&&', '||'].includes(two)) { tokens.push({ type: 'op', val: two }); i += 2; continue; }
-      if ('+-*/%()?,:<>!'.includes(ch)) { tokens.push({ type: 'op', val: ch }); i++; continue; }
-      i++;
-    }
-    let pos = 0;
-    const peek = () => tokens[pos];
-    const take = () => tokens[pos++];
-    function pTernary() {
-      const c = pOr();
-      if (peek()?.type === 'op' && peek().val === '?') {
-        take(); const y = pTernary();
-        if (peek()?.type === 'op' && peek().val === ':') take();
-        const n = pTernary(); return c ? y : n;
-      }
-      return c;
-    }
-    function pOr() { let l = pAnd(); while (peek()?.val === '||') { take(); const r = pAnd(); l = (l || r) ? 1 : 0; } return l; }
-    function pAnd() { let l = pCmp(); while (peek()?.val === '&&') { take(); const r = pCmp(); l = (l && r) ? 1 : 0; } return l; }
-    function pCmp() {
-      let l = pAdd();
-      while (peek()?.type === 'op' && ['>', '<', '>=', '<=', '==', '!='].includes(peek().val)) {
-        const op = take().val; const r = pAdd();
-        l = op === '>' ? +(l > r) : op === '<' ? +(l < r) : op === '>=' ? +(l >= r) : op === '<=' ? +(l <= r) : op === '==' ? +(l == r) : +(l != r);
-      }
-      return l;
-    }
-    function pAdd() { let l = pMul(); while (peek()?.val === '+' || peek()?.val === '-') { const op = take().val; const r = pMul(); l = op === '+' ? l + r : l - r; } return l; }
-    function pMul() {
-      let l = pUnary();
-      while (peek()?.val === '*' || peek()?.val === '/' || peek()?.val === '%') {
-        const op = take().val; const r = pUnary();
-        l = op === '*' ? l * r : op === '/' ? (r === 0 ? 0 : l / r) : (r === 0 ? 0 : l % r);
-      }
-      return l;
-    }
-    function pUnary() {
-      if (peek()?.val === '-') { take(); return -pUnary(); }
-      if (peek()?.val === '+') { take(); return pUnary(); }
-      if (peek()?.val === '!') { take(); return pUnary() ? 0 : 1; }
-      return pPrim();
-    }
-    function pPrim() {
-      const tok = peek();
-      if (!tok) return 0;
-      if (tok.type === 'num') { take(); return tok.val; }
-      if (tok.val === '(') { take(); const v = pTernary(); if (peek()?.val === ')') take(); return v; }
-      if (tok.type === 'id') {
-        const fn = take().val.toLowerCase();
-        const args = [];
-        if (peek()?.val === '(') {
-          take();
-          while (peek() && peek().val !== ')') { args.push(pTernary()); if (peek()?.val === ',') take(); }
-          if (peek()?.val === ')') take();
-        }
-        const [a = 0, b = 0, c = 0] = args;
-        if (fn === 'sin') return Math.sin(a);
-        if (fn === 'cos') return Math.cos(a);
-        if (fn === 'tan') return Math.tan(a);
-        if (fn === 'abs') return Math.abs(a);
-        if (fn === 'sqrt') return Math.sqrt(Math.max(0, a));
-        if (fn === 'min') return Math.min(...(args.length ? args : [0]));
-        if (fn === 'max') return Math.max(...(args.length ? args : [0]));
-        if (fn === 'pow') return Math.pow(a, b);
-        if (fn === 'floor') return Math.floor(a);
-        if (fn === 'ceil') return Math.ceil(a);
-        if (fn === 'round') return Math.round(a);
-        if (fn === 'clamp') return Math.max(b, Math.min(c, a));
-        if (fn === 'exp') return Math.exp(Math.min(50, a));
-        if (fn === 'log') return a > 0 ? Math.log(a) : 0;
-        if (fn === 'atan2') return Math.atan2(a, b);
-        if (fn === 'asin') return Math.asin(Math.max(-1, Math.min(1, a)));
-        if (fn === 'acos') return Math.acos(Math.max(-1, Math.min(1, a)));
-        if (fn === 'atan') return Math.atan(a);
-        if (fn === 'sign') return Math.sign(a);
-        if (fn === 'mix' || fn === 'lerp') return a + (b - a) * c;
-        if (fn === 'smoothstep') { const x = Math.max(0, Math.min(1, (c - a) / ((b - a) || 1))); return x * x * (3 - 2 * x); }
-        return a;
-      }
-      take();
-      return 0;
-    }
-    try { const out = pTernary(); return Number.isFinite(out) ? out : 0; } catch { return 0; }
-  }
+  // Formulas in a design are run by design3d-expr.js.
+  const { evalExpr } = window.relayD3Expr;
 
   function resolveColor(val, params = {}, fallback = '#cccccc', depth = 0) {
     if (typeof val !== 'string') return fallback;
@@ -1970,6 +1844,7 @@
     let retired = [];
     function disposeObject(obj) {
       obj.traverse((child) => {
+        if (child.isInstancedMesh) child.dispose();
         if (child.geometry) child.geometry.dispose();
         if (child.material) {
           const mats = Array.isArray(child.material) ? child.material : [child.material];
@@ -2741,7 +2616,11 @@
             pointers.push({ point: hit.point.clone(), normal, quaternion: new THREE.Quaternion().setFromUnitVectors(up, normal) });
           }
         }
-        const copies = places.map((_, k) => (k === 0 ? baseObj : baseObj.clone(true)));
+        // Copies of a still, solid item are drawn as instances: a meadow of grass is a few drawing calls, not tens of
+        // thousands. The first stays a real object, so the outliner, selection and motion keep working.
+        const moving = new Set(animEntries.map((entry) => entry.obj));
+        const instanced = craft.canInstance(baseObj, moving);
+        const copies = places.map((_, k) => (k === 0 ? baseObj : instanced ? new THREE.Object3D().copy(baseObj, false) : baseObj.clone(true)));
         places.forEach((place, k) => {
           const item = copies[k];
           registerOriginals(item);
@@ -2768,6 +2647,14 @@
           item.scale.multiplyScalar(place.scale);
           wrap.add(item);
         });
+        if (instanced) {
+          const placed = copies.slice(1).filter((item) => item.parent === wrap);
+          for (const item of placed) wrap.remove(item);
+          for (const mesh of craft.instances(THREE, baseObj, placed)) {
+            originalMaterials.set(mesh, mesh.material);
+            wrap.add(mesh);
+          }
+        }
         finalObj = wrap;
       } else if (part.linearArray && typeof part.linearArray === 'object') {
         const la = part.linearArray;
@@ -2816,6 +2703,8 @@
       ownGround = false;
       const part = new THREE.Box3(), extent = new THREE.Vector3();
       modelRoot.traverseVisible((obj) => {
+        // Instances cast a shadow like the item they copy (which is visited before them).
+        if (obj.relaySource) obj.castShadow = obj.relaySource.castShadow;
         if (!obj.isMesh || !obj.geometry || obj.userData?.isFx || obj.isInstancedMesh) return;
         part.setFromObject(obj).getSize(extent);
         const ground = craft.isGround(extent.toArray(), size.toArray());
@@ -2830,9 +2719,10 @@
       let meshes = 0;
       modelRoot.traverse((obj) => {
         if (obj.isMesh && obj.geometry) {
-          meshes++;
+          const copies = obj.isInstancedMesh ? obj.count : 1;
+          meshes += copies;
           const g = obj.geometry;
-          tris += g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+          tris += copies * (g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0));
         }
       });
 
@@ -3358,17 +3248,19 @@
     }
 
     async function exportFormat(fmt, slug, downloadFn) {
+      // Exported files get every copy as a mesh of its own, which every program understands.
+      const model = craft.expandInstances(THREE, modelRoot.clone(true));
       if (fmt === 'glb') {
         const exporter = new GLTFExporter();
-        const glb = await new Promise((res, rej) => exporter.parse(modelRoot, res, rej, { binary: true }));
+        const glb = await new Promise((res, rej) => exporter.parse(model, res, rej, { binary: true }));
         downloadFn(new Blob([glb], { type: 'model/gltf-binary' }), `${slug}.glb`);
       } else if (fmt === 'stl') {
         const exporter = new STLExporter();
-        const stl = exporter.parse(modelRoot, { binary: true });
+        const stl = exporter.parse(model, { binary: true });
         downloadFn(new Blob([stl], { type: 'application/octet-stream' }), `${slug}.stl`);
       } else if (fmt === 'obj') {
         const exporter = new OBJExporter();
-        const objText = exporter.parse(modelRoot);
+        const objText = exporter.parse(model);
         downloadFn(new Blob([objText], { type: 'text/plain;charset=utf-8' }), `${slug}.obj`);
       }
     }
