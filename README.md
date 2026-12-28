@@ -4,7 +4,7 @@
 
 **One window for every AI model, your code, your documents and the web.**
 
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078d4?style=flat-square)](#requirements)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-0078d4?style=flat-square)](#requirements)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square)](https://www.electronjs.org)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Status](https://img.shields.io/badge/status-beta-orange?style=flat-square)](#status)
@@ -19,7 +19,7 @@ Relay is a desktop workspace for AI models. Chat, write code, browse the web, wr
 
 ## Contents
 
-[Install](#install) · [Highlights](#highlights) · [Tour](#tour) · [Requirements](#requirements) · [Run from source](#run-from-source) · [Project layout](#project-layout) · [Safety](#safety) · [Contributors](#contributors)
+[Install](#install) · [Highlights](#highlights) · [Tour](#tour) · [Phone app](#phone-app) · [Add-ons](#add-ons) · [Requirements](#requirements) · [Run from source](#run-from-source) · [Project layout](#project-layout) · [Safety](#safety) · [Contributors](#contributors)
 
 ## Install
 
@@ -44,7 +44,12 @@ Or download the Windows installer (`Relay-Setup-*.exe`) or portable archive (`Re
 | **HTML presentations** | The AI writes a presentation as an HTML deck (animations, full screen, speaker notes) and turns it into an editable presentation or a .pptx on request; the HTML stays the source. |
 | **Whiteboard, 3D and PCB** | A shared whiteboard the AI can see and draw on, a 3D design studio and a KiCad-style PCB editor. |
 | **Virtual machine** | Optional VirtualBox machine with live screen, mouse and keyboard, which the AI can also drive. |
-| **Subagents and connectors** | Helper agents work in parallel; MCP connectors extend what the AI can reach. |
+| **Subagents and connectors** | Helper agents work in parallel; you can open one beside the chat, give it follow-up instructions or stop it. MCP connectors extend what the AI can reach. |
+| **Pictures, video and files** | Generate images (several at once), play videos inside the chat, and open files an answer links to, also outside the project folder. |
+| **Voice** | Dictate messages (Whisper on your computer, or recognition by the chosen service) and talk in voice mode with Claude, Codex and Antigravity. |
+| **Works while you wait** | Send messages while the agent works, let it wait for a background command, or have it schedule a later or repeating check. |
+| **Your phone** | A companion app follows and drives the same chats from your phone. |
+| **Add-ons** | Themes, styles and plugins from a built-in store or any GitHub folder. |
 | **You stay in control** | Plan and Ask never change files, Review asks before each action, Auto works without asking. |
 
 ## Tour
@@ -103,6 +108,20 @@ Pen, highlighter, text, pictures, arrows and a growing set of shapes: rectangle,
 
 <p align="center"><img src="docs/images/whiteboard-shapes.png" alt="The whiteboard with all shapes" width="860"></p>
 
+## Phone app
+
+Relay Mobile is the companion app: the computer runs the model and owns the conversation, the phone shows it and sends to it.
+
+- **Get it:** download `Relay-android-arm64.apk` from the [latest release](https://github.com/Strix9322/Relay/releases/latest). The app tells you when a newer one is out.
+- **Pair it:** press the phone icon in Relay (`Ctrl+Shift+M`), choose Wi-Fi, Tailscale or Cloudflare and scan the QR code in the app.
+- **Use it:** read answers as they are written, send messages with photos and files, dictate, pick the model, answer approvals and questions, watch subagents, and save the files and videos from a chat.
+
+Details and limits: [mobile/README.md](mobile/README.md).
+
+## Add-ons
+
+**Settings → Add-ons** installs themes, styles and plugins from the store in [`addons/`](addons) or from any GitHub folder. Plugins run with the same access as Relay, so install only what you trust. To write one, see [addons/README.md](addons/README.md).
+
 ## Requirements
 
 - Windows 10 or 11, or Linux x86_64 with X11 (Ubuntu 22.04 or newer and similar)
@@ -153,6 +172,8 @@ src/
   main/         main process: windows, AI turns, tools, browser, virtual machine (*.cjs)
     connectors/ MCP connector registry, OAuth and adapters
   renderer/     the interface: chat, tabs, editors, settings (*.js, *.css, index.html)
+mobile/         Relay Mobile, the phone app (Expo / React Native)
+addons/         the add-on store: themes, styles and plugins
 vendor/         bundled third-party libraries and the built office editors
 office-build/   source of the document, spreadsheet and presentation editors
 logos/          provider and app logos

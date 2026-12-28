@@ -1,18 +1,44 @@
 # Relay Mobile
 
-React Native client for Android and iOS, built with Expo SDK 58. The computer runs the model and owns the conversation.
+The phone companion of [Relay](../README.md), built with Expo SDK 58 and React Native. The computer runs the model and owns the conversation; the phone shows it and sends to it.
 
-## Run locally
+## Install
 
-1. For remote access, install cloudflared on the desktop and make it available on PATH or in ~/.local/bin. Install root dependencies with npm ci and start Relay from the repository root with npm start.
-2. In mobile, run nvm use, npm ci and npm start. Use an Expo Go build compatible with SDK 58 on the same network and scan the development QR. Alternatively, run npm run android with the Android SDK or npm run ios on macOS with Xcode.
-3. In desktop Relay, select the phone icon or press Ctrl+Shift+M and choose Wi-Fi only for a local connection or Wi-Fi + Cloudflare for remote access. Scan the second QR inside Relay Mobile within two minutes. The panel closes automatically after pairing. Reopen it to see connection details.
-4. Click Disconnect in the phone panel to revoke access and stop the tunnel. After restarting the phone app, disconnect the previous pairing and generate another QR.
+Android: download `Relay-android-arm64.apk` from the [latest release](https://github.com/Strix9322/Relay/releases/latest). The app tells you when a newer version is out. There is no published iOS build; run it from source on macOS.
 
-## Scope
+## Pair with the computer
 
-Wi-Fi only opens a temporary listener on a private IPv4 address. LAN messages use NaCl secretbox with a QR-provided key. In combined mode the phone tries LAN first and falls back to a temporary Cloudflare Quick Tunnel. The tunnel uses TLS terminated by Cloudflare without the LAN encryption layer. The QR is a one-use credential, so keep it private. The reconnect key stays in phone memory. A paired phone can switch sessions, create sessions, select models and submit or stop prompts. The active session and model are shared with the desktop. Requests use the desktop agent mode and can incur costs. In Auto the agent can execute commands and edit files without confirmation.
+1. In desktop Relay select the phone icon (or press `Ctrl+Shift+M`).
+2. Choose how to connect:
+   - **Wi-Fi only:** phone and computer on the same network.
+   - **Tailscale:** both signed in to your Tailscale network.
+   - **Wi-Fi + Cloudflare:** for access from anywhere. Relay uses a temporary Quick Tunnel (and downloads `cloudflared` if it is missing), or your own tunnel if you saved its host and token in the panel.
+3. Scan the QR code in Relay Mobile within two minutes.
 
-Chats searches sessions by title or project. The model icon in the composer opens the provider list. Usage shows the desktop ledger for 24 hours, 7 days or 30 days. Settings can follow the desktop theme or select one of 15 palettes. Liquid Glass and animations can be disabled. Incognito sessions are excluded and sharing pauses while an incognito session is active. The client shows text from the last 40 history entries, truncated to 24,000 characters each, live replies and expandable progress. It accepts plain messages up to 4,000 characters. Slash commands are treated as plain text. Attachments and direct terminal controls are unavailable on mobile.
+**Disconnect** in the phone panel revokes access. The reconnect key stays in the phone's memory only, so after restarting the phone app disconnect the old pairing and scan a new code.
 
-Run npx expo export --platform all to check both JS bundles. From the repository root run node --test test/mobile.test.cjs for the local protocol tests.
+## What you can do
+
+- Follow answers as they are written, with progress steps, formatting, charts, math and interactive visuals.
+- Send messages, also while the agent works, with photos and files (up to 50 files, 50 MB together).
+- Dictate: the computer turns the recording into text.
+- Switch, search, rename, delete and start chats; choose the model, effort and folder.
+- Answer approvals and questions, and stop a reply.
+- See subagents, read their reports, stop them or send them a follow-up.
+- Open the files an answer made or linked to, play videos and save them to the phone (up to 60 MB each).
+- Check usage and limits, and choose the theme.
+
+## Limits and safety
+
+- 3D designs, the editors, the browser and the terminal are on the computer only.
+- The phone shows the last 40 messages of a chat.
+- Incognito chats are never shared, and sharing pauses while one is open.
+- Messages from the phone run in the desktop's current agent mode and can cost money. In **Auto** the agent runs commands and edits files without asking.
+- On Wi-Fi, messages are encrypted with a key from the QR code (NaCl secretbox). A Cloudflare connection uses TLS that ends at Cloudflare, without that extra layer. The QR code is a one-use credential, so keep it private.
+
+## Run from source
+
+1. In the repository root run `npm ci`, then `npm start`.
+2. In `mobile/` run `nvm use`, `npm ci` and `npm start`, then scan the development QR code with an Expo Go build for SDK 58 on the same network. Or run `npm run android` (Android SDK) or `npm run ios` (macOS with Xcode).
+
+`npx expo export --platform all` checks both JavaScript bundles. From the repository root, `node --test test/mobile.test.cjs` runs the protocol tests.
