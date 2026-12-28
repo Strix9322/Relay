@@ -149,6 +149,24 @@ const inputOf = (usage) => (usage.inputTokens ?? 0) + (usage.cachedReadTokens ??
 const liveSessions = new Map(); // session id -> { connection, key, info, mcp, sessionId, busy, idle, usedAt }
 const LIVE_IDLE_MS = 10 * 60 * 1000;
 const LIVE_MAX = 3;
+let warmDictation = null;
+function dropDictation(entry) {
+  if (!entry || entry.dropped) return;
+  entry.dropped = true;
+  if (warmDictation === entry) warmDictation = null;
+  clearTimeout(entry.idle);
+  entry.connection.close();
+}
+function parkDictation(entry) {
+  entry.busy = false;
+  entry.connection.onUpdate = () => {};
+  entry.connection.onPermission = async () => null;
+  warmDictation = entry;
+  entry.usedAt = Date.now();
+  clearTimeout(entry.idle);
+  entry.idle = setTimeout(() => dropDictation(entry), LIVE_IDLE_MS);
+  entry.idle.unref?.();
+}
 function dropLive(entry) {
   if (!entry || entry.dropped) return;
   entry.dropped = true;
@@ -175,16 +193,32 @@ function liveKey(binary, cwd, env, mcp) {
   return JSON.stringify([binary, cwd, Object.keys(env ?? {}).sort().map((name) => [name, env[name]]), tools]);
 }
 
-async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks, helpers, incognito, noFiles, worker, rebindMcp }) {
+async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks, helpers, incognito, noFiles, worker, rebindMcp, dictation = false }) {
   signal.throwIfAborted();
   // A chat that goes on uses its open session. Incognito chats, turns without file access and helpers get their own.
-  const canLive = !incognito && !noFiles && !worker;
-  const key = canLive ? liveKey(binary, cwd, env, mcp) : '';
-  let entry = canLive && resumeId ? liveSessions.get(resumeId) : null;
-  if (entry && (entry.dropped || entry.busy || entry.key !== key || entry.connection.dead)) { if (!entry.busy) dropLive(entry); entry = null; }
-  const reused = Boolean(entry);
-  if (reused) { entry.busy = true; clearTimeout(entry.idle); rebindMcp?.(entry.mcp); }
-  const connection = reused ? entry.connection : open(binary, env, cwd);
+  // Dictation uses a dedicated warm connection slot so it never occupies or evicts chat sessions in liveSessions.
+  const canLive = !incognito && !noFiles && !worker && !dictation;
+  const key = canLive || dictation ? liveKey(binary, cwd, env, mcp) : '';
+  let entry = null;
+  let reused = false;
+  let reusedConnection = false;
+  if (dictation) {
+    if (warmDictation && (warmDictation.dropped || warmDictation.busy || warmDictation.key !== key || warmDictation.connection.dead)) {
+      if (!warmDictation.busy) dropDictation(warmDictation);
+    } else if (warmDictation) {
+      entry = warmDictation;
+      warmDictation = null;
+      entry.busy = true;
+      clearTimeout(entry.idle);
+      reusedConnection = true;
+    }
+  } else {
+    entry = canLive && resumeId ? liveSessions.get(resumeId) : null;
+    if (entry && (entry.dropped || entry.busy || entry.key !== key || entry.connection.dead)) { if (!entry.busy) dropLive(entry); entry = null; }
+    reused = Boolean(entry);
+    if (reused) { entry.busy = true; clearTimeout(entry.idle); rebindMcp?.(entry.mcp); }
+  }
+  const connection = reused || reusedConnection ? entry.connection : open(binary, env, cwd);
   let finished = false;
   let startedInfo = null;
   let sessionId = resumeId;
@@ -278,7 +312,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio
       ?? null;
   };
   try {
-    const info = reused ? entry.info : await connection.start();
+    const info = reused || reusedConnection ? entry.info : await connection.start();
     startedInfo = info;
     if (audio.length && info.agentCapabilities?.promptCapabilities?.audio !== true) throw new Error('This Antigravity version does not accept recordings.');
     const mcpServers = mcp ? [{ name: 'relay', command: mcp.command, args: mcp.args, env: Object.entries(mcp.env).map(([name, value]) => ({ name, value: String(value) })) }] : [];
@@ -350,7 +384,14 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio
   } finally {
     signal.removeEventListener('abort', abort);
     // A turn that ended well leaves its session open for the next message; otherwise it is closed.
-    if (canLive && finished && !signal.aborted && sessionId && !connection.dead) {
+    if (dictation && finished && !signal.aborted && !connection.dead) {
+      entry ??= { connection, key, info: null, mcp: null, sessionId: null };
+      entry.info ??= startedInfo;
+      parkDictation(entry);
+    } else if (dictation) {
+      if (entry) dropDictation(entry);
+      else connection.close();
+    } else if (canLive && finished && !signal.aborted && sessionId && !connection.dead) {
       entry ??= { connection, key, info: null, mcp, sessionId };
       entry.info ??= startedInfo;
       entry.sessionId = sessionId;
@@ -373,6 +414,9 @@ function parseUsage(text) {
 }
 
 // Every open session ends with Relay (and at the end of a test).
-function closeLive() { for (const entry of [...liveSessions.values()]) dropLive(entry); }
+function closeLive() {
+  for (const entry of [...liveSessions.values()]) dropLive(entry);
+  if (warmDictation) dropDictation(warmDictation);
+}
 
 module.exports = { plumbingStep, inputOf, mimeOf, parseUsage, parseModels, probe, run, groupModels, variantOf, permissionFor, closeLive };

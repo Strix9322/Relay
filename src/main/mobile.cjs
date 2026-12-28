@@ -314,7 +314,9 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
         if (files.length !== 1 || !/^audio\//.test(audio.mime) || audio.bytes.length < 500) return reply({ error: 'The recording is not valid.' });
         if (!dictation) return reply({ error: 'Update Relay on the computer to dictate from the phone.' });
         const language = typeof msg.language === 'string' && /^[a-z]{2}$/.test(msg.language) ? msg.language : 'auto';
-        dictation(audio.bytes, { mime: audio.mime, name: audio.name, language }).then(
+        // The harness of the chat the recording was made in (an older phone app names none).
+        const named = (value) => typeof value === 'string' && value.length <= 200 ? value : '';
+        dictation(audio.bytes, { mime: audio.mime, name: audio.name, language, provider: named(msg.provider), model: named(msg.model) }).then(
           (result) => reply({ text: String(result?.text ?? '') }),
           (error) => reply({ error: error?.message || 'Speech recognition failed.' }),
         );

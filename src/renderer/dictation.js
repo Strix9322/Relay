@@ -18,9 +18,34 @@
   let tickTimer;
   let startedAt = 0;
   const idleTitle = 'Dictate (click, speak, click again)';
+  const preview = document.createElement('div');
+  preview.className = 'dictation-preview';
+  preview.setAttribute('aria-live', 'polite');
+  preview.hidden = true;
+  field.insertAdjacentElement('afterend', preview);
+
+  function showPreview(text) {
+    const clean = typeof text === 'string' ? text.trim() : '';
+    const empty = !field.value;
+    // Someone who scrolled back to read is left there; otherwise the newest words stay in view.
+    const following = preview.hidden || preview.scrollHeight - preview.scrollTop - preview.clientHeight < 8;
+    preview.textContent = clean;
+    preview.hidden = !clean;
+    composer?.classList?.toggle('dictating-preview', Boolean(clean));
+    composer?.classList?.toggle('dictating-empty', Boolean(clean) && empty);
+    if (clean && empty) {
+      const lh = parseFloat(getComputedStyle(preview).lineHeight) || 20;
+      const grown = preview.scrollHeight > lh * 1.5;
+      composer?.toggleAttribute?.('data-grown', grown);
+    } else if (!clean && empty) {
+      composer?.removeAttribute?.('data-grown');
+    }
+    if (following) preview.scrollTop = preview.scrollHeight;
+  }
 
   function show(next, title) {
     state = next;
+    if (next === 'idle') showPreview('');
     button.classList.toggle('recording', next === 'recording');
     button.classList.toggle('working', next === 'working');
     button.setAttribute('aria-pressed', String(next === 'recording'));
@@ -78,13 +103,17 @@
     recorder = null;
   }
 
-  async function ensureInstalled() {
-    const info = await stt.status();
-    if (!info.supported) throw new Error('Dictation works on Windows (64-bit) and Linux only.');
-    if (info.installed) return;
-    if (!window.confirm('Dictation uses Whisper, a free open-source speech recognition that runs on this computer (nothing is sent anywhere).\n\nIt has to be downloaded once: about 200 MB. Download it now?')) throw Object.assign(new Error('cancelled'), { quiet: true });
-    show('working', 'Downloading speech recognition…');
-    await stt.install();
+  const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', groq: 'Groq Whisper' };
+  const stripIpcError = (error) => String(error?.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+  async function findFallbackEngine(exclude = []) {
+    if (owner?.incognito) return null;
+    for (const candidate of ['claude', 'codex', 'antigravity', 'groq']) {
+      if (exclude.includes(candidate)) continue;
+      const found = await stt.engine(candidate, candidate === selectedProvider ? selectedModel : '').catch(() => null);
+      if (found) return found;
+    }
+    return null;
   }
 
   async function begin() {
@@ -93,11 +122,17 @@
       engine = null;
       const choice = settingsControls['dictation-engine'].value;
       const provider = choice === 'harness' ? selectedProvider : choice;
-      if (choice === 'groq' && !owner?.incognito) {
-        engine = await stt.engine('groq');
-        if (!engine) throw new Error('Add a Groq API key in Settings → Voice first.');
-      } else if (['codex', 'antigravity', 'claude'].includes(provider) && !owner?.incognito) {
-        engine = await stt.engine(provider, provider === selectedProvider ? selectedModel : '').catch(() => null);
+      const isLocal = choice === 'local' || choice === 'whisper';
+      if (!isLocal && !owner?.incognito) {
+        if (choice === 'groq') {
+          engine = await stt.engine('groq').catch(() => null);
+          if (!engine) engine = await findFallbackEngine(['groq']);
+        } else if (['codex', 'antigravity', 'claude'].includes(provider)) {
+          engine = await stt.engine(provider, provider === selectedProvider ? selectedModel : '').catch(() => null);
+          if (!engine) engine = await findFallbackEngine([provider]);
+        } else {
+          engine = await findFallbackEngine();
+        }
       }
       if (cancelled) { show('idle'); return; }
       if (engine?.provider === 'claude') {
@@ -109,18 +144,33 @@
           return;
         } catch (error) {
           if (cancelled) { show('idle'); return; }
-          engine = null;
-          toast(String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') + ' Using local Whisper.', 'info');
+          const fallback = await findFallbackEngine(['claude']);
+          if (fallback) {
+            engine = fallback;
+            toast(stripIpcError(error) + ' Using ' + engineNames[fallback.provider] + '.', 'info');
+          } else if ((await stt.status().catch(() => ({}))).installed) {
+            engine = null;
+            toast(stripIpcError(error) + ' Using local Whisper.', 'info');
+          } else {
+            throw error;
+          }
         }
       }
-      if (!engine) await ensureInstalled();
+      if (!engine) {
+        const info = await stt.status();
+        if (!info.installed) {
+          throw new Error(owner?.incognito
+            ? 'Incognito dictation requires local Whisper. Install it in Settings → Voice.'
+            : 'No dictation engine is available. Sign in to Claude Code, Codex, or Antigravity, or add a Groq key in Settings → Voice.');
+        }
+      }
       if (cancelled) { show('idle'); return; }
       stream = await navigator.mediaDevices.getUserMedia({ audio: window.relayMicConstraints?.() ?? { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
       if (cancelled) { release(); show('idle'); return; }
     } catch (error) {
       release();
       show('idle');
-      if (!cancelled && !error.quiet) toast(error.name === 'NotAllowedError' || error.name === 'NotFoundError' ? 'No microphone is available, or the system does not allow Relay to use it (check the microphone permission in your system settings).' : String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+      if (!cancelled && !error.quiet) toast(error.name === 'NotAllowedError' || error.name === 'NotFoundError' ? 'No microphone is available, or the system does not allow Relay to use it (check the microphone permission in your system settings).' : stripIpcError(error));
       return;
     }
     chunks = [];
@@ -173,12 +223,19 @@
       if (seconds < 0.4 || peak < 0.01) { toast('No speech heard.', 'info'); return; }
       if (engine && owner?.incognito) {
         engine = null;
-        await ensureInstalled();
+        if (!(await stt.status()).installed) throw new Error('Incognito dictation requires local Whisper. Install it in Settings → Voice.');
         if (cancelled) return;
       }
       const language = settingsControls['dictation-language'].value;
       const { text } = await stt.transcribe(bytes, language, engine).catch(async (error) => {
-        if (!engine || cancelled || !(await stt.status()).installed || cancelled) throw error;
+        if (!engine || cancelled) throw error;
+        const fallback = await findFallbackEngine(['claude', engine.provider]);
+        if (fallback) {
+          show('working', 'Transcribing with ' + engineNames[fallback.provider] + '…');
+          toast(engineName + ' transcription failed. Using ' + engineNames[fallback.provider] + ' for this recording.', 'info');
+          return stt.transcribe(bytes, language, fallback);
+        }
+        if (!(await stt.status().catch(() => ({}))).installed || cancelled) throw error;
         show('working', 'Recognising speech locally…');
         toast(engineName + ' transcription failed. Using local Whisper for this recording.', 'info');
         return stt.transcribe(bytes, language);
@@ -214,6 +271,10 @@
     event.stopPropagation();
   }, true);
   stt.onProgress?.((value) => { if (state === 'working') button.title = (value.stage || 'Downloading…') + ' ' + (value.percent ?? 0) + '%'; });
+  stt.onPartial?.((text) => {
+    if (state === 'recording' && !cancelled) showPreview(text);
+    else showPreview('');
+  });
 
   button.disabled = false;
   show('idle');

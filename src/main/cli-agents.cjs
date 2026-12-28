@@ -13,7 +13,7 @@ const { prepareNote } = require('./session-notes.cjs');
 const antigravityAcp = require('./antigravity-acp.cjs');
 const { taskRule } = require('./task-list.cjs');
 const { nativeSubagents } = require('./native-subagents.cjs');
-const { startClaudeVoice } = require('./claude-voice.cjs');
+const { createClaudeVoicePool } = require('./claude-voice.cjs');
 const { withLocked, lockedReason, connectorEvent, reportWebSearch, agents, claudeFallbackModels } = require('./cli-helpers.cjs');
 
 // Claude Code's own tools, named in the same "Using <Tool> · <what happened>" style as Relay's tools.
@@ -782,6 +782,7 @@ function createCliAgents({ describeWidget } = {}) {
     child.on('close', () => {
       conn.dead = true;
       if (conn.threadId && liveCodex.get(conn.threadId) === conn) liveCodex.delete(conn.threadId);
+      if (warmCodexDictation === conn) warmCodexDictation = null;
       clearTimeout(conn.idle);
       for (const waiter of conn.pending.values()) waiter.reject(new Error('Codex stopped.'));
       conn.pending.clear();
@@ -791,9 +792,9 @@ function createCliAgents({ describeWidget } = {}) {
     return conn;
   }
 
-  async function runCodexAppServer({ decide, model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession, helpers, worker, rebindMcp }) {
+  async function runCodexAppServer({ decide, model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession, helpers, worker, rebindMcp, binary: knownBinary, dictation = false }) {
     const attached = imageFiles(inputImages);
-    const binary = (await status('codex')).binaryPath;
+    const binary = knownBinary ?? (await status('codex')).binaryPath;
     const info = (!model || model === 'default' ? [...codexModelInfo.values()].find(entry => entry.isDefault) : codexModelInfo.get(model)) ?? {};
     // Recordings go to a model that takes audio; for another one the user is told, not left to think it was heard.
     const recordings = info.audio === false ? [] : audioFiles(inputAudio);
@@ -804,14 +805,24 @@ function createCliAgents({ describeWidget } = {}) {
     let toolSteps = 0;
     let compacted = false;
     // A chat that goes on uses the app-server still running for its thread. Incognito chats, turns without file access
-    // and helpers start one of their own and leave nothing running.
-    const canLive = !incognito && !noFiles && !worker;
-    const key = canLive ? JSON.stringify([binary, cwd, serverArgs.map(stripTurnIds), relayInstructions ?? '']) : '';
-    let conn = canLive && resumeId ? liveCodex.get(resumeId) : null;
-    if (conn && (conn.dead || conn.busy || conn.key !== key)) { if (!conn.busy) closeCodex(conn); conn = null; }
+    // and helpers start one of their own and leave nothing running. Dictation uses a dedicated warm app-server slot.
+    const canLive = !incognito && !noFiles && !worker && !dictation;
+    const key = canLive || dictation ? JSON.stringify([binary, cwd, serverArgs.map(stripTurnIds), relayInstructions ?? '']) : '';
+    let conn = null;
+    if (dictation) {
+      if (warmCodexDictation && (warmCodexDictation.dead || warmCodexDictation.busy || warmCodexDictation.key !== key)) {
+        if (!warmCodexDictation.busy) closeCodex(warmCodexDictation);
+      } else if (warmCodexDictation) {
+        conn = warmCodexDictation;
+        warmCodexDictation = null;
+      }
+    } else {
+      conn = canLive && resumeId ? liveCodex.get(resumeId) : null;
+      if (conn && (conn.dead || conn.busy || conn.key !== key)) { if (!conn.busy) closeCodex(conn); conn = null; }
+    }
     const reused = Boolean(conn);
-    if (reused) rebindMcp?.(conn.mcp);
-    else conn = openCodex(binary, serverArgs, { env: environment('codex'), cwd, key, mcp, canLive });
+    if (reused && !dictation) rebindMcp?.(conn.mcp);
+    else if (!reused) conn = openCodex(binary, serverArgs, { env: environment('codex'), cwd, key, mcp, canLive });
     conn.busy = true;
     clearTimeout(conn.idle);
     const child = conn.child;
@@ -1038,7 +1049,8 @@ function createCliAgents({ describeWidget } = {}) {
       if (steering) steering.handler = null;
       signal.removeEventListener('abort', abort);
       // A turn that ended well leaves the app-server open on its thread for the next message; otherwise it is closed.
-      if (conn.canLive && !conn.dead && !signal.aborted && !failure && threadId) parkCodex(conn, threadId);
+      if (dictation && !conn.dead && !signal.aborted && !failure) parkCodexDictation(conn);
+      else if (conn.canLive && !conn.dead && !signal.aborted && !failure && threadId) parkCodex(conn, threadId);
       else kill();
       if (noFiles) discard(...attached, ...recordings);
     }
@@ -1064,15 +1076,31 @@ function createCliAgents({ describeWidget } = {}) {
   // after another on its stream-json input, so a reply does not wait for Claude Code to start again (about 3 seconds).
   // It is started again only when what it was started with changes (model, mode, effort, tools, instructions, folder).
   const liveClaude = new Map(); // session id -> { child, key, busy, turn, sessionId, tempFiles, mcp, idle, usedAt }
+  const LIVE_IDLE_MS = 10 * 60 * 1000;
+  let warmCodexDictation = null;
+  function parkCodexDictation(conn) {
+    conn.busy = false;
+    conn.handler = null;
+    conn.threadId = null;
+    warmCodexDictation = conn;
+    clearTimeout(conn.idle);
+    conn.idle = setTimeout(() => {
+      if (warmCodexDictation === conn) warmCodexDictation = null;
+      closeCodex(conn);
+    }, LIVE_IDLE_MS);
+    conn.idle.unref?.();
+  }
+  const claudeVoicePool = createClaudeVoicePool({ idleMs: LIVE_IDLE_MS });
   // Nothing kept running outlives Relay: the processes of Claude Code, Codex and Antigravity end with it.
   try {
     app?.once?.('will-quit', () => {
       for (const entry of [...liveClaude.values()]) killLive(entry);
       for (const conn of [...liveCodex.values()]) closeCodex(conn);
+      if (warmCodexDictation) { const conn = warmCodexDictation; warmCodexDictation = null; closeCodex(conn); }
       antigravityAcp.closeLive();
+      claudeVoicePool.dispose();
     });
   } catch { /* outside Electron */ }
-  const LIVE_IDLE_MS = 10 * 60 * 1000;
   const LIVE_MAX = 3;
   function killLive(entry) {
     if (!entry || entry.dead) return;
@@ -2134,16 +2162,22 @@ function createCliAgents({ describeWidget } = {}) {
     return entry ? { provider, model: entry.id } : null;
   }
 
-  async function startDictation(language, signal) {
-    if (!await dictationModel('claude')) throw new Error('Native dictation requires a signed-in Claude Code executable.');
+  async function startDictation(language, signal, onPartial) {
     const harness = await status('claude');
-    return startClaudeVoice({ binary: harness.binaryPath, env: environment('claude'),
-      workspace: path.join(app.getPath('userData'), 'claude-dictation-workspace'), language, signal });
+    if (!harness.enabled || !harness.available || !harness.authenticated || /\.cmd$/i.test(harness.binaryPath)) {
+      throw new Error('Native dictation requires a signed-in Claude Code executable.');
+    }
+    return claudeVoicePool.start({ binary: harness.binaryPath, env: environment('claude'),
+      workspace: path.join(app.getPath('userData'), 'claude-dictation-workspace'), language, signal, onPartial });
   }
 
-  async function dictate(bytes, engine, language, signal) {
-    const target = await dictationModel(engine.provider, engine.model);
-    if (!target) throw new Error('The selected dictation harness is unavailable.');
+  async function dictate(bytes, engine, language, signal, ext = 'wav') {
+    if (!['codex', 'antigravity'].includes(engine?.provider)) throw new Error('The selected dictation harness is unavailable.');
+    const harness = await status(engine.provider);
+    if (!harness.enabled || !harness.available || !harness.authenticated) throw new Error('The selected dictation harness is unavailable.');
+    const audio = (harness.models ?? []).filter(entry => !entry.locked && (engine.provider === 'antigravity' || codexModelInfo.get(entry.id)?.audio));
+    const entry = audio.find(model => model.id === engine.model) ?? audio.find(model => model.isDefault) ?? audio[0];
+    if (!entry) throw new Error('The selected dictation harness is unavailable.');
     signal.throwIfAborted();
     const prompt = 'Transcribe the attached recording verbatim into plain text. Preserve the spoken language and add natural punctuation. For silence, reply exactly [NO_SPEECH].' +
       (language !== 'auto' ? ' The expected language code is ' + language + '. Use it as a recognition hint only.' : '');
@@ -2151,14 +2185,13 @@ function createCliAgents({ describeWidget } = {}) {
     const data = bytes.toString('base64');
     const options = { cwd: scratchDirectory(), signal, progress() {}, report() {}, prompt };
     let result;
-    if (target.provider === 'codex') {
-      result = await runCodexAppServer({ ...options, model: target.model, mode: 'chat', incognito: true, noFiles: true,
-        webPolicy: 'off', relayInstructions: instructions, audio: [{ ext: 'wav', data }] });
+    if (engine.provider === 'codex') {
+      result = await runCodexAppServer({ ...options, binary: harness.binaryPath, model: entry.id, mode: 'chat', incognito: true, noFiles: true, dictation: true,
+        webPolicy: 'off', relayInstructions: instructions, audio: [{ ext, data }] });
     } else {
-      const harness = await status('antigravity');
-      const entry = harness.models.find(model => model.id === target.model);
       result = await antigravityAcp.run({ ...options, binary: harness.binaryPath, env: environment('antigravity'),
-        modelId: antigravityAcp.variantOf(entry, 'low'), mode: 'plan', instructions, audio: [{ ext: 'wav', data }], decide: () => false, toolLabel: cliToolLabel });
+        modelId: antigravityAcp.variantOf(entry, 'low'), mode: 'plan', instructions, audio: [{ ext, data }], decide: () => false, toolLabel: cliToolLabel,
+        incognito: true, noFiles: true, dictation: true });
     }
     signal.throwIfAborted();
     const transcript = result.content.trim();

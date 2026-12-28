@@ -53,8 +53,8 @@
       row.className = 'task-item';
       row.dataset.status = task.status;
       const icon = document.createElement('i');
-      // Done: a filled light circle with a check; working: a dim ring with a turning arc; waiting: a dashed ring.
-      icon.className = task.status === 'completed' ? 'ph-fill ph-check-circle' : task.status === 'in_progress' ? 'task-spinner' : 'task-dash';
+      // The same marks as the phone app: done is a light disc with a check, working a ring with a turning quarter, waiting dashed.
+      icon.className = task.status === 'completed' ? 'task-check' : task.status === 'in_progress' ? 'task-spinner' : 'task-dash';
       icon.setAttribute('aria-hidden', 'true');
       const text = document.createElement('span');
       text.textContent = task.status === 'in_progress' && task.active ? task.active : task.content;

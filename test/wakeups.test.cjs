@@ -56,6 +56,7 @@ function createHarness(outputFn) {
     },
     window: {
       relayChatSend: (shown, hidden, opts) => { sent.push({ shown, hidden, opts }); return true; },
+      relaySendTo: async (conversation, shown, hidden, opts) => { sent.push({ to: conversation.id, shown, hidden, opts }); return true; },
       relayProcesses: {
         output: outputFn,
         stop: (id) => { stopped.push(id); },
@@ -65,7 +66,8 @@ function createHarness(outputFn) {
   });
   ctx.window.document = ctx.document;
   vm.runInContext(wakeupSource, ctx);
-  return { wakeups: ctx.window.relayWakeups, dock, sent, stopped, tick: () => tickFn?.(), emitProcesses: (list) => onChanged?.(list), conv };
+  vm.runInContext('globalThis.DateRef = Date', ctx);
+  return { context: { Date: ctx.DateRef }, conversations: ctx.conversations, wakeups: ctx.window.relayWakeups, dock, sent, stopped, tick: () => tickFn?.(), emitProcesses: (list) => onChanged?.(list), conv };
 }
 
 test('wait_for_command is exposed in agent-tools, relay-mcp, and ai.cjs allowlist', () => {
@@ -113,4 +115,22 @@ test('command wake-up wakes on process exit and Stop terminates owned command', 
   assert.equal(h.sent.length, 1);
   assert.match(h.sent[0].shown, /finished: Tests \(exit code 0\)/);
   assert.match(h.sent[0].hidden, /build ok/);
+});
+
+test('a due task runs in its own chat while another one is on screen, and a busy chat does not hold it back', async () => {
+  const h = createHarness(async () => null);
+  const busy = { id: 'busy', turn: {} };
+  const behind = { id: 'behind' };
+  const { conversations } = h;
+  conversations.push(busy, behind);
+  h.wakeups.add(busy, { id: 'a', kind: 'timer', minutes: 0.05, label: 'A', prompt: 'a' });
+  h.wakeups.add(behind, { id: 'b', kind: 'timer', minutes: 0.05, label: 'B', prompt: 'b' });
+  const now = Date.now;
+  Date.now = () => now() + 10000;
+  try {
+    h.context.Date.now = Date.now;
+    h.tick();
+    await new Promise((r) => setTimeout(r, 20));
+  } finally { Date.now = now; }
+  assert.deepEqual(h.sent.map((entry) => entry.to), ['behind']);
 });

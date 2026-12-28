@@ -6,7 +6,8 @@ import Square from 'lucide-react-native/icons/square';
 import { Tap } from './ui';
 
 // The microphone next to Send: tap to record, tap again to stop. The recording goes to the computer, which writes it out
-// with Groq Whisper (the key saved in Relay's Settings → Voice), and the text lands in the message field.
+// with the chat's harness (Codex or Antigravity, else another one that hears audio, else Groq Whisper), and the text
+// lands in the message field.
 export default function DictateButton({ t, relay, onText, disabled }) {
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const [state, setState] = useState('idle'); // idle | recording | working

@@ -365,7 +365,7 @@ export function useRelay(input) {
   );
   const dismiss = useCallback(() => setError(''), []);
   const fail = useCallback((message) => setError(message), []);
-  // A recording from the microphone button goes to the computer like an attachment; it answers with the text Groq Whisper heard.
+  // A recording from the microphone button goes to the computer like an attachment; the chat's harness there writes it out.
   const dictate = useCallback(async (uri) => {
     const connection = socket.current;
     if (!chat?.session || !chat.context || !connection) {
@@ -392,7 +392,7 @@ export function useRelay(input) {
         connection.transcript = listen;
         connection.cancel = cancel;
         if (socket.current !== connection || connection.ws.readyState !== 1) return done(Error('Disconnected'));
-        connection.send({ type: 'dictate', session: chat.session, context: chat.context, upload, language });
+        connection.send({ type: 'dictate', session: chat.session, context: chat.context, upload, language, provider: chat.provider, model: chat.model });
       });
     } catch (e) {
       setError(e.message);

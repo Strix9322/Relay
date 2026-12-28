@@ -314,6 +314,8 @@ function Step({ item, since, live, repeat = 1 }) {
   );
 }
 
+const headerBubble = { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' };
+
 function TaskList({ tasks, active }) {
   const t = useTheme();
   if (!tasks?.length) return null;
@@ -1345,13 +1347,16 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
 
   return (
     <View onLayout={onRootLayout} style={fill}>
-      <View style={[row, { paddingHorizontal: 16, height: 68, borderBottomWidth: 0.6, borderColor: t.line }]}>
-        <Tap label="All chats" hitSlop={12} onPress={back}>
-          <ChevronLeft color={t.text} size={24} />
+      {/* Three bubbles: back on the left, the chat's name and connection dot in the middle, rename on the right. */}
+      <View style={[row, { paddingHorizontal: 12, paddingVertical: 8, gap: 10 }]}>
+        <Tap label="All chats" hitSlop={8} onPress={back}>
+          <Glass radius={24} style={headerBubble}>
+            <ChevronLeft color={t.text} size={24} />
+          </Glass>
         </Tap>
-        <View style={[fill, { gap: 2, paddingBottom: 3 }]}>
-          {editingTitle ? (
-            <View style={[row, { gap: 6 }]}>
+        <View style={[fill, { alignItems: 'center' }]}>
+          <Glass radius={24} style={{ height: 48, maxWidth: '100%', alignSelf: editingTitle ? 'stretch' : 'center', justifyContent: 'center', paddingHorizontal: 18 }}>
+            {editingTitle ? (
               <TextInput
                 autoFocus
                 value={titleDraft}
@@ -1360,48 +1365,38 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
                 onBlur={saveTitle}
                 returnKeyType="done"
                 maxLength={120}
-                style={{
-                  flex: 1,
-                  color: t.text,
-                  fontSize: 18,
-                  fontFamily: t.fonts ? 'InterSemi' : undefined,
-                  paddingVertical: 2,
-                  paddingHorizontal: 8,
-                  borderRadius: 8,
-                  backgroundColor: t.card,
-                  borderWidth: 0.8,
-                  borderColor: t.accent,
-                }}
+                style={{ color: t.text, fontSize: 16, fontFamily: t.fonts ? 'InterSemi' : undefined, padding: 0, textAlign: 'center' }}
               />
-              <Tap label="Save chat name" hitSlop={8} onPress={saveTitle}>
-                <Check size={18} color={t.accent} />
-              </Tap>
-            </View>
-          ) : (
-            <View style={[row, { gap: 6 }]}>
-              <Label numberOfLines={1} strong size={21} style={{ flexShrink: 1 }}>
-                {chat.title || 'New session'}
-              </Label>
-              <Tap
-                label="Rename chat"
-                hitSlop={8}
-                onPress={() => {
-                  setTitleDraft(chat.title || '');
-                  setEditingTitle(true);
-                }}
-                style={{ padding: 4 }}
-              >
-                <Pencil size={15} color={t.muted} />
-              </Tap>
-            </View>
-          )}
-          <View style={[row, { gap: 6 }]}>
-            <PulseDot color={statusColor} active={statusPulsing} size={6} />
-            <Label muted size={12} numberOfLines={1}>
-              {relay.status || 'Connected · ' + relay.transport}
-            </Label>
-          </View>
+            ) : (
+              <View accessible accessibilityLabel={(chat.title || 'New session') + ', ' + (relay.status || 'Connected · ' + relay.transport)} style={{ alignItems: 'center' }}>
+                <View style={[row, { gap: 8, maxWidth: '100%' }]}>
+                  <PulseDot color={statusColor} active={statusPulsing} size={8} />
+                  <Label numberOfLines={1} strong size={16} style={{ flexShrink: 1 }}>
+                    {chat.title || 'New session'}
+                  </Label>
+                </View>
+                {!!relay.status && (
+                  <Label muted size={11} numberOfLines={1}>
+                    {relay.status}
+                  </Label>
+                )}
+              </View>
+            )}
+          </Glass>
         </View>
+        <Tap
+          label={editingTitle ? 'Save chat name' : 'Rename chat'}
+          hitSlop={8}
+          onPress={() => {
+            if (editingTitle) return saveTitle();
+            setTitleDraft(chat.title || '');
+            setEditingTitle(true);
+          }}
+        >
+          <Glass radius={24} style={headerBubble}>
+            {editingTitle ? <Check size={20} color={t.accent} /> : <Pencil size={19} color={t.text} />}
+          </Glass>
+        </Tap>
       </View>
       <View style={fill}>
         <View style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>

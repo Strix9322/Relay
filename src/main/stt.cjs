@@ -39,6 +39,7 @@ function attachStt(contents, pagePath, cliAgents, providers) {
   };
   const status = () => ({ supported, installed: installed(), installing: Boolean(installing) });
   const progress = (value) => { if (!contents.isDestroyed()) contents.send('stt:progress', value); };
+  const partial = (text) => { if (!contents.isDestroyed()) contents.send('stt:partial', text); };
 
   async function download(url, file, expected, stage, from, span) {
     const response = await fetch(url, { redirect: 'follow' });
@@ -183,11 +184,12 @@ function attachStt(contents, pagePath, cliAgents, providers) {
     const controller = new AbortController();
     nativeRun = controller;
     const lang = typeof language === 'string' && /^[a-z]{2}$/.test(language) ? language : app.getLocale().split('-')[0];
-    try { claudeVoice = await cliAgents.startDictation(lang, controller.signal); }
+    try { claudeVoice = await cliAgents.startDictation(lang, controller.signal, partial); }
     catch (error) { if (nativeRun === controller) nativeRun = null; throw error; }
   });
   contents.ipc.handle('stt:claude-stop', async (event) => {
     allow(event);
+    partial('');
     if (!claudeVoice) return { text: '' };
     const controller = nativeRun;
     const voice = claudeVoice;
@@ -197,6 +199,7 @@ function attachStt(contents, pagePath, cliAgents, providers) {
   });
   contents.ipc.handle('stt:transcribe', async (event, bytes, language, engine) => { allow(event); return transcribe(bytes, language, engine); });
   const cancel = () => {
+    partial('');
     running?.kill();
     nativeRun?.abort();
     if (claudeVoice) {

@@ -7,7 +7,7 @@
 // with the app).
 (() => {
   const storeKey = 'relay.wakeups.v1';
-  const minMs = 30000;
+  const minMs = 3000;
   const read = () => { try { const list = JSON.parse(localStorage.getItem(storeKey) || '[]'); return Array.isArray(list) ? list.filter((w) => w?.kind === 'timer') : []; } catch { return []; } };
   let list = read();
   const checking = new Set();
@@ -77,19 +77,20 @@
       hidden: `[Relay wake-up ${w.id}${w.repeat ? ', repeats every ' + minutesText(w.minutes) + ' until you call cancel_wakeup with this id; it is already scheduled, so do not call schedule_wakeup again' : ''}] ${w.prompt}`,
     };
   }
-  // A wake-up goes out when its chat is on screen and not answering; until then it waits (and shows as due).
+  // A wake-up goes out when its chat is not answering, on screen or not; until then it waits (and shows as due).
   let firing = false;
+  const busy = (conversation) => Boolean(conversation === currentConversation ? activeTurn : conversation?.turn);
   async function fire(w) {
     if (firing) return false;
     const conversation = conversationOf(w.convId);
     if (!conversation) { cancel(w.id); return false; }
-    if (conversation !== currentConversation || activeTurn || typeof window.relayChatSend !== 'function') return false;
+    if (busy(conversation) || typeof window.relaySendTo !== 'function') return false;
     firing = true;
     try {
       const { shown, hidden } = await messageFor(w);
-      if (conversation !== currentConversation || activeTurn) return false;
+      if (busy(conversation)) return false;
       // No message bubble: the answer carries on the previous reply, like a background task finishing in T3.
-      if (!window.relayChatSend(shown, hidden, { silent: 'wake' })) return false;
+      if (!await window.relaySendTo(conversation, shown, hidden, { silent: 'wake' })) return false;
       w.runs++;
       w.lastRun = Date.now();
       if (w.kind === 'timer' && w.repeat) w.dueAt = Date.now() + every(w);
@@ -113,10 +114,12 @@
   function tick() {
     const now = Date.now();
     for (const w of list) {
-      if (w.kind === 'timer' && w.dueAt <= now) { void fire(w); break; }
+      // A chat that is still answering does not hold back the tasks of the others.
+      const free = !busy(conversationOf(w.convId));
+      if (w.kind === 'timer' && w.dueAt <= now && free) { void fire(w); break; }
       if (isShell(w)) {
         if (!w.ended && w.timeoutAt && now >= w.timeoutAt) { w.reason = 'timeout'; w.ended = true; }
-        if (w.ended) { void fire(w); break; }
+        if (w.ended && free) { void fire(w); break; }
         if (w.until) void checkOutput(w);
       }
     }

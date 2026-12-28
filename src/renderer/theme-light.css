@@ -759,6 +759,7 @@
 :root[data-light] .vm-bar .icon-button:hover { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] #microphone.recording { color: hsl(0 85% 43%); background: color-mix(in srgb, hsl(0 85% 43%) 14%, transparent); }
 :root[data-light] #microphone.working i { border: 2px solid currentColor; border-top-color: transparent; }
+:root[data-light] .dictation-preview { color: var(--text-muted); }
 :root[data-light] .step-tool { color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
 :root[data-light] .step-tool + .step-target { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-light] .vm-bar { border-bottom: 1px solid var(--line); background: transparent; }
@@ -925,13 +926,13 @@
 :root[data-light] .workspace-menu .ph-check { color: var(--link, hsl(216 85% 43%)); }
 :root[data-light] .task-list { border: 0; background: none; }
 :root[data-light] .task-head { border: 0; background: none; color: var(--text-muted); }
-:root[data-light] .task-item i { color: var(--text-muted); }
 :root[data-light] .task-item[data-status='in_progress'] { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
-:root[data-light] .task-item[data-status='in_progress'] i { color: color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper)); }
-:root[data-light] .task-spinner::before { border: 1.5px solid currentColor; border-top-color: transparent; }
-:root[data-light] .task-dash { border: 1.5px dashed color-mix(in srgb, var(--tone-ink) 67.9%, var(--tone-paper)); }
+:root[data-light] .task-spinner { border: 2px solid var(--line-strong); border-top-color: var(--text-muted); }
+:root[data-light] .task-dash { border: 1.4px dashed var(--text-muted); }
+:root[data-light] .task-list[data-idle] .task-spinner { border: 1.6px solid var(--text-muted); }
+:root[data-light] .task-item i.task-check { background: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
+:root[data-light] .task-check::after { background: color-mix(in srgb, var(--tone-ink) 2.8%, var(--tone-paper)); }
 :root[data-light] .task-item[data-status='completed'] { color: var(--text-muted); }
-:root[data-light] .task-item[data-status='completed'] i { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-light] .agents-dock { border: 1px solid var(--line-strong, var(--line)); background: var(--surface-2, color-mix(in srgb, var(--tone-ink) 5.3%, var(--tone-paper))); box-shadow: 0 10px 34px rgb(40 28 12 / 11.7%); }
 :root[data-light] .agents-head { border: 0; background: none; color: inherit; }
 :root[data-light] .agents-head .agents-summary { color: var(--text-muted); }
@@ -2530,6 +2531,7 @@
 :root[data-palette] .vm-bar .icon-button:hover { background: var(--surface-hover); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] #microphone.recording { color: rgb(255 93 93); background: color-mix(in srgb, rgb(255 93 93) 14%, transparent); }
 :root[data-palette] #microphone.working i { border: 2px solid currentColor; border-top-color: transparent; }
+:root[data-palette] .dictation-preview { color: var(--text-muted); }
 :root[data-palette] .step-tool { color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
 :root[data-palette] .step-tool + .step-target { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-palette] .vm-bar { border-bottom: 1px solid var(--line); background: transparent; }
@@ -2696,13 +2698,13 @@
 :root[data-palette] .workspace-menu .ph-check { color: var(--link, rgb(110 168 254)); }
 :root[data-palette] .task-list { border: 0; background: none; }
 :root[data-palette] .task-head { border: 0; background: none; color: var(--text-muted); }
-:root[data-palette] .task-item i { color: var(--text-muted); }
 :root[data-palette] .task-item[data-status='in_progress'] { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
-:root[data-palette] .task-item[data-status='in_progress'] i { color: color-mix(in srgb, var(--tone-ink) 55.3%, var(--tone-paper)); }
-:root[data-palette] .task-spinner::before { border: 1.5px solid currentColor; border-top-color: transparent; }
-:root[data-palette] .task-dash { border: 1.5px dashed color-mix(in srgb, var(--tone-ink) 67.9%, var(--tone-paper)); }
+:root[data-palette] .task-spinner { border: 2px solid var(--line-strong); border-top-color: var(--text-muted); }
+:root[data-palette] .task-dash { border: 1.4px dashed var(--text-muted); }
+:root[data-palette] .task-list[data-idle] .task-spinner { border: 1.6px solid var(--text-muted); }
+:root[data-palette] .task-item i.task-check { background: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
+:root[data-palette] .task-check::after { background: color-mix(in srgb, var(--tone-ink) 2.8%, var(--tone-paper)); }
 :root[data-palette] .task-item[data-status='completed'] { color: var(--text-muted); }
-:root[data-palette] .task-item[data-status='completed'] i { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-palette] .agents-dock { border: 1px solid var(--line-strong, var(--line)); background: var(--surface-2, color-mix(in srgb, var(--tone-ink) 5.3%, var(--tone-paper))); box-shadow: 0 10px 34px #0008; }
 :root[data-palette] .agents-head { border: 0; background: none; color: inherit; }
 :root[data-palette] .agents-head .agents-summary { color: var(--text-muted); }

@@ -425,7 +425,7 @@ textarea::placeholder { color: #fff; opacity: 1; }
    scrolls inside (no scroll bar). The + and the buttons stay level with the last line of text. */
 .composer[data-grown] .toolbar { align-items: flex-end; }
 .composer[data-grown] #prompt { max-height: calc(5lh + 12px); padding-block: 5px; }
-.composer[data-grown] .toolbar > :not(#prompt) { margin-bottom: 2px; }
+.composer[data-grown] .toolbar > :not(#prompt):not(.dictation-preview) { margin-bottom: 2px; }
 .composer #prompt::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer .actions { min-width: 0; }
 .composer .actions .icon-button { flex: none; }
@@ -2331,6 +2331,31 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 @keyframes dictation-pulse { 50% { box-shadow: 0 0 0 5px rgba(255, 93, 93, 0.18); } }
 @keyframes dictation-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #microphone.recording, #microphone.working i { animation: none; } }
+.dictation-preview {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  min-height: 1lh;
+  max-height: calc(1lh + 6px);
+  padding: 3px 2px 3px 4px;
+  font-size: 14.5px;
+  font-style: italic;
+  color: var(--text-muted);
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.9;
+}
+/* Dictated words stay in view: the bar grows upwards well past the five lines of typing, then scrolls (also with the wheel). */
+.composer[data-grown] .dictation-preview { max-height: min(40vh, calc(14lh + 12px)); padding-block: 5px; pointer-events: auto; overscroll-behavior: contain; }
+.dictation-preview::-webkit-scrollbar { display: none; }
+.composer.dictating-empty #prompt { display: none; }
+.composer.dictating-preview:not(.dictating-empty) .dictation-preview { flex: 0 1 40%; }
 
 /* Step rows named "Using <Tool> · <what happened>": the tool is a small tag in front of the step */
 .step-tool { flex: none; color: #d6d6d6; font-weight: 600; }
@@ -2820,24 +2845,18 @@ main[data-tab='trajectory'] .chat-log { display: none; }
 .task-list[data-collapsed] .task-item { display: none; }
 .task-list[data-collapsed] .task-item[data-status='in_progress'] { display: flex; }
 .task-item { display: flex; align-items: flex-start; gap: 9px; padding: 2px 0; font-size: 13px; line-height: 1.4; }
-.task-item i { flex: none; margin-top: 2px; font-size: 15px; color: var(--text-muted); }
+.task-item i { flex: none; box-sizing: border-box; width: 14px; height: 14px; margin: 2px 1px 0; border-radius: 50%; }
 .task-item[data-status='in_progress'] { color: #fff; font-weight: 500; }
-.task-item[data-status='in_progress'] i { color: #8a8a8a; animation: task-spin 1s linear infinite; }
-.task-spinner { display: grid; place-items: center; width: 15px; height: 15px; }
-.task-spinner::before {
-  content: '';
-  box-sizing: border-box;
-  width: 13px;
-  height: 13px;
-  border: 1.5px solid currentColor;
-  border-top-color: transparent;
-  border-radius: 50%;
-}
+.task-item[data-status='in_progress'] i { animation: task-spin 0.85s linear infinite; }
+.task-spinner { border: 2px solid var(--line-strong); border-top-color: var(--text-muted); }
 .task-list[data-idle] .task-item[data-status='in_progress'] i { animation: none; }
-.task-dash { box-sizing: border-box; width: 13px; height: 13px; margin: 3px 1px 0 1px; border: 1.5px dashed #a8a8a8; border-radius: 50%; }
+.task-dash { border: 1.4px dashed var(--text-muted); }
+/* A list nothing is working on: the open step is a still, whole ring. */
+.task-list[data-idle] .task-spinner { border: 1.6px solid var(--text-muted); }
+.task-item i.task-check { position: relative; width: 15px; height: 15px; margin: 2px 0 0; background: #d4d4d8; }
+.task-check::after { content: ''; position: absolute; inset: 2.5px; background: #111; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; }
 .task-item[data-status='completed'] { color: var(--text-muted); }
 .task-item[data-status='completed'] > span { text-decoration: line-through; text-decoration-color: #ffffff40; } /* the strike goes through the words only, not the check icon */
-.task-item[data-status='completed'] i { color: #cfcfcf; }
 @keyframes task-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .task-item[data-status='in_progress'] i { animation: none; } }
 

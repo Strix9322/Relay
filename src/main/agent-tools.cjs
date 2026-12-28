@@ -461,7 +461,7 @@ async function runTool(call, context) {
     }
     if (name === 'schedule_wakeup') {
       const minutes = Number(args.minutes);
-      if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 1440) return { error: 'minutes must be between 0.5 and 1440.' };
+      if (!Number.isFinite(minutes) || minutes < 0.05 || minutes > 1440) return { error: 'minutes must be between 0.05 (3 s) and 1440.' };
       const prompt = String(args.prompt ?? '').trim().slice(0, 2000);
       if (!prompt) return { error: 'Say in prompt what to do at the wake-up.' };
       const repeat = args.repeat === true;
@@ -487,7 +487,7 @@ async function runTool(call, context) {
       const label = (String(args.label ?? '').trim() || command).replace(/\s+/g, ' ').slice(0, 80);
       const until = typeof args.until === 'string' ? args.until.trim().slice(0, 300) : '';
       const rawTimeout = args.timeout_minutes === undefined || args.timeout_minutes === null ? null : Number(args.timeout_minutes);
-      if (rawTimeout !== null && (!Number.isFinite(rawTimeout) || rawTimeout < 0.5 || rawTimeout > 1440)) return { error: 'timeout_minutes must be between 0.5 and 1440.' };
+      if (rawTimeout !== null && (!Number.isFinite(rawTimeout) || rawTimeout < 0.05 || rawTimeout > 1440)) return { error: 'timeout_minutes must be between 0.05 (3 s) and 1440.' };
       const processes = require('./processes.cjs');
       const started = processes.start({ command, name: label, cwd: root });
       const id = 'w' + require('node:crypto').randomUUID().slice(0, 8);

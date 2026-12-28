@@ -287,6 +287,7 @@ contextBridge.exposeInMainWorld('relayStt', {
   transcribe: (bytes, language, engine) => ipcRenderer.invoke('stt:transcribe', bytes, language, engine),
   cancel: () => ipcRenderer.invoke('stt:cancel'),
   onProgress: (callback) => ipcRenderer.on('stt:progress', (_event, value) => callback(value)),
+  onPartial: (callback) => ipcRenderer.on('stt:partial', (_event, value) => callback(value)),
 });
 
 // The AI opening and closing Relay's own panels: the main process asks, the page presses the buttons and answers.

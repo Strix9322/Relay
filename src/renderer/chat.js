@@ -943,9 +943,10 @@ function rememberedModel(conversation) {
   return found ? { model: found.model, provider: found.provider } : null;
 }
 
-function selectConversation(conversation) {
+// `quiet`: a short visit nothing on the computer's side should react to (see relaySendTo).
+function selectConversation(conversation, { quiet = false } = {}) {
   if (conversation === currentConversation) return;
-  stopChatVideo();
+  if (!quiet) stopChatVideo();
   // A reply running in the chat on screen keeps going in the background, also while it waits for a compaction. Only a
   // message that is still being prepared (not on screen yet) or an image flow has to finish first.
   if (activeTurn && (!activeTurn.response || activeTurn.imageRetry || activeTurn.imageFlow)) return;
@@ -1029,7 +1030,7 @@ function selectConversation(conversation) {
   setChatStatus('');
   setWorkspaceMode(mode, false);
   setChatTitle(conversation.title);
-  window.setChatTab?.('chat');
+  if (!quiet) window.setChatTab?.('chat');
   window.showTasksFor?.(conversation);
   window.showAgentsFor?.(conversation);
   saveConversations();
@@ -1051,13 +1052,13 @@ function selectConversation(conversation) {
   if (activeTurn) renderTurnReply(activeTurn);
   updateComposer();
   renderConversations();
-  if (typeof restoreBrowserTabs === 'function') void restoreBrowserTabs(savedBrowser, hadBrowserTabs);
+  if (!quiet && typeof restoreBrowserTabs === 'function') void restoreBrowserTabs(savedBrowser, hadBrowserTabs);
   if (typeof renderResultsPanel === 'function') renderResultsPanel();
   if (typeof renderTurnStats === 'function') renderTurnStats();
   updateIncognitoUi();
   document.dispatchEvent(new CustomEvent('relay:conversation'));
-  if (matchMedia('(max-width: 880px)').matches) showSidebar(false);
-  promptField.focus();
+  if (!quiet && matchMedia('(max-width: 880px)').matches) showSidebar(false);
+  if (!quiet) promptField.focus();
 }
 
 chatTitle.addEventListener('input', () => {
@@ -1169,6 +1170,8 @@ function setWorkspaceMode(mode, animate = true) {
 // The bar grows when the text no longer fits on one line, and goes back to one line when it fits again. It waits while the
 // model name folds away, which gives the text more room, so the bar does not jump up and back down.
 function syncPromptGrowth() {
+  // While dictation shows its words in place of the empty box, they decide how tall the bar is (see dictation.js).
+  if (composer.classList?.contains('dictating-empty')) return;
   const grown = composer.hasAttribute('data-grown');
   const fits = typeof promptFitsLine === 'function' ? promptFitsLine() : false;
   const settled = typeof modelLabelSettled === 'function' ? modelLabelSettled() : true;
@@ -2747,6 +2750,32 @@ window.relayChatSend = (text, hidden = '', { silent = false } = {}) => {
   return true;
 };
 
+// The same for a chat that is not on screen (a scheduled task of a background chat). The chat is opened just long enough
+// for its message and reply to appear, all within one frame, and what the user was looking at and typing comes back.
+window.relaySendTo = async (conversation, text, hidden = '', options = {}) => {
+  if (conversation === currentConversation) return window.relayChatSend(text, hidden, options);
+  if (conversation.turn || (activeTurn && (!activeTurn.response || activeTurn.imageRetry || activeTurn.imageFlow))) return false;
+  const previous = currentConversation;
+  const view = { top: chatLog.scrollTop, follow: followChatBottom, focused: document.activeElement, start: promptField.selectionStart, end: promptField.selectionEnd };
+  selectConversation(conversation, { quiet: true });
+  if (currentConversation !== conversation) return false;
+  let sent = false;
+  try {
+    sent = window.relayChatSend(text, hidden, options);
+    const turn = conversation.turn;
+    // The reply is on the page after a few steps that need no drawing; only then can the chat be left again.
+    for (let step = 0; sent && turn && conversation.turn === turn && !turn.response && step < 1000; step++) await null;
+    while (sent && turn && conversation.turn === turn && !turn.response) await new Promise((resolve) => setTimeout(resolve, 10));
+  } finally {
+    selectConversation(previous, { quiet: true });
+    chatLog.scrollTop = view.top;
+    followChatBottom = view.follow;
+    view.focused?.focus?.();
+    if (view.focused === promptField) promptField.setSelectionRange(view.start, view.end);
+  }
+  return sent;
+};
+
 async function queueMessage() {
   const turn = activeTurn;
   if (!turn || turn.imageRetry || turn.imageFlow) return;
@@ -2768,7 +2797,9 @@ async function queueMessage() {
     message.promptText = typed;
     item.message = message;
     if (activeTurn === turn && !item.delivered) {
-      item.handed = Boolean(await aiService.steer(turn.id, { token: item.token, content: message.content, images: message.images ?? [] }));
+      const taken = await aiService.steer(turn.id, { token: item.token, content: message.content, images: message.images ?? [] });
+      item.handed = Boolean(taken);
+      item.final = taken === 'final';
       if (item.handed && !item.delivered) renderQueuedActions(turn, item);
     }
   } catch (error) {
@@ -2824,12 +2855,14 @@ function renderQueuedActions(turn, item) {
     stopActiveTurn();
     updateComposer();
   });
-  bar.append(
-    now,
-    actionButton('ph-copy', 'Copy', (button) => copyText(item.text, button)),
-    actionButton('ph-pencil-simple', 'Edit', () => { void withdrawQueued(turn, item, true); }),
-    actionButton('ph-x', 'Cancel queued message', () => { void withdrawQueued(turn, item, false); }),
-  );
+  bar.append(now, actionButton('ph-copy', 'Copy', (button) => copyText(item.text, button)));
+  // A message the agent already has cannot be changed or cancelled, so those are not offered.
+  if (!item.final) {
+    bar.append(
+      actionButton('ph-pencil-simple', 'Edit', () => { void withdrawQueued(turn, item, true); }),
+      actionButton('ph-x', 'Cancel queued message', () => { void withdrawQueued(turn, item, false); }),
+    );
+  }
   item.row.append(bar);
 }
 // Move a row next to a target, both in its live DOM container (the active chat or a side grid column) and in a detached `owner.rows` array.
