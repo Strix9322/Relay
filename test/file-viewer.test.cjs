@@ -42,7 +42,9 @@ test('chat links open workspace folders and resolve files without launching them
   await assert.rejects(handlers.get('viewer:read')(event, '../Workspace Two/promo.mp4'), /outside the selected workspace/);
   assert.equal((await handlers.get('viewer:read')(event, elsewhere)).size, 5);
   await assert.rejects(follow(event, path.join(outside, 'missing.png')), /ENOENT/);
-  await assert.rejects(follow(event, '\\\\server\\share\\a.png'), /outside the selected workspace/);
+  // A network share, written the way this system writes a full path to one.
+  const share = process.platform === 'win32' ? '\\\\server\\share\\a.png' : '//server/share/a.png';
+  await assert.rejects(follow(event, share), /outside the selected workspace/);
   await assert.rejects(follow(event, 'Scene render.png'), /absolute/);
   await assert.rejects(follow({ senderFrame: { ...event.senderFrame, parent: {} } }, root), /Invalid request/);
   selected = { root: outside };
