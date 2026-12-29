@@ -763,6 +763,7 @@
 :root[data-light] #microphone.working i { border: 2px solid currentColor; border-top-color: transparent; }
 :root[data-light] .dictation-preview { color: var(--text-muted); }
 :root[data-light] .spoken-mark { color: var(--text-muted); }
+:root[data-light] .dictation-preview .typed { color: var(--text, color-mix(in srgb, var(--tone-ink) 95.4%, var(--tone-paper))); }
 :root[data-light] .step-tool { color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
 :root[data-light] .step-tool + .step-target { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-light] .vm-bar { border-bottom: 1px solid var(--line); background: transparent; }
@@ -783,6 +784,8 @@
 :root[data-light] .vm-settings .vm-row label { color: var(--text-muted); }
 :root[data-light] .vm-settings .vm-check input { accent-color: var(--accent, currentColor); }
 :root[data-light] .visual-gallery img { background: var(--surface-2); }
+:root[data-light] .visual-gallery-link { color: inherit; }
+:root[data-light] .visual-gallery-link:focus-visible { outline: 2px solid var(--accent); }
 :root[data-light] .visual-gallery figcaption small { color: var(--text-muted); }
 :root[data-light] .attachments li.attachment-file { border: 1px solid var(--line); background: var(--surface-2); }
 :root[data-light] .attachment-file .file-tile { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: var(--kind, color-mix(in srgb, var(--tone-ink) 46.2%, var(--tone-paper))); }
@@ -1041,8 +1044,7 @@
 :root[data-light] .step-image-summary:hover { background: color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 3.1%, transparent); }
 :root[data-light] .step-image-caret { color: var(--text-muted); }
 :root[data-light] .step-image-details .activity-screenshot img { border: 1px solid var(--line); }
-:root[data-light] .connector-widget { border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 10%, transparent); }
-:root[data-light] .connector-widget-head button { background: none; border: 0; color: inherit; }
+:root[data-light] .connector-widget { --widget-scale: .8; --widget-height: 320px; }
 :root[data-light] .connector-widget iframe { border: 0; background: transparent; color-scheme: light; }
 :root[data-light] #scroll-latest { border: 1px solid var(--line); background: var(--surface-1); color: var(--text-muted); }
 :root[data-light] #scroll-latest:hover { background: var(--surface-hover); color: var(--text); }
@@ -1120,7 +1122,6 @@
 :root[data-light] .effort-max { --effort: hsl(44 85% 31%); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); }
 :root[data-light] .model-fast, :root[data-light] .fast-enabled .reasoning-fast:not(.reasoning-ultracode) span { --effort: hsl(211 85% 43%); --shine: hsl(203 85% 43%); }
 :root[data-light] .activity-steps .thinking-text:empty::before { color: var(--text-muted); }
-:root[data-light] #voice-mode.active { color: var(--accent); }
 :root[data-light] .model-search input { background: transparent !important; background-image: none !important; box-shadow: none !important; border: 0 !important; }
 :root[data-light]:root .composer > .composer-tools { border: 1px solid; border-color: inherit; }
 :root[data-light] #agent-mode::picker-icon { background: currentColor; }
@@ -2538,6 +2539,7 @@
 :root[data-palette] #microphone.working i { border: 2px solid currentColor; border-top-color: transparent; }
 :root[data-palette] .dictation-preview { color: var(--text-muted); }
 :root[data-palette] .spoken-mark { color: var(--text-muted); }
+:root[data-palette] .dictation-preview .typed { color: var(--text, color-mix(in srgb, var(--tone-ink) 95.4%, var(--tone-paper))); }
 :root[data-palette] .step-tool { color: color-mix(in srgb, var(--tone-ink) 85.5%, var(--tone-paper)); }
 :root[data-palette] .step-tool + .step-target { color: color-mix(in srgb, var(--tone-ink) 83.1%, var(--tone-paper)); }
 :root[data-palette] .vm-bar { border-bottom: 1px solid var(--line); background: transparent; }
@@ -2558,6 +2560,8 @@
 :root[data-palette] .vm-settings .vm-row label { color: var(--text-muted); }
 :root[data-palette] .vm-settings .vm-check input { accent-color: var(--accent, currentColor); }
 :root[data-palette] .visual-gallery img { background: var(--surface-2); }
+:root[data-palette] .visual-gallery-link { color: inherit; }
+:root[data-palette] .visual-gallery-link:focus-visible { outline: 2px solid var(--accent); }
 :root[data-palette] .visual-gallery figcaption small { color: var(--text-muted); }
 :root[data-palette] .attachments li.attachment-file { border: 1px solid var(--line); background: var(--surface-2); }
 :root[data-palette] .attachment-file .file-tile { color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: var(--kind, color-mix(in srgb, var(--tone-ink) 46.2%, var(--tone-paper))); }
@@ -2816,8 +2820,7 @@
 :root[data-palette] .step-image-summary:hover { background: color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 3.1%, transparent); }
 :root[data-palette] .step-image-caret { color: var(--text-muted); }
 :root[data-palette] .step-image-details .activity-screenshot img { border: 1px solid var(--line); }
-:root[data-palette] .connector-widget { border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)) 10%, transparent); }
-:root[data-palette] .connector-widget-head button { background: none; border: 0; color: inherit; }
+:root[data-palette] .connector-widget { --widget-scale: .8; --widget-height: 320px; }
 :root[data-palette] .connector-widget iframe { border: 0; background: transparent; color-scheme: dark; }
 :root[data-palette] #scroll-latest { border: 1px solid var(--line); background: var(--surface-1); color: var(--text-muted); }
 :root[data-palette] #scroll-latest:hover { background: var(--surface-hover); color: var(--text); }
@@ -2895,7 +2898,6 @@
 :root[data-palette] .effort-max { --effort: rgb(245 197 66); --shine: color-mix(in srgb, var(--tone-ink) 95.6%, var(--tone-paper)); }
 :root[data-palette] .model-fast, :root[data-palette] .fast-enabled .reasoning-fast:not(.reasoning-ultracode) span { --effort: rgb(88 170 255); --shine: rgb(211 238 255); }
 :root[data-palette] .activity-steps .thinking-text:empty::before { color: var(--text-muted); }
-:root[data-palette] #voice-mode.active { color: var(--accent); }
 :root[data-palette] .model-search input { background: transparent !important; background-image: none !important; box-shadow: none !important; border: 0 !important; }
 :root[data-palette]:root .composer > .composer-tools { border: 1px solid; border-color: inherit; }
 :root[data-palette] #agent-mode::picker-icon { background: currentColor; }

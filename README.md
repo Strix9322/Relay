@@ -46,7 +46,7 @@ Or download the Windows installer (`Relay-Setup-*.exe`) or portable archive (`Re
 | **Virtual machine** | Optional VirtualBox machine with live screen, mouse and keyboard, which the AI can also drive. |
 | **Subagents and connectors** | Helper agents work in parallel; you can open one beside the chat, give it follow-up instructions or stop it. MCP connectors extend what the AI can reach. |
 | **Pictures, video and files** | Generate images (several at once), play videos inside the chat, and open files an answer links to, also outside the project folder. |
-| **Voice** | Dictate messages (Whisper on your computer, or recognition by the chosen service) and talk in voice mode with Claude, Codex and Antigravity. |
+| **Voice** | Dictate messages (Whisper on your computer, or recognition by the chosen service). |
 | **Works while you wait** | Send messages while the agent works, let it wait for a background command, or have it schedule a later or repeating check. |
 | **Your phone** | A companion app follows and drives the same chats from your phone. |
 | **Add-ons** | Themes, styles and plugins from a built-in store or any GitHub folder. |

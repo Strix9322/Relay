@@ -196,9 +196,14 @@ module.exports = { buildVisual, visualParameters: parameters };
 
 // A row of captioned pictures (show_web_images). The pictures are data: images made by Relay itself, never model text.
 function buildGallery(title, images) {
+  // Where a click on the picture leads: the page the model named, otherwise the address the picture came from.
+  const webAddress = (value) => {
+    try { const url = new URL(String(value ?? '')); return /^https?:$/.test(url.protocol) && !url.username && !url.password && url.href.length <= 2000 ? url.href : ''; } catch { return ''; }
+  };
   const clean = (Array.isArray(images) ? images : []).slice(0, 8)
     .filter((image) => image && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image.src ?? '') && image.src.length < 1.3 * 1024 * 1024)
-    .map((image) => ({ src: image.src, caption: text(image.caption, 80), credit: text(image.credit, 160), source: /^https:\/\//.test(image.source ?? '') ? String(image.source).slice(0, 300) : '' }));
+    .map((image) => ({ src: image.src, caption: text(image.caption, 80), credit: text(image.credit, 160), source: webAddress(image.source), page: webAddress(image.page) }))
+    .map((image) => ({ ...image, credit: image.page ? new URL(image.page).hostname.replace(/^www\./, '') : image.credit }));
   return clean.length ? { spec: { kind: 'gallery', title: text(title, 140), images: clean } } : { error: 'No pictures to show.' };
 }
 module.exports.buildGallery = buildGallery;

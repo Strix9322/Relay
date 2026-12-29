@@ -33,6 +33,7 @@ function attachBrowser(window, pagePath) {
   let bounds = null;
   let devtoolsBounds = null;
   let panelOpen = false;
+  let openingSize = null; // the size of the page area while the panel is still sliding in
   const configuredSessions = new WeakSet();
   const diagnostics = createDiagnostics();
   const prompts = createPrompts(window);
@@ -169,11 +170,21 @@ function attachBrowser(window, pagePath) {
     }
     if (!view) { lastViewKey = ''; return; }
     const showMain = Boolean(shown && bounds && browserUrl(view.webContents.getURL()));
-    const key = showMain ? `${view.webContents.id}|${bounds.x},${bounds.y},${bounds.width},${bounds.height}` : `${view.webContents.id}|hidden`;
+    // Chromium does not draw a page of a hidden window. A page that is about to be shown (the panel slides in, or the address has
+    // not answered yet) therefore waits in the bottom right corner of this window at its final size, one pixel of it inside (Chromium also skips a page that is
+    // completely outside), so its first picture is ready in time.
+    const stage = shown && panelOpen ? openingSize ?? bounds : null;
+    const staged = !showMain && Boolean(stage);
+    const corner = staged ? window.getContentSize().map((side) => side - 1) : null;
+    const key = showMain ? `${view.webContents.id}|${bounds.x},${bounds.y},${bounds.width},${bounds.height}`
+      : staged ? `${view.webContents.id}|staged|${corner},${stage.width},${stage.height}` : `${view.webContents.id}|hidden`;
     if (key === lastViewKey) return;
     lastViewKey = key;
     if (showMain) {
       attachViewTo(view, window, bounds);
+      view.setVisible(true);
+    } else if (staged) {
+      attachViewTo(view, window, { x: corner[0], y: corner[1], width: stage.width, height: stage.height });
       view.setVisible(true);
     } else {
       parkView(view);
@@ -697,6 +708,11 @@ function attachBrowser(window, pagePath) {
     }
     if (privateTabs.delete(id) && !privateTabs.size) wipePrivate();
     state();
+  }
+
+  function preconnect(target) {
+    const ses = view && !view.webContents.isDestroyed() ? view.webContents.session : electronSession.fromPartition(privateTabs.has(activeTab) ? privateJar() : partition);
+    ses.preconnect({ url: new URL(target).origin, numSockets: 1 });
   }
 
   async function open(url, { reveal = false, signal, restoreState = false } = {}) {
@@ -1778,7 +1794,7 @@ function attachBrowser(window, pagePath) {
   return {
     get partition() { return partition; },
     get page() { return view?.webContents ?? null; },
-    syncView, state, toggleSound, loadPending, getSessionData, hasLivePages, restoreSessionData, handleTabs, destroy, captureTab, captureAll, applyExtensions,
+    syncView, state, toggleSound, loadPending, getSessionData, hasLivePages, restoreSessionData, handleTabs, destroy, preconnect, captureTab, captureAll, applyExtensions,
     toggleDevTools, detachDevTools, dockDevTools, closeDevTools,
     open, prepare, read, follow, back, search, activePage, messageTarget, sendMessage, buttonTarget, clickButton, fieldTarget, typeField,
     privateActive: () => privateTabs.has(activeTab),
@@ -1842,10 +1858,13 @@ function attachBrowser(window, pagePath) {
   handle('cookieSources', () => cookieImport.sources());
   handle('importCookies', (request) => cookieImport.import({ id: typeof request?.id === 'string' ? request.id : '', domains: typeof request?.domains === 'string' ? request.domains.slice(0, 600) : '' }));
   handle('clearCookies', () => cookieImport.clear());
-  handle('bounds', ({ rect: next, devtools: nextDevtools, panelOpen: opened } = {}) => {
+  handle('bounds', ({ rect: next, devtools: nextDevtools, panelOpen: opened, opening } = {}) => {
     if (window.isDestroyed() || contents.isDestroyed()) return;
     panelOpen = opened === true;
     const current = getSession();
+    const zoom = contents.getZoomFactor() || 1;
+    const side = (value) => Math.min(Math.max(Math.round(value * zoom), 1), 8000);
+    openingSize = !next && panelOpen && Number.isFinite(opening?.width) && Number.isFinite(opening?.height) ? { width: side(opening.width), height: side(opening.height) } : null;
     if (panelOpen) current.loadPending();
     if (!next) {
       bounds = null;
@@ -1871,6 +1890,8 @@ function attachBrowser(window, pagePath) {
     current.syncView();
   });
   handle('open', (url) => getSession().open(url));
+  // The mouse button went down on a link: connect to its site, so the click finds the connection ready.
+  handle('preconnect', (url) => { const target = browserUrl(url); if (target && !isPrivateUrl(target)) getSession().preconnect(target); });
   // A local HTML file (from a chat card) opens as a new page of this chat's browser.
   const localFiles = createLocalFiles(path.join(app.getPath('userData'), 'browser-local-files.json'));
   // A path typed in the address bar: C:\\Users\\me\\a.pdf, \\\\server\\share\\a.pdf, /home/me/a.pdf, ~/a.pdf or file:///home/me/a.pdf.

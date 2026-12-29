@@ -1171,8 +1171,8 @@ function setWorkspaceMode(mode, animate = true) {
 // The bar grows when the text no longer fits on one line, and goes back to one line when it fits again. It waits while the
 // model name folds away, which gives the text more room, so the bar does not jump up and back down.
 function syncPromptGrowth() {
-  // While dictation shows its words in place of the empty box, they decide how tall the bar is (see dictation.js).
-  if (composer.classList?.contains('dictating-empty')) return;
+  // While dictation shows its words in place of the box, they decide how tall the bar is (see dictation.js).
+  if (composer.classList?.contains('dictating-preview')) return;
   const grown = composer.hasAttribute('data-grown');
   const fits = typeof promptFitsLine === 'function' ? promptFitsLine() : false;
   const settled = typeof modelLabelSettled === 'function' ? modelLabelSettled() : true;
@@ -3342,8 +3342,6 @@ async function submitPrompt(options) {
     if (turn.wroteFiles) window.noteChatChanges?.(turn, true);
     if (owner.turn === turn) owner.turn = null;
     if (!shown()) window.settleTasks?.(owner);
-    // For voice mode. It must never stop the turn from finishing, so it cannot throw here.
-    try { document.dispatchEvent(new CustomEvent('relay:turn-finished', { detail: { conversation: owner, reply: turn.reply, stopped: Boolean(turn.stopRequested), error: !String(turn.reply ?? '').trim() } })); } catch { /* voice mode only */ }
     if (!turn.stopRequested && turn.reply) setTimeout(() => compactBetweenMessages(owner), 0);
     if (shown()) {
       activeTurn = null;

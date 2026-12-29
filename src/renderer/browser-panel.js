@@ -46,7 +46,9 @@ function syncBrowserBounds() {
     };
     const rect = blocked ? null : measure(browserPageSurface);
     const devtools = rect && !browserDevtoolsDock.hidden ? measure(browserDevtoolsSurface) : null;
-    const send = (value) => browserBridge.bounds({ rect: value, devtools: value ? devtools : null, panelOpen: !browserPanel.hidden }).catch(showBrowserError);
+    // While the panel slides in the page cannot be shown yet, but it can already be drawn at the size it will have.
+    const opening = browserPanel.dataset.animating === 'in' && !dialogOpen && !document.body.dataset.home && browserPanel.dataset.settings !== 'on' ? measure(browserPageSurface) : null;
+    const send = (value) => browserBridge.bounds({ rect: value, devtools: value ? devtools : null, panelOpen: !browserPanel.hidden, opening }).catch(showBrowserError);
     // While a menu or dialog covers the page, a picture of the page takes its place, so it does not vanish.
     const coverable = !browserPanel.hidden && !browserPanel.dataset.animating && (overlapped || dialogOpen) && width >= 1 && height >= 1;
     if (browserPanel.hidden || !blocked && !browserFrozen) {
@@ -116,7 +118,7 @@ function showBrowser(visible) {
   ].some(Boolean);
   if (swapped) {
     // Another side panel handed its place over: no second slide, the browser just fades in at the same width.
-    browserPanel.dataset.animating = '1';
+    browserPanel.dataset.animating = 'in';
     syncBrowserBounds();
     void window.slidePanel(browserPanel, true, { fade: true }).then(() => {
       delete browserPanel.dataset.animating;
@@ -125,7 +127,7 @@ function showBrowser(visible) {
     return;
   }
   // The page view is a native layer, so it is hidden while the panel slides and shown when it has settled.
-  browserPanel.dataset.animating = '1';
+  browserPanel.dataset.animating = visible ? 'in' : 'out';
   syncBrowserBounds();
   void window.slidePanel(browserPanel, visible).then(() => {
     delete browserPanel.dataset.animating;

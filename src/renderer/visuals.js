@@ -961,7 +961,9 @@ canvas,svg{max-width:100%;display:block}
     return el('div', { class: 'visual-gallery' }, ...spec.images.map((image) => {
       const picture = el('img', { alt: image.caption || 'Picture', loading: 'lazy', decoding: 'async' });
       picture.src = image.src;
-      return el('figure', {}, picture, el('figcaption', {}, el('strong', { text: image.caption }), image.credit ? el('small', { text: image.credit, title: image.source || image.credit }) : ''));
+      const address = image.page || image.source || '';
+      const content = [picture, el('figcaption', {}, el('strong', { text: image.caption }), image.credit ? el('small', { text: image.credit }) : '')];
+      return el('figure', {}, ...(/^https?:\/\//i.test(address) ? [el('a', { class: 'visual-gallery-link', href: address, title: address }, ...content)] : content));
     }));
   }
 

@@ -443,6 +443,8 @@ function fitModelPicker() {
   const text = modelPicker.querySelector('#active-model > span:last-child:not(.model-switch-slot)');
   // Only a model with a mark can fold into it.
   if (!text || !modelPicker.querySelector('.model-logo, .model-logo-icon, .model-logo-letter')) { composer.removeAttribute('data-model-short'); return; }
+  // Dictated words take the box's place: a long dictation folds the name like long typing does, and it stays folded.
+  if (composer.classList.contains('dictating-preview')) { if (composer.hasAttribute('data-grown')) composer.setAttribute('data-model-short', ''); return; }
   // While typing, the name folds as soon as the text no longer fits beside it on one line, and comes back as soon as it does.
   const typed = promptTextWidth(prompt);
   if (typed) { composer.toggleAttribute('data-model-short', typed > unfoldedPromptRoom(composer, prompt, text)); return; }

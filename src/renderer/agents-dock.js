@@ -1,6 +1,18 @@
 // The subagents dock (bottom right): while the main agent has helpers at work, a small card lists them. Every row shows
 // the helper's role and task, how long it has been working and what it is doing right now; a click opens its brief, its
 // recent steps (with the time of each) and, when it is done, its report. The list belongs to the conversation.
+// How long at least one helper was working. The list spans the whole chat, so the pauses between turns are left out and
+// helpers that worked side by side are counted once.
+window.relayBusyTime = (agents) => {
+  let total = 0;
+  let end = 0;
+  for (const { startedAt, finishedAt } of agents.filter((agent) => agent.startedAt && agent.finishedAt).sort((a, b) => a.startedAt - b.startedAt)) {
+    total += Math.max(0, finishedAt - Math.max(startedAt, end));
+    end = Math.max(end, finishedAt);
+  }
+  return total;
+};
+
 (() => {
   const dock = document.getElementById('agents-dock');
   if (!dock) return;
@@ -9,7 +21,7 @@
   const keepAgents = 600;
   const expanded = new Set();
   const fullReport = new Set();
-  let collapsed = false;
+  let collapsed = true;
   let timer = 0;
 
   // The helpers are saved with the chat (`subagents`) and come back with it; one that was still working when Relay closed
@@ -269,8 +281,7 @@
     timer = 0;
     if (!agents.length) { dock.removeAttribute('data-expanded'); dock.style.removeProperty('--dock-expanded-w'); dock.replaceChildren(); list.replaceChildren(); rows.clear(); return; }
     const active = agents.filter(running);
-    const starts = agents.map((agent) => agent.startedAt).filter(Boolean);
-    const total = starts.length ? Math.max(...agents.map((agent) => agent.finishedAt ?? Date.now())) - Math.min(...starts) : 0;
+    const total = window.relayBusyTime(agents);
     const toggle = () => { collapsed = !collapsed; render(); };
     const title = el('button', { type: 'button', class: 'agents-title', 'aria-expanded': String(!collapsed) },
       logosOf(active.length ? active : agents),

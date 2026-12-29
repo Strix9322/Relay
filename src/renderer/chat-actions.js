@@ -244,6 +244,11 @@ function openMessageLink(event) {
   return true;
 }
 chatLog.addEventListener('click', (event) => { if (event.button === 0) openMessageLink(event); });
+chatLog.addEventListener('pointerdown', (event) => {
+  const link = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey ? event.target.closest?.('a[href]') : null;
+  const href = link && !link.dataset.workspacePath ? link.getAttribute('href') : '';
+  if (/^https?:/i.test(href)) void window.relayBrowser?.preconnect?.(href)?.catch(() => {});
+});
 chatLog.addEventListener('auxclick', (event) => { if (event.button === 1) openMessageLink(event); });
 
 chatLog.addEventListener('click', (event) => {

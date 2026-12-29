@@ -24,23 +24,38 @@
   preview.hidden = true;
   field.insertAdjacentElement('afterend', preview);
 
+  // While words are coming in, the preview stands in for the message box: what was already typed, with the spoken words
+  // continuing it where the caret is. Same place and same size as typed text, so nothing moves when dictation starts or ends.
   function showPreview(text) {
     const clean = typeof text === 'string' ? text.trim() : '';
-    const empty = !field.value;
+    if (!clean && preview.hidden) return;
+    const toolbar = preview.parentElement;
+    const before = toolbar?.getBoundingClientRect?.().height;
+    toolbar?.getAnimations?.().forEach((animation) => animation.cancel());
     // Someone who scrolled back to read is left there; otherwise the newest words stay in view.
     const following = preview.hidden || preview.scrollHeight - preview.scrollTop - preview.clientHeight < 8;
-    preview.textContent = clean;
+    const at = field.selectionStart ?? field.value.length;
+    const head = field.value.slice(0, at);
+    const part = (kind, value) => Object.assign(document.createElement('span'), { className: kind, textContent: value });
+    preview.replaceChildren(...(clean ? [part('typed', head && !/\s$/.test(head) ? head + ' ' : head), part('heard', clean), part('typed', field.value.slice(at))] : []));
     preview.hidden = !clean;
     composer?.classList?.toggle('dictating-preview', Boolean(clean));
-    composer?.classList?.toggle('dictating-empty', Boolean(clean) && empty);
-    if (clean && empty) {
+    if (clean) {
+      // The bar only grows while somebody speaks: going back and forth between its two shapes is what made it jump.
       const lh = parseFloat(getComputedStyle(preview).lineHeight) || 20;
-      const grown = preview.scrollHeight > lh * 1.5;
-      composer?.toggleAttribute?.('data-grown', grown);
-    } else if (!clean && empty) {
-      composer?.removeAttribute?.('data-grown');
-    }
+      if (preview.scrollHeight > lh * 1.5 + 12) composer?.setAttribute?.('data-grown', '');
+    } else if (!field.value) composer?.removeAttribute?.('data-grown');
+    if (typeof queueFitModelPicker === 'function') queueFitModelPicker();
     if (following) preview.scrollTop = preview.scrollHeight;
+    glide(toolbar, before);
+  }
+
+  // A new line slides in instead of snapping: the buttons stay at the bottom while the box grows above them.
+  function glide(toolbar, before) {
+    const after = toolbar?.getBoundingClientRect?.().height;
+    if (!before || !after || Math.abs(after - before) < 4 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const frame = (height) => ({ height: height + 'px', minHeight: '0px', overflow: 'clip', alignContent: 'flex-end' });
+    toolbar.animate([frame(before), frame(after)], { duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)' });
   }
 
   function show(next, title) {

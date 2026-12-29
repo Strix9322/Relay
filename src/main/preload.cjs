@@ -223,6 +223,7 @@ contextBridge.exposeInMainWorld('relayWeb', {
 contextBridge.exposeInMainWorld('relayBrowser', {
   bounds: (rect) => ipcRenderer.invoke('browser:bounds', rect),
   open: (url) => ipcRenderer.invoke('browser:open', url),
+  preconnect: (url) => ipcRenderer.invoke('browser:preconnect', url),
   openFile: (file) => ipcRenderer.invoke('browser:openFile', file),
   openFileDialog: () => ipcRenderer.invoke('browser:openFileDialog'),
   search: (query) => ipcRenderer.invoke('browser:search', query),

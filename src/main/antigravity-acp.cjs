@@ -178,6 +178,9 @@ function parkLive(entry) {
   entry.busy = false;
   entry.connection.onUpdate = () => {};
   entry.connection.onPermission = async () => null;
+  // Another process that held this session would otherwise stay behind until its idle time is over.
+  const former = liveSessions.get(entry.sessionId);
+  if (former && former !== entry && !former.busy) dropLive(former);
   liveSessions.set(entry.sessionId, entry);
   entry.usedAt = Date.now();
   clearTimeout(entry.idle);

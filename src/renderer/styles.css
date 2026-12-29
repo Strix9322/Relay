@@ -2366,8 +2366,10 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 /* A message that was dictated: a microphone, then the words slightly tilted. */
 .chat-message.user .spoken { font-style: italic; }
 .spoken-mark { margin-right: 6px; color: var(--text-muted); font-style: normal; vertical-align: -.1em; }
-.composer.dictating-empty #prompt { display: none; }
-.composer.dictating-preview:not(.dictating-empty) .dictation-preview { flex: 0 1 40%; }
+/* The two-row box of an empty chat: dictated words take the text row, as wide as typed text, and the buttons stay below. */
+.composer[data-spacious-active] .toolbar > .dictation-preview { order: -10; flex: 1 0 100%; width: 100%; min-height: calc(1.7lh + 6px); max-height: calc(5lh + 10px); padding: 2px 4px 8px; font-size: 15px; line-height: 1.5; pointer-events: auto; overscroll-behavior: contain; }
+.composer.dictating-preview #prompt { display: none; }
+.dictation-preview .typed { color: var(--text, #f2f2f2); font-style: normal; }
 
 /* Step rows named "Using <Tool> · <what happened>": the tool is a small tag in front of the step */
 .step-tool { flex: none; color: #d6d6d6; font-weight: 600; }
@@ -2424,6 +2426,11 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .visual-gallery figure { margin: 0; min-width: 0; }
 .visual-gallery img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
 .visual-gallery figcaption { display: grid; gap: 1px; padding-top: 5px; }
+.visual-gallery-link { display: block; color: inherit; text-decoration: none; border-radius: 6px; }
+.visual-gallery-link img { transition: filter .15s ease; }
+.visual-gallery-link:hover img { filter: brightness(1.08); }
+.visual-gallery-link:hover strong { text-decoration: underline; text-underline-offset: 2px; }
+.visual-gallery-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .visual-gallery figcaption strong { font-size: 12.5px; font-weight: 600; }
 .visual-gallery figcaption small { color: var(--text-muted); font-size: 10.5px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -3162,12 +3169,10 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 #mic-device { max-width: 300px; }
 
 /* A connector's own window in a reply (MCP Apps). */
-.connector-widget { margin: 10px 0; border: 1px solid rgba(255, 255, 255, .1); border-radius: 12px; overflow: hidden; }
-.connector-widget-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12px; opacity: .85; }
-.connector-widget-head button { margin-left: auto; background: none; border: 0; color: inherit; cursor: pointer; padding: 2px 4px; }
-.connector-widget iframe { display: block; width: 100%; height: 320px; border: 0; background: transparent; color-scheme: dark; }
+/* A connector window is only its card, drawn at 80% of its size. */
+.connector-widget { --widget-scale: .8; --widget-height: 320px; display: flow-root; width: 560px; max-width: 100%; margin: 12px 0; }
+.connector-widget iframe { display: block; width: calc(100% / var(--widget-scale)); height: 320px; margin-bottom: calc(var(--widget-height) * (var(--widget-scale) - 1)); transform: scale(var(--widget-scale)); transform-origin: 0 0; border: 0; background: transparent; color-scheme: dark; }
 .connector-widget p { margin: 0; padding: 0 12px 10px; font-size: 12px; opacity: .6; }
-.connector-widget[data-folded] iframe, .connector-widget[data-folded] p { display: none; }
 
 /* A message Relay sends for the user (to go on in Code mode) has no bubble. */
 #chat-log .chat-message[data-silent] { display: none; }
@@ -3451,12 +3456,6 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { padding-botto
 main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) { padding-bottom: 1px; }
 /* Without the stats line the composer keeps the same place: its margin equals the 1px gap plus the 26px stats row. */
 main:has(.chat-log:not([hidden])):not(:has(.turn-stats:not([hidden]))) .composer { margin-bottom: 27px; }
-
-/* Voice mode button: only shown for the Claude, Codex and Antigravity harnesses (see voice-mode.js). */
-#voice-mode[hidden] { display: none; }
-#voice-mode.active { color: var(--accent); }
-#voice-mode[data-phase='listening'] i { animation: activity-pulse 1.2s ease-in-out infinite; }
-@keyframes activity-pulse { 50% { opacity: .35; } }
 
 /* Terracotta: the dark look of the Claude desktop app (colours measured from it). Body and title bar #191919, sidebar #1f1f1f,
    lines #303030, input box #303030 with a #404040 edge, text #f0f0f0, secondary text #9c9c9c, accent Claude's clay orange. */

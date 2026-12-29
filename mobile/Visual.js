@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { visualsPage } from './visualsPage';
 import { useTheme } from './ui';
@@ -65,8 +65,12 @@ export function Visual({ spec }) {
           }
           else if (message.type === 'height' && Number.isFinite(message.height)) setHeight(Math.max(60, Math.min(4000, Math.ceil(message.height))));
         }}
-        // The page only ever shows what it was given: nothing in it may load a web page or another app.
-        onShouldStartLoadWithRequest={(request) => !/^(?:https?|file|intent|market|tel|mailto|sms):/i.test(request.url)}
+        // The page only ever shows what it was given: nothing in it may load a web page or another app. A tap on a picture from the
+        // web opens its page in the phone's browser (a gallery holds no code of its own, so only a tap can ask for this).
+        onShouldStartLoadWithRequest={(request) => {
+          if (spec.kind === 'gallery' && /^https?:/i.test(request.url)) Linking.openURL(request.url).catch(() => {});
+          return !/^(?:https?|file|intent|market|tel|mailto|sms):/i.test(request.url);
+        }}
       />
     </View>
   );

@@ -68,22 +68,11 @@
     const box = document.createElement('section');
     box.className = 'connector-widget';
     box.dataset.id = widget.id;
-    const head = document.createElement('div');
-    head.className = 'connector-widget-head';
-    const name = document.createElement('span');
-    name.textContent = widget.server.replace(/^claude\.ai /, '');
-    const tool = document.createElement('strong');
-    const words = widget.tool.replace(/[_-]+/g, ' ');
-    tool.textContent = words.charAt(0).toUpperCase() + words.slice(1);
-    const fold = document.createElement('button');
-    fold.type = 'button';
-    fold.title = 'Show or hide';
-    fold.innerHTML = '<i class="ph ph-caret-down" aria-hidden="true"></i>';
-    fold.addEventListener('click', () => box.toggleAttribute('data-folded'));
-    head.append(name, tool, fold);
+    // No frame or title of Relay's own: the window is the card the connector draws.
+    const title = widget.server.replace(/^claude\.ai /, '') + ' · ' + widget.tool.replace(/[_-]+/g, ' ');
     const note = document.createElement('p');
     note.textContent = 'Loading the window…';
-    box.append(head, note);
+    box.append(note);
     // Windows follow the reply's text, in the order they came.
     const last = [...row.querySelectorAll(':scope > .connector-widget')].at(-1) ?? body;
     last.after(box);
@@ -93,7 +82,7 @@
       // Its own origin (relay-widget://…), so it cannot reach Relay's page, files or bridges.
       frame.sandbox = 'allow-scripts allow-same-origin';
       frame.allow = 'clipboard-write';
-      frame.title = name.textContent;
+      frame.title = title;
       note.replaceWith(frame);
       const origin = new URL(page.url).origin;
       const source = () => frame.contentWindow;
@@ -102,7 +91,8 @@
         post: (message) => source()?.postMessage(message, origin),
         call: (toolName, args) => api.call({ server: widget.server, uri: widget.uri }, toolName, args),
         openLink: (url) => window.relayApp?.openExternal?.(url),
-        resize: (height) => { frame.style.height = height + 'px'; },
+        // The frame is drawn smaller than its page (styles.css): the room it takes is made smaller to match.
+        resize: (height) => { frame.style.height = height + 'px'; box.style.setProperty('--widget-height', height + 'px'); },
         say: (text) => {
           const prompt = document.getElementById('prompt');
           if (!prompt) return;

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { widgetCsp } = require('./widget-host.cjs');
+const { withCardOnly } = require('./widget-card.cjs');
 
 const SCHEME = 'relay-widget';
 const pages = new Map();
@@ -37,7 +38,7 @@ function add(page) {
       }
       const found = pages.get(url.hostname);
       if (!found) return new Response('Not found', { status: 404 });
-      return new Response(found.html, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': widgetCsp(found.csp), 'cache-control': 'no-store' } });
+      return new Response(found.cardOnly ? withCardOnly(found.html) : found.html, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': widgetCsp(found.csp), 'cache-control': 'no-store' } });
     });
     serving = true;
   }

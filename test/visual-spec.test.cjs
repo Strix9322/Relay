@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { buildVisual, visualParameters } = require('../src/main/visual-spec.cjs');
+const { buildVisual, buildGallery, visualParameters } = require('../src/main/visual-spec.cjs');
 
 test('an html visual is accepted and keeps its markup and line breaks', () => {
   const html = '<style>.a{color:red}</style>\n<div class="a">Periodic table</div>';
@@ -128,4 +128,20 @@ test('interactive visuals accept scripts and build an isolated document without 
   assert.match(pageDoc, /\.green\{color:\s*#10b981\}/);
   assert.match(pageDoc, /style="background: var\(--v-workspace\)"/);
   assert.match(pageDoc, /const space="#0b1426"/);
+});
+
+test('a picture from the web leads to the page it is on, and only to a web address', () => {
+  const src = 'data:image/png;base64,AAAA';
+  const { spec } = buildGallery('Knives', [
+    { src, caption: 'Karambit', credit: 'cdn.example.com', source: 'https://cdn.example.com/a.png', page: 'https://www.shop.example/karambit' },
+    { src, caption: 'No page', credit: 'cdn.example.com', source: 'https://cdn.example.com/b.png' },
+    { src, caption: 'Bad page', credit: 'x', source: 'file:///C:/secret.png', page: 'javascript:alert(1)' },
+    { src, caption: 'Login', page: 'https://user:pass@evil.example/' },
+  ]);
+  assert.deepEqual(spec.images.map(({ page, source, credit }) => ({ page, source, credit })), [
+    { page: 'https://www.shop.example/karambit', source: 'https://cdn.example.com/a.png', credit: 'shop.example' },
+    { page: '', source: 'https://cdn.example.com/b.png', credit: 'cdn.example.com' },
+    { page: '', source: '', credit: 'x' },
+    { page: '', source: '', credit: '' },
+  ]);
 });
