@@ -138,7 +138,8 @@ function attachSetup(contents, { trusted, cliAgents, demo = false }) {
     child.on('close', (code) => void finish(succeeded(code ?? 1) ? null : failure(code ?? 1, output)));
   }
 
-  async function login(id) {
+  // `account`: an extra account of the program (accounts.cjs); without it, the account in use.
+  async function login(id, account) {
     if (logins.has(id)) return;
     const job = { child: null, cancelled: false };
     logins.set(id, job);
@@ -149,7 +150,7 @@ function attachSetup(contents, { trusted, cliAgents, demo = false }) {
         await new Promise((resolve) => setTimeout(resolve, 2200));
         if (!job.cancelled) present[id] = 'ready';
       } else {
-        job.child = await cliAgents.startLogin(id, programs[id].login);
+        job.child = await cliAgents.startLogin(id, programs[id].login, account);
         // Antigravity shows a code in the browser and waits for it here (not every system gets it back by itself).
         let output = '';
         const read = (chunk) => {
@@ -167,8 +168,9 @@ function attachSetup(contents, { trusted, cliAgents, demo = false }) {
           await new Promise((resolve) => setTimeout(resolve, 3000));
           if (job.cancelled) break;
           const last = ended || Date.now() > deadline;
-          const value = await cliAgents.status(id, true).catch(() => null);
-          if (value?.authenticated) break;
+          const signedIn = await (account ? cliAgents.accountStatus(id, account).then((value) => value.signedIn)
+            : cliAgents.status(id, true).then((value) => value.authenticated)).catch(() => false);
+          if (signedIn) break;
           if (last) { error = ended ? 'The sign-in did not finish.' : 'The sign-in took too long.'; break; }
         }
       }
@@ -196,7 +198,7 @@ function attachSetup(contents, { trusted, cliAgents, demo = false }) {
       const job = logins.get(id);
       if (job) { job.cancelled = true; stop(job.child); }
       set(id, null);
-    } else if (action === 'login' && programs[id].agent) void login(id);
+    } else if (action === 'login' && programs[id].agent) void login(id, typeof value === 'string' && value ? value : undefined);
     else if (action === 'code') {
       const job = logins.get(id);
       const code = typeof value === 'string' ? value.trim() : '';

@@ -131,6 +131,11 @@ contextBridge.exposeInMainWorld('relayAgents', {
   reasoning: (provider, model) => ipcRenderer.invoke('agents:reasoning', { provider, model }),
 });
 
+contextBridge.exposeInMainWorld('relayAccounts', {
+  list: (provider) => ipcRenderer.invoke('accounts:list', provider),
+  action: (provider, action, value) => ipcRenderer.invoke('accounts:action', provider, action, value),
+});
+
 contextBridge.exposeInMainWorld('relaySetup', {
   status: (force) => ipcRenderer.invoke('setup:status', force === true),
   action: (action, id, value) => ipcRenderer.invoke('setup:action', action, id, value),

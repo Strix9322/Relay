@@ -2,15 +2,11 @@
 // it and the questions asked here, and can look things up on the web and in Relay's browser; nothing of it goes into the conversation. The window is saved with its
 // chat (also over a restart) until it is closed.
 (() => {
-  const host = document.querySelector('.workspace > main');
-  const bar = host?.querySelector('.composer');
-  const chat = document.getElementById('chat-log');
-  if (!bar || !chat) return;
+  if (!window.relaySideWindows) return;
   let panel = null, parts = null, running = null;
   let owner = null, state = null; // the chat the window belongs to, and what is saved with it: { reply, turns, draft, collapsed }
   let files = []; // { file, url } waiting to go with the next question; url: the preview of a picture
   const urls = new Set();
-  let folding = null, stopFolding = null; // the movement under way and what tidies up after it
 
   // The model of these questions is the chat's current one. Another one chosen here holds for this window only.
   function chosen() {
@@ -48,53 +44,6 @@
     return node;
   };
 
-  // Never over the chat: beside its column, which moves aside when the free space there is too small, and in a narrow pane
-  // between the messages and the message box, with the messages ending above it.
-  const GAP = 12, NARROWEST = 290, WIDEST = 400, COLUMN = 825;
-  const cards = document.getElementById('chat-side-cards'); // files, context, subagents: they end above the question
-  function place() {
-    if (!panel) return;
-    const area = host.getBoundingClientRect();
-    const edge = cards ? Math.min(28, parseFloat(getComputedStyle(cards).right) || GAP) : GAP; // clear of the split handle, like the cards
-    const free = (area.width - COLUMN) / 2 - GAP - edge;
-    // The chat stays centred in its pane. The window stands beside the column when the margin there holds it,
-    // and above the message box when it does not.
-    const beside = free >= NARROWEST;
-    const width = beside ? Math.min(WIDEST, free) : bar.offsetWidth;
-    host.style.paddingRight = '';
-    panel.style.width = width + 'px';
-    panel.style.right = (beside ? edge : (area.width - width) / 2) + 'px';
-    let bottom = GAP;
-    if (!beside) {
-      const dock = parseFloat(document.documentElement.style.getPropertyValue('--composer-dock')) || 0;
-      bottom = area.bottom - bar.getBoundingClientRect().top + dock + 8;
-    }
-    panel.style.bottom = bottom + 'px';
-    // The window stays on the message box; the buttons that float there (to the latest message, the changes) go above it.
-    if (beside) host.style.removeProperty('--side-ask-lift');
-    else host.style.setProperty('--side-ask-lift', panel.offsetHeight + 8 + 'px');
-    // Only cards in the window's own strip give way to it.
-    const under = Boolean(cards) && cards.getBoundingClientRect().left < area.right - parseFloat(panel.style.right) - 1;
-    const shown = under ? [...cards.children].filter((card) => card.offsetHeight) : [];
-    const shared = shown.length || host.querySelector(':scope > .agent-chat');
-    // The window stops where the cards above would no longer be usable: a folded dock keeps its line, the others a few rows.
-    let needed = shown.length ? cards.getBoundingClientRect().top - area.top + 10 : 60;
-    for (const card of shown) {
-      const least = card.matches('.agents-dock[data-collapsed]') ? card.offsetHeight : Math.min(card.scrollHeight + 2, card.matches('.agents-dock') ? 160 : 96);
-      card.style.minHeight = least + 'px';
-      needed += least + 10;
-    }
-    const most = area.height - bottom - needed;
-    panel.style.maxHeight = Math.max(150, Math.min(560, most, shared || !beside ? (area.height - (beside ? 0 : bottom)) * .55 : most)) + 'px';
-    if (under) host.style.setProperty('--side-ask-top', bottom + panel.offsetHeight + 10 + 'px');
-    else host.style.removeProperty('--side-ask-top');
-    chat.style.marginBottom = beside ? '' : panel.offsetHeight + 8 + 'px';
-  }
-  let queued = 0;
-  const replace = () => { queued ||= requestAnimationFrame(() => { queued = 0; place(); }); };
-  const resized = new ResizeObserver(replace);
-  const neighbours = new MutationObserver(replace); // a card or the subagent chat opened or closed
-
   function stop() {
     if (!running) return;
     window.relayAI.cancelSideAsk(running);
@@ -104,19 +53,11 @@
   // Takes the window off the screen; what it holds stays with its chat.
   function detach() {
     stop();
-    resized.disconnect();
-    neighbours.disconnect();
-    folding?.cancel();
-    folding = null;
-    panel?.remove();
+    if (panel) window.relaySideWindows.remove(panel);
     panel = parts = null;
     files = [];
     for (const url of urls) URL.revokeObjectURL(url);
     urls.clear();
-    host.style.paddingRight = chat.style.marginBottom = '';
-    host.style.removeProperty('--side-ask-top');
-    host.style.removeProperty('--side-ask-lift');
-    for (const card of cards?.children ?? []) card.style.minHeight = '';
     owner = state = null;
   }
   // Closed by the user: gone for good.
@@ -168,45 +109,14 @@
     sync();
   }
 
-  function setFolded(folded) {
-    panel.toggleAttribute('data-collapsed', folded);
-    mark();
-    parts.fold.title = folded ? 'Show quick question' : 'Fold down';
-    parts.fold.setAttribute('aria-label', parts.fold.title);
-    parts.fold.setAttribute('aria-expanded', String(!folded));
-  }
-
   // Folded down to its title line, like the cards above it; a question being answered goes on.
   function fold(folded = !panel.hasAttribute('data-collapsed')) {
     if (folded === panel.hasAttribute('data-collapsed')) { if (!folded) parts.input.focus(); return; }
-    const box = panel, { log } = parts;
-    const from = box.offsetHeight; // also in the middle of the opposite movement
-    if (folding) { folding.cancel(); stopFolding(); }
-    if (folded && box.contains(document.activeElement)) parts.fold.focus();
-    const full = log.offsetHeight;
-    setFolded(folded);
+    window.relaySideWindows.fold(panel, folded);
+    mark();
     state.collapsed = folded;
     save();
-    if (!folded) { log.scrollTop = log.scrollHeight; parts.input.focus({ preventScroll: true }); }
-    const to = box.offsetHeight;
-    if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    // The window slides down to its title line and up from it; what is inside keeps its layout meanwhile and is only cut off.
-    log.style.height = (folded ? full : log.offsetHeight) + 'px';
-    box.setAttribute('data-folding', '');
-    const timing = { duration: 300, easing: 'cubic-bezier(.32, .72, 0, 1)' };
-    const moving = folding = box.animate({ height: [from + 'px', to + 'px'] }, timing);
-    const fading = [...box.children].slice(1).map((part) => part.animate({ opacity: folded ? [1, 0] : [0, 1] }, timing));
-    const done = () => {
-      if (folding === moving) folding = null;
-      for (const fade of fading) fade.cancel();
-      box.removeAttribute('data-folding');
-      log.style.height = '';
-    };
-    moving.addEventListener('finish', done);
-    // The cards above move with it in the same frame, so it never runs into them.
-    const follow = () => { if (folding === moving && panel === box) { place(); requestAnimationFrame(follow); } };
-    follow();
-    stopFolding = done;
+    if (!folded) parts.input.focus({ preventScroll: true });
   }
 
   // Folded, the title line itself shows that the answer is still being written.
@@ -363,7 +273,6 @@
     mic.hidden = !window.relayDictation;
     const send = button('icon-button send side-ask-send', 'ph ph-arrow-up', 'Ask', () => { if (running) stop(); else void ask(); });
     const folder = button('icon-button side-ask-fold', 'ph ph-caret-down', 'Fold down', () => fold());
-    folder.setAttribute('aria-expanded', 'true');
     quote.addEventListener('click', () => fold());
     panel = el('section', 'side-ask',
       el('header', '', icon('ph ph-arrow-bend-up-left'), quote, folder, button('icon-button', 'ph ph-x', 'Close', close)),
@@ -394,18 +303,11 @@
       event.stopPropagation();
       if (type === 'drop') addFiles(event.dataTransfer.files);
     });
-    host.append(panel);
     showModel();
     redraw();
-    setFolded(Boolean(state.collapsed));
+    window.relaySideWindows.add(panel, { order: 0, name: 'quick question', button: folder, folded: Boolean(state.collapsed) });
     sync();
-    place();
     log.scrollTop = log.scrollHeight;
-    resized.observe(host);
-    resized.observe(bar);
-    resized.observe(panel);
-    neighbours.observe(host, { childList: true });
-    if (cards) neighbours.observe(cards, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
   }
 
   window.relayAI.onSideAskProgress((id, event) => parts?.progress?.(id, event));

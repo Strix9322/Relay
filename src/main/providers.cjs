@@ -1,4 +1,5 @@
 const { app, safeStorage, shell } = require('electron');
+const { isLimitError } = require('./accounts.cjs');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
@@ -318,8 +319,10 @@ function keepDetails(details, parts) {
   }
 }
 
-function createProviders() {
-  const keyFile = (id) => path.join(app.getPath('userData'), `${id}-key.bin`);
+function createProviders(accounts) {
+  // Extra keys of a provider are its extra accounts (accounts.cjs): one takes over when another is out of quota or money.
+  const keyFile = (id, account = 'main') => path.join(app.getPath('userData'), account === 'main' ? `${id}-key.bin` : `${id}-key-${account}.bin`);
+  const hasKey = (id) => (account) => fsSync.existsSync(keyFile(id, account));
   const configFile = () => path.join(app.getPath('userData'), 'providers-config.json');
   // The last model list each provider answered with is kept, so a slow or unreachable provider still shows what it had.
   const modelCacheFile = () => path.join(app.getPath('userData'), 'model-cache.json');
@@ -387,26 +390,27 @@ function createProviders() {
 
   async function readKey(id) {
     spec(id);
-    return readStoredKey(id);
+    const account = accounts?.active(id) ?? 'main';
+    return readStoredKey(id, hasKey(id)(account) ? account : 'main');
   }
 
-  async function readStoredKey(id) {
-    const encrypted = await fs.readFile(keyFile(id)).catch((error) => {
+  async function readStoredKey(id, account) {
+    const encrypted = await fs.readFile(keyFile(id, account)).catch((error) => {
       if (error.code !== 'ENOENT') throw error;
       return null;
     });
     return encrypted ? (await safeStorage.decryptStringAsync(encrypted)).result : '';
   }
 
-  async function storeKey(id, key) {
+  async function storeKey(id, key, account) {
     if (!key) {
-      await fs.rm(keyFile(id), { force: true });
+      await fs.rm(keyFile(id, account), { force: true });
       return;
     }
-    const temporary = keyFile(id) + '.' + randomUUID() + '.tmp';
+    const temporary = keyFile(id, account) + '.' + randomUUID() + '.tmp';
     try {
       await fs.writeFile(temporary, await safeStorage.encryptStringAsync(key), { flag: 'wx', mode: 0o600 });
-      await fs.rename(temporary, keyFile(id));
+      await fs.rename(temporary, keyFile(id, account));
     } finally {
       await fs.rm(temporary, { force: true });
     }
@@ -703,7 +707,46 @@ function createProviders() {
     if (!(cache.get(id) ?? []).includes(model) && !(await list(id)).includes(model)) {
       throw new Error(`That ${provider.name} model is unavailable. Refresh the model list.`);
     }
-    return (body, signal) => id === 'anthropic' ? anthropicStream(body, key, signal) : openaiStream(id, body, key, signal);
+    const send = (body, signal, using) => (id === 'anthropic' ? anthropicStream(body, using, signal) : openaiStream(id, body, using, signal));
+    if (!accounts || accounts.list(id).length < 2) return (body, signal) => send(body, signal, key);
+    return async function* (body, signal) {
+      for (;;) {
+        const account = accounts.pick(id, hasKey(id));
+        let started = false;
+        try {
+          for await (const entry of send(body, signal, await readKey(id))) { started = true; yield entry; }
+          return;
+        } catch (error) {
+          if (started || signal?.aborted || !accounts.auto(id) || !isLimitError(error.message)) throw error;
+          // An empty balance does not refill by itself; a rate limit usually does within the hour.
+          accounts.markLimited(id, account, Date.now() + (/balance|credits/i.test(error.message) ? 6 : 0.5) * 3600000);
+          if (accounts.pick(id, hasKey(id)) === account) throw error;
+        }
+      }
+    };
+  }
+
+  async function accountList(id) {
+    spec(id);
+    return { auto: accounts.auto(id), accounts: accounts.list(id).map((entry) => ({ ...entry, signedIn: hasKey(id)(entry.id), detail: hasKey(id)(entry.id) ? 'API key saved' : 'No key' })) };
+  }
+
+  async function accountAction(id, action, value) {
+    const provider = spec(id);
+    if (action === 'add') {
+      const key = apiKeyValue(value?.key, provider.name);
+      if (!key) throw new Error('Paste an API key.');
+      if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('Encrypted credential storage is unavailable.');
+      await fetchModels(id, key); // a key the provider refuses is not kept
+      const added = accounts.add(id, value?.label);
+      await storeKey(id, key, added);
+      return { added };
+    }
+    if (action === 'use') accounts.use(id, value);
+    else if (action === 'remove') { accounts.remove(id, value); await storeKey(id, '', value); }
+    else if (action === 'auto') accounts.setAuto(id, value);
+    else throw new Error('Unknown account action.');
+    return {};
   }
 
   async function* sse(response) {
@@ -1109,7 +1152,7 @@ function createProviders() {
     }
     return { id, configured: true };
   }
-  return { configure, list, status, connect, editorInfill, reasoning, openConsole, balance, modelInfo, priceList, imageModels, generateImage, visualCapabilities, ensureCapabilities, contextWindow, groqSpeechModel, configureGroqSpeech, transcribeGroq, ids: Object.keys(catalog) };
+  return { accountList, accountAction, configure, list, status, connect, editorInfill, reasoning, openConsole, balance, modelInfo, priceList, imageModels, generateImage, visualCapabilities, ensureCapabilities, contextWindow, groqSpeechModel, configureGroqSpeech, transcribeGroq, ids: Object.keys(catalog) };
 }
 
 module.exports = { createProviders, providerCatalog: catalog, serverToolSteps, keepDetails };

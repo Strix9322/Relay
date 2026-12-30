@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing } from 'react-native';
 import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import Mic from 'lucide-react-native/icons/mic';
-import Square from 'lucide-react-native/icons/square';
+import CircleStop from 'lucide-react-native/icons/circle-stop';
 import { Tap } from './ui';
 
 // The microphone next to Send: tap to record, tap again to stop. The recording goes to the computer, which writes it out
@@ -67,13 +67,22 @@ export default function DictateButton({ t, relay, onText, disabled }) {
       hitSlop={4}
       disabled={(disabled && !recording) || state === 'working'}
       onPress={press}
-      style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: recording ? t.danger : t.line }}
+      style={{
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: recording ? 'rgba(255, 93, 93, 0.16)' : t.line,
+        borderWidth: recording ? 1.5 : 0,
+        borderColor: recording ? 'rgba(255, 93, 93, 0.45)' : 'transparent',
+      }}
     >
       {state === 'working' ? (
         <ActivityIndicator size="small" color={t.muted} />
       ) : recording ? (
         <Animated.View style={{ opacity: pulse }}>
-          <Square size={14} fill="#ffffff" color="#ffffff" />
+          <CircleStop size={20} color="#ff5d5d" strokeWidth={2.2} />
         </Animated.View>
       ) : (
         <Mic size={21} color={t.text} strokeWidth={2} />

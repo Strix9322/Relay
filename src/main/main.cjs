@@ -90,12 +90,12 @@ function createWindow({ workspaceRoot, editorFile } = {}) {
     height: 680,
     minWidth: 360,
     minHeight: 300,
-    backgroundColor: '#000000',
+    backgroundColor: '#191919', // the default theme, Terracotta White, until the page says otherwise
     autoHideMenuBar: true,
     show: false,
     ...(process.platform !== 'darwin' && {
       titleBarStyle: 'hidden',
-      titleBarOverlay: { color: '#000000', symbolColor: '#ffffff', height: 42 },
+      titleBarOverlay: { color: '#191919', symbolColor: '#ffffff', height: 42 },
     }),
     webPreferences: {
       contextIsolation: true,

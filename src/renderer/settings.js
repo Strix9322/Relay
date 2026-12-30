@@ -967,6 +967,76 @@ function providerModels(provider, models, agent) {
   return [heading, card];
 }
 
+// Several subscriptions (CLI agents) or keys (API providers) of one provider: when the one in use hits its limit, the next
+// takes over.
+function providerAccounts(id, name, isAgent) {
+  const heading = element('h5', 'detail-subheading', 'Accounts');
+  const card = element('div', 'settings-card provider-accounts');
+  const note = element('p', 'modal-note');
+  note.role = 'status';
+  if (id === 'antigravity') {
+    note.textContent = 'Antigravity keeps one sign-in for the whole computer, so Relay cannot hold a second one.';
+    return [heading, note];
+  }
+  card.append(element('p', 'section-intro', 'Loading…'));
+  const redraw = async () => {
+    const data = await window.relayAccounts.list(id);
+    const run = async (action, value) => {
+      try {
+        await window.relayAccounts.action(id, action, value);
+        await renderProviderCards(true);
+      } catch (error) { note.textContent = aiError(error); }
+    };
+    const button = (text, onClick) => {
+      const node = element('button', 'action-button', text);
+      node.type = 'button';
+      node.addEventListener('click', onClick);
+      return node;
+    };
+    const rows = data.accounts.map((account) => {
+      const limited = account.limitedUntil ? ' · limit reached until ' + new Date(account.limitedUntil).toLocaleString('en', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+      const controls = element('span', 'provider-account-actions');
+      if (account.active) controls.append(element('span', 'detail-status', 'In use'));
+      if (isAgent && !account.signedIn) controls.append(button('Sign in', () => void window.relaySetup.action('login', id, account.id)));
+      if (!account.active && account.signedIn) controls.append(button('Use', () => void run('use', account.id)));
+      if (account.id !== 'main') controls.append(button('Remove', async () => {
+        const what = account.folder ? `Relay stops using ${account.folder}. The folder itself is not touched.` : `${account.email || account.label} is signed out and removed from Relay. Chats stay.`;
+        if (await window.relayConfirm(what, { title: 'Remove this account?', ok: 'Remove', danger: true })) await run('remove', account.id);
+      }));
+      const where = account.folder ? ' · found in ' + account.folder : '';
+      return detailRow(account.email || account.label, account.detail + where + limited, controls);
+    });
+    const auto = toggleSwitch(data.auto, 'Switch accounts automatically', (on) => run('auto', on));
+    rows.push(detailRow('Switch automatically', 'When the account in use hits its 5-hour or weekly limit, or runs out of credit, continue with the next one.', auto));
+    const form = element('form', 'provider-inline-form');
+    const key = element('input', 'resource-input');
+    if (!isAgent) {
+      key.type = 'password';
+      key.placeholder = 'Paste another API key';
+      key.autocomplete = 'off';
+      key.setAttribute('aria-label', 'API key of the account');
+      form.append(key);
+    }
+    const add = element('button', 'action-button', isAgent ? 'Add account' : 'Add key');
+    add.type = 'submit';
+    form.append(add);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!isAgent && !key.value.trim()) return;
+      add.disabled = true;
+      try {
+        const { added } = await window.relayAccounts.action(id, 'add', isAgent ? '' : { key: key.value });
+        if (isAgent) await window.relaySetup.action('login', id, added);
+        await renderProviderCards(true);
+      } catch (error) { note.textContent = aiError(error); add.disabled = false; }
+    });
+    card.replaceChildren(...rows, form);
+    form.addEventListener('submit', () => { if (isAgent) note.textContent = `Sign in with the other ${name} account in the browser (a private window keeps the first one signed in).`; });
+  };
+  void redraw().catch((error) => { note.textContent = aiError(error); card.replaceChildren(); });
+  return [heading, card, note];
+}
+
 // Variables the agent's program starts with. A saved value is never shown again.
 function providerVariables(id, agent) {
   const heading = element('h5', 'detail-subheading', 'Environment variables');
@@ -1072,6 +1142,7 @@ function renderProviderDetail() {
       }
     });
     providerDetail.append(runtime, note);
+    providerDetail.append(...providerAccounts(id, agent.name, true));
     providerDetail.append(...providerModels(id, agent.models?.filter((model) => !model.locked) ?? [], agent));
     providerDetail.append(...providerVariables(id, agent));
     const help = element('p', 'section-intro', id === 'antigravity'
@@ -1138,6 +1209,7 @@ function renderProviderDetail() {
   note.role = 'status';
   providerDetail.append(getKey, note);
   if (api.configured) {
+    providerDetail.append(...providerAccounts(api.id, api.name, false));
     const slot = element('div', 'provider-models-slot');
     providerDetail.append(slot);
     void loadCatalog(api.id).then((list) => { if (slot.isConnected) slot.replaceChildren(...providerModels(api.id, list.map((model) => ({ id: model })))); }).catch(() => {});

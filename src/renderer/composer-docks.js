@@ -10,12 +10,17 @@
   function layout() {
     queued = false;
     let offset = 0;
+    let compactDock = null;
     for (const dock of [...docks].reverse()) {
       if (dock.hidden) continue;
+      if (dock.id === 'compact-banner') compactDock = offset;
       dock.style.bottom = `calc(100% - ${OVERLAP}px + ${offset}px)`;
       offset += dock.offsetHeight - OVERLAP;
     }
     document.documentElement.style.setProperty('--composer-dock', Math.max(0, offset) + 'px');
+    composer.toggleAttribute('data-compacting-dock', compactDock !== null);
+    if (compactDock !== null) document.documentElement.style.setProperty('--compact-dock', Math.max(0, compactDock) + 'px');
+    else document.documentElement.style.removeProperty('--compact-dock');
   }
   const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(layout); } };
   const sizes = new ResizeObserver(schedule);

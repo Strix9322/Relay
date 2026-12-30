@@ -1,8 +1,7 @@
 // A small chat with one subagent, beside the conversation (the chat button of its row in the dock). It shows what the helper
 // was asked and what it answered, and the user can write to it directly; written to from here it only reads and searches.
 (() => {
-  const host = document.querySelector('.workspace > main') ?? document.querySelector('main');
-  if (!host) return;
+  if (!window.relaySideWindows) return;
   let openId = '', owner = null, panel = null, parts = null, sending = false;
   const running = (agent) => agent.status === 'queued' || agent.status === 'running';
 
@@ -28,14 +27,21 @@
     return { title: current.title, provider: known ? current.provider : selectedProvider, model: known ? current.model : selectedModel, effort: current.effort || undefined, thread };
   };
 
-  function bubble(side, label, text) {
-    const body = el('div', { class: 'agent-chat-text' });
-    if (side === 'helper' && typeof renderMessage === 'function') renderMessage(body, text, { linkIcons: true }); else body.textContent = text;
-    return el('div', { class: 'agent-chat-msg', 'data-side': side }, el('small', { text: label }), body);
+  // What the helper was asked stands on the right like a question, what it found reads as the answer.
+  function bubble(side, text) {
+    if (side === 'asker') {
+      const node = el('div', { class: 'side-ask-question', text });
+      // A long brief from the main agent is cut to a few lines; a click shows all of it.
+      node.addEventListener('click', () => node.toggleAttribute('data-open'));
+      return node;
+    }
+    const node = el('div', { class: 'side-ask-answer' });
+    if (typeof renderMessage === 'function') renderMessage(node, text, { linkIcons: true }); else node.textContent = text;
+    return node;
   }
 
   function close() {
-    panel?.remove();
+    if (panel) window.relaySideWindows.remove(panel);
     panel = parts = null;
     openId = '';
     owner = null;
@@ -46,20 +52,32 @@
     if (!panel || !current) { close(); return; }
     parts.title.textContent = current.title;
     parts.title.title = current.title;
-    parts.status.textContent = running(current) ? current.activity || 'Working' : current.status === 'completed' ? 'Done' : current.activity || current.status;
-    parts.stop.hidden = !running(current) || Boolean(current.native);
     const stuck = parts.log.scrollHeight - parts.log.scrollTop - parts.log.clientHeight < 40;
+    const opened = [...parts.log.querySelectorAll('.side-ask-question')].map((node) => node.hasAttribute('data-open'));
     const turns = [...(current.history ?? []), current];
     parts.log.replaceChildren(...turns.flatMap((turn) => [
-      turn.brief ? bubble('asker', turn.fromUser ? 'You' : 'Main agent', turn.brief) : null,
-      turn.findings ? bubble('helper', current.title, turn.findings) : null,
-      !turn.findings && turn.note && !running(turn) ? bubble('helper', current.title, turn.note) : null,
+      turn.brief ? bubble('asker', turn.brief) : null,
+      turn.findings ? bubble('helper', turn.findings) : null,
+      !turn.findings && turn.note && !running(turn) ? bubble('helper', turn.note) : null,
     ]).filter(Boolean));
-    if (running(current)) parts.log.append(el('div', { class: 'agent-chat-busy' }, el('i', { class: 'ph ph-circle-notch', 'aria-hidden': 'true' }), el('span', { text: current.activity || 'Working' })));
+    parts.log.querySelectorAll('.side-ask-question').forEach((node, index) => node.toggleAttribute('data-open', Boolean(opened[index])));
+    if (running(current)) parts.log.append(el('div', { class: 'side-ask-status side-ask-shine', text: current.activity || 'Working' }));
     if (stuck) parts.log.scrollTop = parts.log.scrollHeight;
-    const blocked = running(current) ? 'Working… you can write when it is done.' : '';
-    parts.input.disabled = parts.send.disabled = Boolean(blocked) || sending;
-    parts.input.placeholder = blocked || 'Message this subagent';
+    parts.title.classList.toggle('side-ask-shine', running(current) && panel.hasAttribute('data-collapsed'));
+    sync();
+  }
+
+  // One button, as in the message box: it stops a helper that works and sends to one that is done.
+  function sync() {
+    const current = agent();
+    if (!panel || !current) return;
+    const busy = running(current), stoppable = busy && !current.native;
+    parts.input.disabled = busy;
+    parts.input.placeholder = busy ? 'Working… you can write when it is done.' : 'Message this subagent';
+    parts.send.disabled = busy ? !stoppable : sending || !parts.input.value.trim();
+    parts.send.title = stoppable ? 'Stop this subagent' : 'Send';
+    parts.send.setAttribute('aria-label', parts.send.title);
+    parts.send.replaceChildren(document.querySelector(stoppable ? '#stop-message svg' : '#send-message svg').cloneNode(true));
   }
 
   async function send() {
@@ -85,23 +103,25 @@
   }
 
   function build() {
-    const title = el('strong');
-    const status = el('span', { class: 'agent-chat-status' });
-    const stop = el('button', { type: 'button', class: 'agent-chat-stop', title: 'Stop this subagent', 'aria-label': 'Stop this subagent' }, el('i', { class: 'ph-fill ph-stop', 'aria-hidden': 'true' }));
-    stop.addEventListener('click', () => { void window.relayAI.stopSubagent(openId).catch(() => {}); });
-    const shut = el('button', { type: 'button', class: 'agent-chat-close', title: 'Close', 'aria-label': 'Close subagent chat' }, el('i', { class: 'ph ph-x', 'aria-hidden': 'true' }));
+    const title = el('span', { class: 'side-ask-excerpt' });
+    const icon = (name) => el('i', { class: 'ph ' + name, 'aria-hidden': 'true' });
+    const folder = el('button', { type: 'button', class: 'icon-button side-ask-fold' }, icon('ph-caret-down'));
+    const shut = el('button', { type: 'button', class: 'icon-button agent-chat-close', title: 'Close', 'aria-label': 'Close subagent chat' }, icon('ph-x'));
+    const fold = () => { window.relaySideWindows.fold(panel, !panel.hasAttribute('data-collapsed')); render(); };
+    folder.addEventListener('click', fold);
+    title.addEventListener('click', fold);
     shut.addEventListener('click', close);
-    const log = el('div', { class: 'agent-chat-log' });
+    const log = el('div', { class: 'side-ask-log', 'aria-live': 'polite' });
     const error = el('div', { class: 'agent-chat-error', role: 'alert' });
     const input = el('textarea', { rows: '1', maxlength: '5000', 'aria-label': 'Message this subagent' });
-    const button = el('button', { type: 'submit', class: 'agent-chat-send', title: 'Send', 'aria-label': 'Send' }, el('i', { class: 'ph-fill ph-paper-plane-right', 'aria-hidden': 'true' }));
-    const form = el('form', { class: 'agent-chat-form' }, input, button);
-    form.addEventListener('submit', (event) => { event.preventDefault(); void send(); });
+    const button = el('button', { type: 'button', class: 'icon-button send side-ask-send' });
+    button.addEventListener('click', () => { if (running(agent())) void window.relayAI.stopSubagent(openId).catch(() => {}); else void send(); });
+    input.addEventListener('input', sync);
     input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } });
-    panel = el('section', { class: 'agent-chat', 'aria-label': 'Subagent chat' }, el('header', {}, el('div', {}, title, status), stop, shut), log, error, form);
+    panel = el('section', { class: 'side-ask agent-chat', 'aria-label': 'Subagent chat' }, el('header', {}, icon('ph-robot'), title, folder, shut), log, error, el('div', { class: 'side-ask-row' }, input, button));
     panel.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); close(); } });
-    parts = { title, status, stop, log, error, input, send: button };
-    host.append(panel);
+    parts = { title, log, error, input, send: button };
+    window.relaySideWindows.add(panel, { order: 1, name: 'subagent chat', button: folder });
   }
 
   window.openAgentChat = (id, conversation) => {

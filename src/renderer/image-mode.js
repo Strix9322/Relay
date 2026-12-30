@@ -187,6 +187,7 @@
       stopMessage.disabled = false;
       updateComposer();
       field.focus();
+      if (typeof deliverQueued === 'function') deliverQueued(turn);
     }
     return true;
   }

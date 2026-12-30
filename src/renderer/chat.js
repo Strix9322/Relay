@@ -2888,7 +2888,7 @@ window.relaySendTo = async (conversation, text, hidden = '', options = {}) => {
 
 async function queueMessage() {
   const turn = activeTurn;
-  if (!turn || turn.imageRetry || turn.imageFlow) return;
+  if (!turn) return;
   const files = [...attachedFiles];
   const typed = promptField.value.trim();
   const text = typed || files.map((file) => file.name).join(', ');
@@ -2909,7 +2909,7 @@ async function queueMessage() {
     message.promptText = typed;
     if (item.spoken.length) message.spoken = item.spoken;
     item.message = message;
-    if (activeTurn === turn && !item.delivered) {
+    if (activeTurn === turn && !item.delivered && !turn.imageRetry && !turn.imageFlow) {
       const taken = await aiService.steer(turn.id, { token: item.token, content: window.relaySpoken?.mark(message.content, message.spoken) ?? message.content, images: message.images ?? [] });
       item.handed = Boolean(taken);
       item.final = taken === 'final';
@@ -2964,6 +2964,11 @@ function renderQueuedActions(turn, item) {
   now.textContent = 'Send now';
   now.addEventListener('click', () => {
     if (!activeTurn || activeTurn !== turn) return;
+    const imagesRunning = Boolean(turn.imageFlow || turn.imageRetry || turn.response?.row?.querySelector('.image-progress:not([data-done])'));
+    if (imagesRunning) {
+      window.showToast?.('Images are still generating — your message will be sent as soon as they finish.', { key: 'images-running', kind: 'info', duration: 4000 });
+      return;
+    }
     turn.sendNext = true;
     turn.sendNowItem = item;
     stopActiveTurn();
@@ -3073,7 +3078,7 @@ async function queueRemote(turn, { text, files }) {
     message.fromMobile = true;
     if (item.spoken.length) message.spoken = item.spoken;
     item.message = message;
-    if (turns.get(turn.id) === turn && !item.delivered) {
+    if (turns.get(turn.id) === turn && !item.delivered && !turn.imageRetry && !turn.imageFlow) {
       const taken = await aiService.steer(turn.id, { token: item.token, content: window.relaySpoken?.mark(message.content, message.spoken) ?? message.content, images: message.images ?? [] });
       item.handed = Boolean(taken);
       item.final = taken === 'final';

@@ -532,10 +532,10 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     };
   }
 
-  const providers = createProviders();
   // Connector windows (MCP Apps): fetched and run through the user's Claude Code; their pages have their own origin.
   let widgetHost = null;
   const cliAgents = createCliAgents({ describeWidget: (name) => widgetHost.describe(name) });
+  const providers = createProviders(cliAgents.accounts);
   attachStt(contents, pagePath, cliAgents, providers);
   require('./mobile.cjs').setMobileDictation(require('./phone-dictation.cjs').createPhoneDictation({ cliAgents, providers }));
   widgetHost = createWidgetHost({ start: cliAgents.controlSession, approve: async ({ server, tool, args }) => {
@@ -963,6 +963,17 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       return handler(value);
     });
   }
+
+  // Extra accounts: CLI agents keep a folder per account, API providers a key per account.
+  const accountHost = (provider) => (cliAgents.ids.includes(provider) ? cliAgents : providers);
+  contents.ipc.handle('accounts:list', (event, provider) => {
+    if (!trusted(event) || typeof provider !== 'string') throw new Error('Invalid account request.');
+    return accountHost(provider).accountList(provider);
+  });
+  contents.ipc.handle('accounts:action', (event, provider, action, value) => {
+    if (!trusted(event) || typeof provider !== 'string') throw new Error('Invalid account request.');
+    return accountHost(provider).accountAction(provider, action, value);
+  });
 
   const localContextCache = new Map();
   async function localModelContextLimit(model, signal) {

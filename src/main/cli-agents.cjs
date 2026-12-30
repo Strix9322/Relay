@@ -9,6 +9,7 @@ const os = require('node:os');
 const { describeHistory, continuity, createToolLog, describeToolLogs } = require('./history-context.cjs');
 const { readClaudeLimits, parseClaudeLimitError } = require('./claude-limits.cjs');
 const { claudeCatalog } = require('./claude-catalog.cjs');
+const { createAccounts, isLimitError, mainAccount, withFailover } = require('./accounts.cjs');
 const { prepareNote } = require('./session-notes.cjs');
 const antigravityAcp = require('./antigravity-acp.cjs');
 const github = require('./github-token.cjs');
@@ -129,6 +130,24 @@ function createCliAgents({ describeWidget } = {}) {
   try { config = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { config = {}; }
   const settingsFor = (id) => ({ enabled: true, binary: '', home: '', displayName: '', ...(config[id] ?? {}) });
   const statusCache = new Map();
+  // Extra accounts of an agent live in folders of their own (accounts.cjs). Antigravity has none: it keeps its one
+  // sign-in in the system's credential store, not in a folder.
+  const accounts = createAccounts({ file: path.join(app.getPath('userData'), 'accounts.json'), root: path.join(app.getPath('userData'), 'accounts') });
+  const accountable = (id) => ['claude', 'codex', 'xai'].includes(id);
+  const activeAccount = (id) => (accountable(id) ? accounts.active(id) : mainAccount);
+  const mainHome = (id) => expandHome(settingsFor(id).home || process.env[agents[id].homeEnv] || agents[id].homeDefault);
+  const detectAccounts = (id) => accounts.detect(id, os.homedir(), mainHome(id));
+  for (const id of ['claude', 'codex', 'xai']) detectAccounts(id);
+
+  // Who an account belongs to, read from its sign-in file (Codex and Grok do not print it).
+  function signedEmail(folder) {
+    try {
+      const saved = fs.readFileSync(path.join(folder, 'auth.json'), 'utf8');
+      const token = JSON.parse(saved)?.tokens?.id_token;
+      if (token) return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).email ?? '';
+      return saved.match(/"email"\s*:\s*"([^"@\s]+@[^"\s]+)"/)?.[1] ?? '';
+    } catch { return ''; }
+  }
   // Variables the user set for one agent, under config.env[id]. Values are encrypted with the system keychain and never go
   // back to the window: it only learns their names.
   let envRevision = 0;
@@ -233,12 +252,18 @@ function createCliAgents({ describeWidget } = {}) {
     return candidates.find((candidate) => candidate && fs.existsSync(candidate)) ?? '';
   }
 
-  function environment(id, extra = {}) {
+  function environment(id, extra = {}, account = activeAccount(id)) {
     const home = expandHome(settingsFor(id).home);
     const env = { ...process.env, ...userEnv(id), ...extra };
     delete env.ELECTRON_RUN_AS_NODE;
     if (id === 'xai') delete env.XAI_API_KEY;
     if (home) env[agents[id].homeEnv] = home;
+    if (account !== mainAccount) {
+      const given = settingsFor(id).home || process.env[agents[id].homeEnv];
+      env[agents[id].homeEnv] = accounts.prepare(id, account, mainHome(id), path.join(given ? mainHome(id) : os.homedir(), '.claude.json'));
+      // A key or token from the computer's environment would win over the account's own sign-in.
+      for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete env[name];
+    }
     return Object.assign(env, github.env(env));
   }
 
@@ -404,11 +429,70 @@ function createCliAgents({ describeWidget } = {}) {
   }
 
   // The program's own sign-in (it opens the browser).
-  async function startLogin(id, args) {
+  async function startLogin(id, args, account) {
     const binary = await findBinary(id);
     if (!binary) throw new Error(agents[id].name + ' was not found.');
     // The caller reads the output: some sign-ins print a prompt there and wait for a code on their input.
-    return spawnAgent(binary, args, { env: environment(id), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    return spawnAgent(binary, args, { env: environment(id, {}, account ?? activeAccount(id)), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  }
+
+  // Whether one account is signed in, asked of the program itself with that account's folder.
+  async function accountStatus(id, account) {
+    const binary = await findBinary(id);
+    if (!binary) return { signedIn: false, detail: agents[id].name + ' was not found.' };
+    const env = environment(id, {}, account);
+    if (id === 'claude') {
+      const auth = await run(binary, ['auth', 'status'], { env });
+      let info = {};
+      try { info = JSON.parse(auth.stdout); } catch { /* not signed in */ }
+      return { signedIn: info.loggedIn === true, email: info.email ?? '', detail: info.loggedIn ? (info.subscriptionType ? `Claude ${info.subscriptionType[0].toUpperCase()}${info.subscriptionType.slice(1)}` : 'Signed in') : 'Not signed in' };
+    }
+    if (id === 'codex') {
+      const login = await run(binary, ['login', 'status'], { env });
+      const said = (login.stdout + login.stderr).trim().split(/\r?\n/).at(-1) ?? '';
+      const signedIn = /logged in/i.test(said) && !/not logged in/i.test(said);
+      return { signedIn, email: signedIn ? signedEmail(env.CODEX_HOME || mainHome('codex')) : '', detail: signedIn ? said.slice(0, 120) : 'Not signed in' };
+    }
+    const models = await run(binary, ['--no-auto-update', 'models'], { env });
+    const signedIn = models.ok && !/not authenticated/i.test(models.stdout + models.stderr);
+    return { signedIn, email: signedIn ? signedEmail(env.GROK_HOME || mainHome('xai')) : '', detail: signedIn ? 'Signed in' : 'Not signed in' };
+  }
+
+  // The next signed-in account that still has something left becomes the one in use.
+  async function nextAccount(id) {
+    // Signed in, and not the same subscription a second time: that one has the same limit.
+    const list = await Promise.all(accounts.list(id).map(async (entry) => ({ id: entry.id, ...await accountStatus(id, entry.id) })));
+    const full = new Set(list.filter((entry) => accounts.limitedUntil(id, entry.id)).map((entry) => entry.email).filter(Boolean));
+    const signed = new Set(list.filter((entry) => entry.id === mainAccount || (entry.signedIn && !full.has(entry.email))).map((entry) => entry.id));
+    const before = accounts.active(id);
+    const next = accounts.pick(id, (account) => signed.has(account));
+    if (next !== before) statusCache.delete(id);
+    return next;
+  }
+
+  async function accountList(id) {
+    if (!accountable(id)) return null;
+    detectAccounts(id);
+    const list = await Promise.all(accounts.list(id).map(async (entry) => ({ ...entry, ...await accountStatus(id, entry.id) })));
+    return { auto: accounts.auto(id), accounts: list };
+  }
+
+  async function accountAction(id, action, value) {
+    if (!accountable(id)) throw new Error(`${agents[id]?.name ?? 'This provider'} keeps one sign-in for the whole computer.`);
+    let added;
+    if (action === 'add') {
+      // A sign-in that was never finished is used again rather than adding another empty account.
+      for (const entry of accounts.list(id)) {
+        if (entry.id !== mainAccount && !entry.folder && !(await accountStatus(id, entry.id)).signedIn) { added = entry.id; break; }
+      }
+      added ??= accounts.add(id, value);
+    }
+    else if (action === 'use') accounts.use(id, value);
+    else if (action === 'remove') accounts.remove(id, value);
+    else if (action === 'auto') accounts.setAuto(id, value);
+    else throw new Error('Unknown account action.');
+    statusCache.delete(id);
+    return { added };
   }
 
   async function statuses(force = false) {
@@ -483,7 +567,7 @@ function createCliAgents({ describeWidget } = {}) {
   // A saved chat keeps what the user typed, cut to 16,000 characters: the key uses the same form, so it survives a restart.
   const keyText = (message) => String((message.role === 'user' && message.promptText) || message.content || '').slice(0, 16000);
   const fingerprint = (id, model, cwd, transcript) => createHash('sha256')
-    .update(JSON.stringify([id, model, cwd, transcript.map((message) => [message.role, keyText(message)])])).digest('hex');
+    .update(JSON.stringify([id, model, cwd, transcript.map((message) => [message.role, keyText(message)]), ...(accountable(id) && accounts.sessionScope(id) ? [accounts.sessionScope(id)] : [])])).digest('hex');
   const userKey = (id, model, cwd, transcript) => fingerprint(id, model, cwd, transcript.filter((message) => message.role === 'user'));
   function findSession(id, model, cwd, history) {
     if (!history.length) return undefined;
@@ -497,9 +581,34 @@ function createCliAgents({ describeWidget } = {}) {
     return !last || !kept || kept.startsWith(last.slice(0, 200)) || last.startsWith(kept.slice(0, 200)) ? found.sessionId : undefined;
   }
 
+  // A turn that runs into the account's limit goes on with the next account, in the same CLI session.
+  async function turn(options) {
+    const { id } = options;
+    if (!accountable(id) || !accounts.auto(id) || accounts.list(id).length < 2) return runTurn(options);
+    if (accounts.limitedUntil(id, accounts.active(id))) await nextAccount(id);
+    return withFailover(options, {
+      run: runTurn,
+      current: () => accounts.active(id),
+      // Marks the account that ran out and gives the one that takes over.
+      next: async (account) => {
+        accounts.markLimited(id, account, reachedUntil(await activeLimits(id).catch(() => null)));
+        return nextAccount(id);
+      },
+      label: (account) => accounts.list(id).find((entry) => entry.id === account)?.label,
+      // The next message of the chat finds this session by what the chat really holds.
+      continued: (result) => noteSession(options, result.sessionId, result.content),
+    });
+  }
+
+  function noteSession({ id, model, cwd, messages, incognito }, sessionId, reply) {
+    if (!sessionId || incognito) return;
+    sessions.set(fingerprint(id, model, cwd, [...messages, { role: 'assistant', content: reply }]), sessionId);
+    saveSessions();
+  }
+
   // Runs one turn. `messages` is the Relay transcript; the CLI keeps its own session, so a
   // follow-up only sends the newest prompt when the earlier transcript matches the session.
-  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, ultracode = false, noFiles = false, rebindMcp, fork = false }) {
+  async function runTurn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, ultracode = false, noFiles = false, rebindMcp, fork = false }) {
     const value = await status(id);
     if (!value.available || (!value.authenticated && !value.launchable)) throw new Error(value.detail);
     if (!value.enabled) throw new Error(`${agents[id].name} is turned off in Settings → Providers.`);
@@ -860,7 +969,7 @@ function createCliAgents({ describeWidget } = {}) {
     // A chat that goes on uses the app-server still running for its thread. Incognito chats, turns without file access
     // and helpers start one of their own and leave nothing running. Dictation uses a dedicated warm app-server slot.
     const canLive = !incognito && !noFiles && !worker && !dictation;
-    const key = canLive || dictation ? JSON.stringify([binary, cwd, serverArgs.map(stripTurnIds), relayInstructions ?? '', github.revision(), envRevision]) : '';
+    const key = canLive || dictation ? JSON.stringify([binary, cwd, serverArgs.map(stripTurnIds), relayInstructions ?? '', github.revision(), envRevision, activeAccount('codex')]) : '';
     let conn = null;
     if (dictation) {
       if (warmCodexDictation && (warmCodexDictation.dead || warmCodexDictation.busy || warmCodexDictation.key !== key)) {
@@ -1559,6 +1668,7 @@ function createCliAgents({ describeWidget } = {}) {
     let firstOutput = null;
     let modelUsage = {};
     let sawRejectedLimit = false;
+    const account = activeAccount('claude'); // the one this turn runs on, whatever is chosen meanwhile
     // `result.usage` adds up every model call of the turn (each re-reads the cache), so the context window
     // fill is taken from the last call instead.
     let lastCall = null;
@@ -1600,7 +1710,7 @@ function createCliAgents({ describeWidget } = {}) {
         }
         if (event.type === 'rate_limit_event' && event.rate_limit_info) {
           if (event.rate_limit_info.status === 'rejected') sawRejectedLimit = true;
-          saveClaudeLimits(event.rate_limit_info);
+          saveClaudeLimits(event.rate_limit_info, account);
         }
         if (event.type === 'stream_event') {
           const inner = event.event ?? {};
@@ -1765,11 +1875,11 @@ function createCliAgents({ describeWidget } = {}) {
     if (!signal.aborted && windows_.length) await Promise.race([Promise.all(windows_), new Promise((resolve) => setTimeout(resolve, 30000).unref?.())]);
     if (!signal.aborted && !sawRejectedLimit && (failure || (code !== 0 && !content))) {
       let prev = null;
-      try { prev = JSON.parse(fs.readFileSync(claudeLimitsFile, 'utf8'))?.info ?? null; } catch { /* ignore */ }
+      try { prev = JSON.parse(fs.readFileSync(claudeLimitsFile(account), 'utf8'))?.info ?? null; } catch { /* ignore */ }
       const parsedLimit = parseClaudeLimitError(failure || stderr, prev);
-      if (parsedLimit) saveClaudeLimits(parsedLimit);
+      if (parsedLimit) saveClaudeLimits(parsedLimit, account);
     }
-    if (!signal.aborted && failure && !content) throw new Error('Claude Code: ' + failure.slice(0, 500));
+    if (!signal.aborted && failure && !content) throw Object.assign(new Error('Claude Code: ' + failure.slice(0, 500)), { limited: sawRejectedLimit });
     if (!signal.aborted && code !== 0 && !content) throw new Error('Claude Code exited with code ' + code + (stderr.trim() ? ': ' + stderr.trim().split('\n').at(-1).slice(0, 300) : '.'));
     if (!usage) {
       usage = {};
@@ -1782,7 +1892,7 @@ function createCliAgents({ describeWidget } = {}) {
     const totalMs = Date.now() - runStarted;
     console.log(`[claude-timing] model=${model || 'default'} reused=${Boolean(live)} nonblocking=${env.MCP_CONNECTION_NONBLOCKING} init=${initAt ? initAt - runStarted : '-'}ms firstToken=${firstOutput ? firstOutput - runStarted : '-'}ms total=${totalMs}ms`);
     return {
-      content, sessionId, compacted, notice: failure || undefined,
+      content, sessionId, compacted, notice: failure || undefined, limited: Boolean(failure) && sawRejectedLimit,
       inputTokens: (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
       cachedTokens: usage.cache_read_input_tokens ?? 0,
       cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
@@ -1890,9 +2000,9 @@ function createCliAgents({ describeWidget } = {}) {
   };
 
   // ---------- Usage limits ----------
-  const claudeLimitsFile = path.join(app.getPath('userData'), 'claude-limits.json');
-  function saveClaudeLimits(info) {
-    try { fs.writeFileSync(claudeLimitsFile, JSON.stringify({ at: Date.now(), info })); } catch { /* Best effort. */ }
+  const claudeLimitsFile = (account = activeAccount('claude')) => path.join(app.getPath('userData'), account === mainAccount ? 'claude-limits.json' : `claude-limits-${account}.json`);
+  function saveClaudeLimits(info, account) {
+    try { fs.writeFileSync(claudeLimitsFile(account), JSON.stringify({ at: Date.now(), info })); } catch { /* Best effort. */ }
   }
   const windowLabel = (key, minutes) => {
     const names = { five_hour: '5-hour limit', seven_day: 'Weekly limit', seven_day_opus: 'Weekly limit · Opus', seven_day_sonnet: 'Weekly limit · Sonnet' };
@@ -1941,7 +2051,7 @@ function createCliAgents({ describeWidget } = {}) {
       } catch { /* fall back to local billing log */ }
     }
     // 2. Fall back to Grok CLI's local billing snapshot in ~/.grok/logs/unified.jsonl.
-    const home = expandHome(settingsFor('xai').home || agents.xai.homeDefault);
+    const home = env.GROK_HOME || mainHome('xai');
     const logPath = path.join(home, 'logs', 'unified.jsonl');
     let latest = null;
     try {
@@ -1988,7 +2098,29 @@ function createCliAgents({ describeWidget } = {}) {
     };
   }
 
+  // Until when the account a limits report belongs to has nothing left, or 0.
+  function reachedUntil(info) {
+    const full = (info?.windows ?? []).filter((window) => (window.usedPercent >= 100 || ['rejected', 'limited'].includes(window.status)) && !(window.resetsAt && window.resetsAt <= Date.now()));
+    if (!full.length && !info?.reached) return 0;
+    return Math.max(0, ...full.map((window) => window.resetsAt ?? 0)) || Date.now() + 30 * 60000;
+  }
+
+  // The limits of the account in use. When it has none left and another account has, that one takes over and is reported.
   async function limits(id) {
+    let info = await activeLimits(id);
+    if (!accountable(id) || !accounts.auto(id)) return info;
+    for (let left = accounts.list(id).length - 1; left > 0; left--) {
+      const until = reachedUntil(info);
+      if (!until) break;
+      const account = accounts.active(id);
+      accounts.markLimited(id, account, until);
+      if (await nextAccount(id) === account) break;
+      info = await activeLimits(id);
+    }
+    return info;
+  }
+
+  async function activeLimits(id) {
     const demoLimit = String(process.env.RELAY_LIMIT_DEMO ?? '').trim().toLowerCase();
     if (demoLimit && ['antigravity', 'codex', 'claude'].includes(id)) {
       const weeklyHit = demoLimit === 'weekly' || demoLimit === 'both';
@@ -2038,7 +2170,7 @@ function createCliAgents({ describeWidget } = {}) {
     }
     if (id === 'xai') return readGrokLimits(value.binaryPath, environment(id));
     let saved = null;
-    try { saved = JSON.parse(fs.readFileSync(claudeLimitsFile, 'utf8')); } catch { /* Not seen yet. */ }
+    try { saved = JSON.parse(fs.readFileSync(claudeLimitsFile(), 'utf8')); } catch { /* Not seen yet. */ }
     if (!saved?.info) return { id, available: true, windows: [], note: 'Limits appear after your first Claude Code reply in Relay.' };
     return { id, available: true, live: false, ...readClaudeLimits(saved) };
   }
@@ -2267,7 +2399,7 @@ function createCliAgents({ describeWidget } = {}) {
 
   const homes = () => Object.fromEntries(['codex', 'claude', 'xai'].map(id => [id,
     expandHome(settingsFor(id).home || process.env[agents[id].homeEnv] || agents[id].homeDefault)]));
-  return { homes, generateTitle, ids: Object.keys(agents), names: Object.fromEntries(Object.entries(agents).map(([id, agent]) => [id, agent.name])),
+  return { accounts, accountList, accountAction, accountStatus, homes, generateTitle, ids: Object.keys(agents), names: Object.fromEntries(Object.entries(agents).map(([id, agent]) => [id, agent.name])),
     status, statuses, startLogin, configure, updateAll, models, reasoning, turn, scratchDirectory, limits, generateImage, generateAntigravityImage, imageAccounts, imageGenerationReady, quickClaude, cliOutput, controlSession, dictationModel, dictate, startDictation };
 }
 

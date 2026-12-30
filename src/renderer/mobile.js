@@ -465,7 +465,6 @@
     } catch (e) { return fail(e?.message || 'Nieprawidłowy załącznik.'); }
     for (const part of (Array.isArray(request.spoken) ? request.spoken : [])) window.relaySpoken?.remember(part);
     if (v.turn) {
-      if (v.turn.imageRetry || v.turn.imageFlow) return fail('Poczekaj na zakończenie bieżącej odpowiedzi.');
       void queueRemote(v.turn, { text: request.text, files });
       return true;
     }
@@ -700,9 +699,8 @@
       // A message sent while the answer is still being written waits in the queue, like one typed on the computer.
       const queuing = Boolean(activeTurn) && type === 'send';
       if (activeTurn && !queuing) return error('Poczekaj na zakończenie bieżącej odpowiedzi na komputerze.');
-      if (queuing && (activeTurn.imageRetry || activeTurn.imageFlow || imageMode())) return error('Poczekaj na zakończenie bieżącej odpowiedzi na komputerze.');
-      if (pendingNotes.size) return error('Na komputerze są już niewysłane notatki w polu wiadomości.');
-      if (hiddenForNext || silentNext) return error('Anuluj aktywny tryb w polu wiadomości na komputerze.');
+      if (!queuing && pendingNotes.size) return error('Na komputerze są już niewysłane notatki w polu wiadomości.');
+      if (!queuing && (hiddenForNext || silentNext)) return error('Anuluj aktywny tryb w polu wiadomości na komputerze.');
       if (!selectedModel) return error('Wybierz model przed wysłaniem wiadomości.');
       if (window.relayCurrentLimitHit?.(selectedProvider, selectedModel)) return error('Ten model osiągnął limit. Przełącz model lub poczekaj na reset.');
       if (imageMode()) {
@@ -741,7 +739,7 @@
         }
       }
       promptField.value = request.text;
-      if (imageMode()) {
+      if (imageMode() && !queuing) {
         void window.relayImageMode.submit(request.text).catch(() => error('Nie udało się wygenerować obrazu.'));
         putBack();
         bridge.publish({ sent: true, session });

@@ -723,7 +723,7 @@ export default function App() {
 
   const activeComputer = computers.find((c) => c.id === activeId) || computers[0] || null;
   const activeRelay = activeComputer ? relays[activeComputer.id] : null;
-  const theme = styles[prefs.theme || activeRelay?.chat?.theme] || styles.terracotta;
+  const theme = styles[prefs.theme || activeRelay?.chat?.theme] || styles['terracotta-white'] || styles.terracotta;
 
   const activeComputerId = activeComputer?.id || null;
   const openAdd = useCallback(() => setAdding(true), []);
