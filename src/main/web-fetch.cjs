@@ -12,10 +12,29 @@ function httpFetch() {
     const { app, session } = require('electron');
     if (app?.isReady?.() && session?.fromPartition) {
       const own = session.fromPartition('relay-fetch');
-      return (url, options) => own.fetch(url, options);
+      return (url, options) => own.fetch(url, options).catch((error) => {
+        // With redirect: 'manual' Electron fails at a redirect instead of returning it, as fetch does elsewhere.
+        if (options?.redirect !== 'manual' || !/redirect was cancelled/i.test(error.message)) throw error;
+        return redirectOf(own, url, options);
+      });
     }
   } catch { /* not running inside Electron */ }
   return fetch;
+}
+// Asks again only to learn where the address leads; the redirect itself is not followed.
+function redirectOf(session, url, { headers, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const request = require('electron').net.request({ url: String(url), session, redirect: 'manual', credentials: 'omit' });
+    const stop = () => { request.abort(); reject(signal.reason); };
+    const finish = (settle, value) => { signal?.removeEventListener('abort', stop); settle(value); };
+    for (const [name, value] of Object.entries(headers ?? {})) request.setHeader(name, value);
+    signal?.addEventListener('abort', stop, { once: true });
+    request.on('redirect', (status, _method, location) => { finish(resolve, new Response(null, { status, headers: { location } })); request.abort(); });
+    request.on('response', () => { finish(reject, new Error('The site changed its answer.')); request.abort(); });
+    request.on('error', (error) => finish(reject, error));
+    request.end();
+  });
 }
 const readerAgent = () => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome ?? '130.0.0.0'} Safari/537.36`;
 // Why a page could not be read, in words the model can act on instead of retrying.

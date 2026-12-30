@@ -631,9 +631,82 @@ export function VideoCard({card,fetchPart}){
  );
 }
 
-export function FileCard({card,fetchPart}){
+// The text of a file on the whole screen; `line` is marked and scrolled to.
+function TextPreview({card,text,line,size,onSave,onClose}){
  const t=useTheme();
  const insets=useSafeAreaInsets();
+ const scroll=useRef(null);
+ const lines=line?text.split('\n'):null;
+ const at=lines&&line<=lines.length?line-1:-1;
+ const block={fontFamily:'monospace',lineHeight:20};
+ return (
+   <Modal visible statusBarTranslucent onRequestClose={onClose} animationType="fade">
+     <View style={[fill, { backgroundColor: t.bg, paddingTop: Math.max(insets.top, 8) + 4, paddingBottom: Math.max(insets.bottom, 16) }]}>
+       <View style={[row, { paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 0.6, borderBottomColor: t.line }]}>
+         <FileTile name={card.name} />
+         <View style={fill}>
+           <Label strong size={15} numberOfLines={1}>
+             {card.name}
+           </Label>
+           <Label muted size={12}>
+             {[fileKind(card.name).label, formatBytes(size || card.size), at>=0 && 'Line ' + line].filter(Boolean).join(' · ')}
+           </Label>
+         </View>
+         <Tap label="Download" hitSlop={8} onPress={onSave}>
+           <Download size={19} color={t.text} />
+         </Tap>
+         <Tap label="Close" hitSlop={8} onPress={onClose}>
+           <X size={20} color={t.text} />
+         </Tap>
+       </View>
+       <ScrollView ref={scroll} contentContainerStyle={{ padding: 16 }}>
+         {at < 0 ? <Label selectable size={13} style={block}>{text}</Label> : (
+           <>
+             {at > 0 && <Label selectable size={13} style={block}>{lines.slice(0, at).join('\n')}</Label>}
+             <View
+               onLayout={({ nativeEvent }) => scroll.current?.scrollTo({ y: Math.max(0, nativeEvent.layout.y - 140), animated: false })}
+               style={{ marginHorizontal: -16, paddingHorizontal: 16, backgroundColor: t.accent + '26' }}
+             >
+               <Label selectable size={13} style={block}>{lines[at] || ' '}</Label>
+             </View>
+             {at < lines.length - 1 && <Label selectable size={13} style={block}>{lines.slice(at + 1).join('\n')}</Label>}
+           </>
+         )}
+       </ScrollView>
+     </View>
+   </Modal>
+ );
+}
+
+const isText=name=>fileKind(name).isCode||/\.(txt|md|csv|tsv|svg|json|html?|css|cjs|mjs|toml|cs|php|rb|swift|lua|vue|scss|sass|ini|ps1|bat|cmd|bash|hpp|h|cc|log)$/i.test(name);
+
+// Opens the file of a tapped link: fetched from the computer, then shown.
+export function FileOpener({card,line,fetchPart,onClose}){
+ const t=useTheme();
+ const [shown,show]=useState(null);
+ const closed=useRef(false);
+ useEffect(()=>{
+   closed.current=false;
+   (async()=>{
+     try{
+       const file=await download(card,fetchPart,()=>{});
+       if(closed.current)return;
+       if(card.image)return show({uri:file.uri,file});
+       if(isText(card.name)){const text=await file.text();if(!closed.current)show({text,file});return;}
+       if(await file.canPreview())await file.preview();else await shareAsync(file.uri);
+       onClose();
+     }catch(e){if(closed.current)return;if(!/cancel/i.test(e.message))Alert.alert('Attachment',e.message);onClose();}
+   })();
+   return ()=>{closed.current=true;};
+ },[card.id]);
+ const save=()=>void saveDownloadedFile(shown.file,Boolean(card.image)).catch(e=>Alert.alert('Attachment',e.message));
+ if(!shown)return <Label muted size={12} color={t.muted}>Opening {card.name}…</Label>;
+ if(shown.uri)return <ImageViewerModal uri={shown.uri} name={card.name} onDownload={save} onClose={onClose} />;
+ return <TextPreview card={card} text={shown.text} line={line} size={shown.file.size} onSave={save} onClose={onClose} />;
+}
+
+export function FileCard({card,fetchPart}){
+ const t=useTheme();
  const [thumb,set]=useState(null);
  const [progress,update]=useState(null);
  const [preview,show]=useState('');
@@ -651,8 +724,7 @@ export function FileCard({card,fetchPart}){
     const file=await download(card,fetchPart,update);
     try{if(file.size)setKnownSize(file.size);}catch{}
     if(!save&&card.image)return show(file.uri);
-    const kind=fileKind(card.name);
-    if(!save&&(kind.isCode||/\.(txt|md|csv|tsv|svg|log)$/i.test(card.name))){
+    if(!save&&isText(card.name)){
       const text=await file.text();
       return showText(text);
     }
@@ -796,34 +868,7 @@ export function FileCard({card,fetchPart}){
          </Tap>
        </View>
      )}
-     {!!textPreview && (
-       <Modal visible statusBarTranslucent onRequestClose={() => showText('')} animationType="fade">
-         <View style={[fill, { backgroundColor: t.bg, paddingTop: Math.max(insets.top, 8) + 4, paddingBottom: Math.max(insets.bottom, 16) }]}>
-           <View style={[row, { paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 0.6, borderBottomColor: t.line }]}>
-             <FileTile name={card.name} />
-             <View style={fill}>
-               <Label strong size={15} numberOfLines={1}>
-                 {card.name}
-               </Label>
-               <Label muted size={12}>
-                 {[kind.label, sizeLabel].filter(Boolean).join(' · ')}
-               </Label>
-             </View>
-             <Tap label="Download" hitSlop={8} onPress={() => open(true)}>
-               <Download size={19} color={t.text} />
-             </Tap>
-             <Tap label="Close" hitSlop={8} onPress={() => showText('')}>
-               <X size={20} color={t.text} />
-             </Tap>
-           </View>
-           <ScrollView contentContainerStyle={{ padding: 16 }}>
-             <Label selectable size={13} style={{ fontFamily: 'monospace', lineHeight: 20 }}>
-               {textPreview}
-             </Label>
-           </ScrollView>
-         </View>
-       </Modal>
-     )}
+     {!!textPreview && <TextPreview card={card} text={textPreview} size={knownSize} onSave={() => open(true)} onClose={() => showText('')} />}
    </View>
  );
 }

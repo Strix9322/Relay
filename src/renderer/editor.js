@@ -1433,7 +1433,7 @@
 
   window.relayEditor = { contextMenu: editorContextMenu, confirmWorkspaceChange: canDiscardAll,
     fileEdited, openFromChat,
-    openFromWindow: async (file) => { await workspaceReady; await openPath(relativeToRoot(file)); return true; },
+    openFromWindow: async (file, line) => { await workspaceReady; await openPath(relativeToRoot(file), line); return true; },
     context: () => root && (active || runState?.root === root) ? {
     root, path: active?.path, line: active?.model ? surface.getPosition()?.lineNumber : undefined,
     ...(runState?.root === root && { run: { id: runState.id, status: runState.status, path: runState.tab.path, output: runState.text?.slice(-1800) } }),

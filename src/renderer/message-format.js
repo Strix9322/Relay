@@ -38,24 +38,14 @@ marked.use({
 
 const rawMessages = new WeakMap();
 const externalLink = /^(?:https?:|mailto:)/i;
-const workspaceLink = /^relay-file:/i;
 
-function workspaceLinkPath(href) {
-  if (!workspaceLink.test(href)) return null;
-  try {
-    const target = decodeURIComponent(href.slice('relay-file:'.length)).replaceAll('\\', '/');
-    return /^(?:[a-z]:\/|\/)/i.test(target) && !/[\x00-\x1f]/.test(target) ? target : null;
-  } catch {
-    return null;
-  }
-}
-
-function renderMessage(body, content, { workspaceLinks = false } = {}) {
+// linkIcons: a message of a chat, where links carry the icon of their site or file.
+function renderMessage(body, content, { workspaceLinks = false, linkIcons = workspaceLinks } = {}) {
   const fragment = DOMPurify.sanitize(marked.parse(content, { breaks: true }), {
     ALLOWED_TAGS: ['p', 'br', 'span', 'em', 'strong', 'del', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
       'ul', 'ol', 'li', 'pre', 'code', 'blockquote', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a'],
     ALLOWED_ATTR: ['start', 'align', 'class', 'href', 'title'],
-    ALLOWED_URI_REGEXP: workspaceLinks ? /^(?:https?:|mailto:|relay-file:)/i : externalLink,
+    ALLOWED_URI_REGEXP: workspaceLinks ? relayLinkNames.allowed : externalLink,
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
     RETURN_DOM_FRAGMENT: true,
@@ -66,9 +56,11 @@ function renderMessage(body, content, { workspaceLinks = false } = {}) {
   // Workspace links only act inside the chat and have no navigable file URL.
   for (const link of fragment.querySelectorAll('a')) {
     const href = link.getAttribute('href') ?? '';
-    const target = workspaceLinks ? workspaceLinkPath(href) : null;
+    const target = workspaceLinks ? relayLinkNames.fileTarget(href, document.getElementById('workspace-root')?.dataset.root || undefined) : null;
     if (target) {
-      link.dataset.workspacePath = target;
+      const { path, line } = relayLinkNames.splitLine(target);
+      link.dataset.workspacePath = path;
+      if (line) link.dataset.line = line;
       link.href = '#';
       link.title = target;
       continue;
@@ -78,6 +70,7 @@ function renderMessage(body, content, { workspaceLinks = false } = {}) {
     link.removeAttribute('target');
     link.title = link.title || href;
   }
+  if (linkIcons) window.relayMessageLinks.decorate(fragment);
   for (const block of fragment.querySelectorAll('pre')) {
     const code = block.querySelector('code');
     if (!code) continue;

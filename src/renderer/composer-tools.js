@@ -89,20 +89,42 @@ document.getElementById('skill-instructions-form').addEventListener('submit', ev
     skillSaveStatus.textContent = 'Could not save instructions.';
   }
 });
-// Real logos for the services that have one (../../logos/connectors); the others get a glyph (connectorIcon).
+// The icon of a connector is downloaded by the main process (connector-icons.cjs). Until it is there, or without a
+// connection, a logo that comes with Relay (../../logos/connectors) or a glyph (connectorIcon) stands in for it.
 const connectorLogos = new Set(['gmail', 'googledrive', 'googlecalendar', 'googlecontacts', 'canva', 'shopify', 'elevenlabs', 'slack', 'notion', 'robloxstudio']);
+const connectorIcons = new Map(); // name -> { light, dark? }, null while it is looked up or when there is none
 function connectorLogo(name) {
+  if (!connectorIcons.has(name)) {
+    connectorIcons.set(name, null);
+    window.relayConnectors?.icon?.(name).then((icon) => { if (icon) { connectorIcons.set(name, icon); refreshConnectorMarks(name); } })
+      .catch(() => connectorIcons.delete(name));
+  }
+  const icon = connectorIcons.get(name);
+  if (icon) return { src: document.documentElement.hasAttribute('data-light') ? icon.light : icon.dark ?? icon.light, mono: false };
   const key = String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
   return connectorLogos.has(key) ? { src: '../../logos/connectors/' + key + '.png', mono: key === 'elevenlabs' } : null;
 }
 function connectorMark(name, size = 16) {
   const logo = connectorLogo(name);
-  if (!logo) { const icon = document.createElement('i'); icon.className = connectorIcon(name); return icon; }
-  const image = document.createElement('img');
-  image.className = 'connector-logo' + (logo.mono ? ' mono' : '');
-  Object.assign(image, { src: logo.src, alt: '', width: size, height: size });
-  return image;
+  const mark = document.createElement(logo ? 'img' : 'i');
+  if (logo) Object.assign(mark, { className: 'connector-logo' + (logo.mono ? ' mono' : ''), src: logo.src, alt: '', width: size, height: size });
+  else { mark.className = connectorIcon(name); mark.setAttribute('aria-hidden', 'true'); }
+  mark.dataset.connector = name;
+  mark.dataset.size = size;
+  return mark;
 }
+// Marks already on screen take the icon that has just arrived, or the one for the new theme.
+function refreshConnectorMarks(name) {
+  for (const mark of document.querySelectorAll('[data-connector]')) {
+    const connector = mark.dataset.connector;
+    if (name !== undefined && connector !== name) continue;
+    if (mark.classList.contains('activity-state')) { applyActivityIcon({ activityState: mark }, 'Using ' + connector + ' · request'); continue; }
+    const next = connectorMark(connector, Number(mark.dataset.size) || 16);
+    if (mark.classList.contains('step-icon')) next.classList.add('step-icon');
+    mark.replaceWith(next);
+  }
+}
+new MutationObserver(() => refreshConnectorMarks()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-light'] });
 function connectorIcon(name) {
   const key = name.toLowerCase().replace(/[^a-z0-9]/g, '');
   const icons = { gmail:'envelope-simple', googledrive:'google-drive-logo', googlecalendar:'calendar',
@@ -308,9 +330,8 @@ function renderComposerSuggestions(items) {
     const detail = document.createElement('small');
     detail.textContent = description;
     if (kind) {
-      const icon = document.createElement('i');
-      icon.className = kind === 'connector' ? connectorIcon(label.slice(1)) : 'ph ph-books';
-      button.append(icon);
+      if (kind === 'connector') button.append(connectorMark(label.slice(1)));
+      else { const icon = document.createElement('i'); icon.className = 'ph ph-books'; button.append(icon); }
     }
     button.append(label, detail);
     button.addEventListener('pointerdown', (event) => event.preventDefault());

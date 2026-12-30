@@ -353,6 +353,11 @@ browserBridge.onState(({ sessionId, url, back, forward, loading, error, tabs, ac
   }));
   window.relayPageTabs?.forget(tabs);
 });
+browserTabs.addEventListener('wheel', (event) => {
+  if (!event.deltaY || event.shiftKey || browserTabs.scrollWidth <= browserTabs.clientWidth) return;
+  event.preventDefault();
+  browserTabs.scrollLeft += event.deltaY;
+}, { passive: false });
 void browserBridge.tabs({ action: 'list' }).catch(showBrowserError);
 document.getElementById('browser-address').addEventListener('submit', (event) => {
   event.preventDefault();

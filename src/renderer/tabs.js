@@ -2137,13 +2137,14 @@
     render();
   }
 
-  // Where a drag over the strip would land: next to a tab (outer quarters) or on it (middle: join).
+  // Where a dragged tab would land: before or after the tab at the pointer (only sideways counts, the pointer may be lower).
   function plan(event) {
-    const cell = event.target instanceof Element ? event.target.closest('.tab-cell') : null;
+    const at = (elements) => [...elements].find((element) => { const box = element.getBoundingClientRect(); return event.clientX >= box.left && event.clientX <= box.right; });
+    const cell = at(strip.querySelectorAll('.tab-cell'));
     const last = model.tabs.at(-1);
     if (!cell) return last ? { cell: null, target: last, side: 'after' } : null;
     const ids = cell.dataset.ids.split(' ');
-    const hovered = event.target.closest('.tab');
+    const hovered = at(cell.querySelectorAll('.tab'));
     const target = model.get(hovered?.dataset.id ?? ids[0]);
     const box = cell.getBoundingClientRect();
     const fraction = (event.clientX - box.left) / Math.max(1, box.width);
@@ -2151,15 +2152,15 @@
   }
   // The whole bar takes the drag, so a tab can be pulled past the last one.
   const bar = strip.parentElement;
-  bar.addEventListener('dragover', (event) => {
-    if (!dragId) return;
+  function reorder(event) {
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     if (dragCell) { slide(event.clientX); return; }
     for (const cell of strip.querySelectorAll('[data-drop]')) delete cell.dataset.drop;
     const where = plan(event);
     if (where?.cell) where.cell.dataset.drop = where.side;
-  });
+  }
+  bar.addEventListener('dragover', (event) => { if (dragId) reorder(event); });
   // Where the sliding tab was left, said the way the model takes it.
   function slidPlace() {
     const next = dragCell.nextElementSibling;
@@ -2167,21 +2168,31 @@
     if (next) return { target: model.get(next.dataset.ids.split(' ')[0]), side: 'before' };
     return previous ? { target: model.get(previous.dataset.ids.split(' ').at(-1)), side: 'after' } : null;
   }
-  bar.addEventListener('drop', (event) => {
-    if (!dragId) return;
+  function settle(event) {
     event.preventDefault();
     const where = dragCell ? slidPlace() : plan(event);
     const id = dragId;
     endDrag();
     if (!where) return;
     if (model.move(id, where.target.id, where.side)) { apply(); render(); }
-  });
+  }
+  bar.addEventListener('drop', (event) => { if (dragId) settle(event); });
 
   function dropTarget() { return model.active(); }
+  // Joining is meant only when the tab is pulled well into the page, and never for the view on screen itself. A pointer that
+  // slips a little under the strip while a tab is moved sideways still moves it.
+  const pullDepth = 60;
+  function joins(event) {
+    const dragged = model.get(dragId), target = dropTarget();
+    if (!dragged || !target || dragged.id === target.id || (dragged.group && dragged.group === target.group)) return false;
+    return event.clientY - bar.getBoundingClientRect().bottom > pullDepth;
+  }
   drop.addEventListener('dragover', (event) => {
     if (!dragId) return;
+    if (!joins(event)) { drop.dataset.over = 'false'; reorder(event); return; }
+    for (const cell of strip.querySelectorAll('[data-drop]')) delete cell.dataset.drop;
     const target = dropTarget();
-    const reason = target ? model.whyNot(dragId, target.id) : 'Nothing to open it beside.';
+    const reason = model.whyNot(dragId, target.id);
     drop.dataset.ok = String(!reason);
     drop.dataset.over = 'true';
     hint.textContent = reason ?? `Open “${labelOf(model.get(dragId))}” beside “${labelOf(target)}”`;
@@ -2190,11 +2201,11 @@
   drop.addEventListener('dragleave', (event) => { if (event.target === drop) drop.dataset.over = 'false'; });
   drop.addEventListener('drop', (event) => {
     if (!dragId) return;
+    if (!joins(event)) { settle(event); return; }
     event.preventDefault();
     const id = dragId;
     const target = dropTarget();
     endDrag();
-    if (!target) return;
     const result = model.merge(id, target.id);
     if (!result.ok) say(result.reason);
     else { apply(); render(); }

@@ -49,8 +49,24 @@ function extractVoicePreview(screen) {
   return words.length > 1 && /\p{L}/u.test(words) && !NOISE_RE.test(words) ? words.slice(0, 32000) : '';
 }
 
+// Dictation sessions saved by an earlier Relay (or by a Claude Code that does not know the variable below) would show up as
+// "Untitled" chats in the Claude app. Only sessions without a single message are deleted: a chat someone started in this folder stays.
+function removeDictationSessions(workspace, env = process.env) {
+  const folder = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects', path.resolve(workspace).replace(/[^a-zA-Z0-9]/g, '-'));
+  let names = [];
+  try { names = fs.readdirSync(folder).filter((name) => name.endsWith('.jsonl')); } catch { return; }
+  for (const name of names) {
+    const file = path.join(folder, name);
+    try {
+      const entries = fs.readFileSync(file, 'utf8').split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line));
+      if (!entries.some((entry) => entry.type === 'user' || entry.type === 'assistant')) fs.rmSync(file, { force: true });
+    } catch { /* unreadable or in use: left alone */ }
+  }
+}
+
 function createSession({ binary, env, workspace, language, spawn }) {
   fs.mkdirSync(workspace, { recursive: true, mode: 0o700 });
+  removeDictationSessions(workspace, env);
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-claude-voice-'));
   const settings = path.join(directory, 'settings.json');
   const transcript = path.join(directory, 'transcript.json');
@@ -86,7 +102,8 @@ function createSession({ binary, env, workspace, language, spawn }) {
   ], {
     name: 'xterm-256color',
     cwd: workspace,
-    env: { ...env, RELAY_VOICE_RESULT: transcript },
+    // The dictated words belong to Relay's message box: Claude Code saves neither a session nor a prompt history of them.
+    env: { ...env, CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1', RELAY_VOICE_RESULT: transcript },
     cols: COLS,
     rows: ROWS,
     ...(process.platform === 'win32' && { useConptyDll: true }),
@@ -388,4 +405,4 @@ function createClaudeVoicePool({ idleMs = DEFAULT_IDLE_MS } = {}) {
   return { start, dispose };
 }
 
-module.exports = { startClaudeVoice, createClaudeVoicePool };
+module.exports = { startClaudeVoice, createClaudeVoicePool, removeDictationSessions };

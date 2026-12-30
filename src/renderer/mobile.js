@@ -216,6 +216,8 @@
       entry.key=mobileFiles.key(m);
       const cards=mobileFiles.cards(m);
       if(cards.length)entry.cards=cards;
+      const links=mobileFiles.links(m);
+      if(links.length)entry.links=links;
     }
     if(m.usage && typeof messageUsageText==='function'){
       const {tokenText,costText}=messageUsageText(m.usage);
@@ -309,14 +311,15 @@
   }
   function snapshot() {
     const history = currentHistory();
-    const recent = history.slice(-40);
+    const recent = controls ? mobileFiles.recent() : history.slice(-40);
+    const start = history.length - recent.length;
     const rows = [];
     let lastModel = null;
     for (let i = 0; i < recent.length; i++) {
       const m = recent[i];
       if (activeTurn?.resumeMessage && m === activeTurn.resumeMessage) continue;
       if (m.compact) {
-        if (m.note || m.compactNote) rows.push({ role: 'compact', key: 'compact-' + i, note: String(m.note || m.compactNote || '') });
+        if (m.note || m.compactNote) rows.push({ role: 'compact', key: 'compact-' + (start + i), note: String(m.note || m.compactNote || '') });
         continue;
       }
       if (m.silent || !['user', 'assistant'].includes(m.role)) continue;
@@ -324,7 +327,7 @@
         if (lastModel && (lastModel.provider !== m.provider || lastModel.model !== m.model)) {
           const handoffRow = {
             role: 'handoff',
-            key: 'handoff-' + i,
+            key: 'handoff-' + (start + i),
             from: { provider: lastModel.provider, model: lastModel.model, ...mark(lastModel.model, lastModel.provider) },
             to: { provider: m.provider, model: m.model, ...mark(m.model, m.provider) },
           };
@@ -376,6 +379,7 @@
       turn: activeTurn?.id,
       approval: approvalState(),
       question: questionState(),
+      ...(controls && { earlier: mobileFiles.hasEarlier() }),
       rows,
     });
   }
@@ -429,6 +433,10 @@
       return privateView() ? locked() : bridge.publish({ folders: data });
     }
     if (type === 'usage') return usage();
+    if (type === 'siteIcon') {
+      const icon = await window.relayMessageLinks.siteIcon(request.key).catch(() => null);
+      return privateView() ? undefined : bridge.publish({ siteIcon: { host: request.key, ...icon } });
+    }
     if (type === 'models') return models();
     const publishSessions = () =>
       bridge.publish({
@@ -469,6 +477,7 @@
       if (!target) return error('Sesja już nie istnieje.');
       selectConversation(target);
       if (currentConversation !== target) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
+      if (controls) mobileFiles.forget();
       return snapshot();
     }
     if (type === 'delete') {
@@ -515,6 +524,10 @@
     }
     if (session !== id(currentConversation)) return error('Zmieniono sesję na komputerze. Spróbuj ponownie.');
     if (type === 'widget') return widgetRequest(request);
+    if (type === 'earlier') {
+      mobileFiles.showEarlier();
+      return snapshot();
+    }
     if (type === 'agentStop' || type === 'agentMessage') {
       const owner = currentConversation;
       const agent = owner.agents?.get(request.key);
@@ -539,7 +552,7 @@
         return bridge.publish({file,session});
       }catch{return bridge.publish({file:{id:request.key,failed:true,offset:request.offset,preview:type==='thumbnail'},session});}
     }
-    const findReply=key=>currentHistory().slice(-40).find(m=>m.role==='assistant'&&!m.silent&&!m.compact&&mobileFiles.key(m)===key);
+    const findReply=key=>mobileFiles.recent().find(m=>m.role==='assistant'&&!m.silent&&!m.compact&&mobileFiles.key(m)===key);
     if(type==='branch'){
       const message=findReply(request.key);
       const row=message&&Array.from(chatLog.children).find(r=>assistantMessagesByRow.get(r)===message);

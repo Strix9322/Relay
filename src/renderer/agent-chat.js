@@ -20,7 +20,7 @@
 
   function bubble(side, label, text) {
     const body = el('div', { class: 'agent-chat-text' });
-    if (side === 'helper' && typeof renderMessage === 'function') renderMessage(body, text); else body.textContent = text;
+    if (side === 'helper' && typeof renderMessage === 'function') renderMessage(body, text, { linkIcons: true }); else body.textContent = text;
     return el('div', { class: 'agent-chat-msg', 'data-side': side }, el('small', { text: label }), body);
   }
 

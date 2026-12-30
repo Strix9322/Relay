@@ -102,4 +102,4 @@ function connectorTool(list) {
   } };
 }
 
-module.exports = { connectorTitle, toolTitle, listConnectors, describeCall, codexApps, findConnector, connectorTool };
+module.exports = { codexHome, connectorTitle, toolTitle, listConnectors, describeCall, codexApps, findConnector, connectorTool };

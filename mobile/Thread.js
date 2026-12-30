@@ -11,7 +11,6 @@ import {
   ScrollView,
   TextInput,
   View,
-  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -43,8 +42,9 @@ import DictateButton from './Dictation';
 import Terminal from 'lucide-react-native/icons/terminal';
 import X from 'lucide-react-native/icons/x';
 import { LimitPopover, WorkspaceSheet } from './ComposerInfo';
-import { AttachmentTray, FileCard, ImageGallery, UserImages, VideoCard } from './Files';
+import { AttachmentTray, FileCard, FileOpener, ImageGallery, UserImages, VideoCard } from './Files';
 import { Agents } from './Agents';
+import { LinkContext, MdLink, fileLabels } from './Links';
 import { mathMarkup } from './math';
 import { MathAnswer } from './MathAnswer';
 import { Visual } from './Visual';
@@ -597,14 +597,13 @@ const inlineMd = (t, tokens, fallback, depth = 0) =>
               {value}
             </Label>
           );
+        if (part.type === 'link') return <MdLink key={i} part={part}>{value}</MdLink>;
         return (
           <Label
             key={i}
             size={15}
             strong={part.type === 'strong'}
-            color={part.type === 'link' ? t.accent : t.text}
-            // Web links open in the browser; files of the computer have their cards under the reply.
-            onPress={part.type === 'link' && /^https?:/i.test(part.href || '') ? () => Linking.openURL(part.href).catch(() => {}) : undefined}
+            color={t.text}
             style={{ fontStyle: part.type === 'em' ? 'italic' : 'normal' }}
           >
             {value}
@@ -843,7 +842,7 @@ const MdBlock = memo(
   (a, b) => a.part.raw === b.part.raw && a.live === b.live,
 );
 
-const Answer = memo(function Answer({ text, live }) {
+const Answer = memo(function Answer({ text, live, open }) {
   const math = mathMarkup(text);
   if (math) return <MathAnswer html={math} />;
   let blocks;
@@ -854,11 +853,35 @@ const Answer = memo(function Answer({ text, live }) {
   }
   const shown = blocks.map((part, i) => (part.type === 'space' ? null : <MdBlock key={i} part={part} live={live} />)).filter(Boolean);
   if (!shown.length) return null;
-  return <View style={{ gap: 5 }}>{shown}</View>;
+  const links = [];
+  marked.walkTokens(blocks, (token) => { if (token.type === 'link') links.push(token); });
+  const view = <View style={{ gap: 5 }}>{shown}</View>;
+  return links.length ? <LinkContext.Provider value={{ labels: fileLabels(links), open }}>{view}</LinkContext.Provider> : view;
 });
+
+const TURNS = 10;
+function EarlierTurns({ onPress }) {
+  const t = useTheme();
+  return (
+    <View style={[row, { gap: 14, paddingBottom: 4 }]}>
+      <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
+      <Tap label="Load earlier turns" hitSlop={12} onPress={onPress}>
+        <Label muted size={13}>Load earlier turns</Label>
+      </Tap>
+      <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
+    </View>
+  );
+}
 
 const Message = memo(function Message({ item, act, quote, fetchPart, localImages, regenerate, live, notify }) {
   const t = useTheme();
+  // A tap on a file link opens the file from the computer; null for a file the computer did not offer.
+  const [opened, setOpened] = useState(null);
+  const openLink = useCallback(({ path, line }) => {
+    const wanted = path.toLowerCase();
+    const file = item.links?.find((link) => link.path === wanted || link.path.endsWith('/' + wanted));
+    return file ? () => setOpened({ card: { ...file, image: /\.(png|jpe?g|gif|webp)$/i.test(file.name) }, line }) : null;
+  }, [item.links]);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (copied) {
@@ -982,7 +1005,7 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
           {item.text}
         </Label>
       ) : (
-        !!item.text && <Answer text={item.text} live={live} />
+        !!item.text && <Answer text={item.text} live={live} open={openLink} />
       )}
       {imgs.length > 0 && <ImageGallery cards={imgs} fetchPart={fetchPart} />}
       {videos.map((card) => (
@@ -997,6 +1020,7 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
       {others.map((card) => (
         <FileCard key={card.id} card={card} fetchPart={fetchPart} />
       ))}
+      {opened && <FileOpener card={opened.card} line={opened.line} fetchPart={fetchPart} onClose={() => setOpened(null)} />}
     </>
   );
   return (
@@ -1089,12 +1113,15 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
   // while newly sent / streaming messages glide in like Relay Desktop.
   const threadKey = multi.activeId + ':' + chat.session;
   const seenSession = useRef(threadKey);
-  const baseCount = useRef(chat.rows.length);
+  // Earlier turns loaded meanwhile stand before the others and are no new rows.
+  const added = chat.added || 0;
+  const rowCount = chat.rows.length - added;
+  const baseCount = useRef(rowCount);
   if (seenSession.current !== threadKey) {
     seenSession.current = threadKey;
-    baseCount.current = chat.rows.length;
-  } else if (chat.rows.length < baseCount.current) {
-    baseCount.current = chat.rows.length;
+    baseCount.current = rowCount;
+  } else if (rowCount < baseCount.current) {
+    baseCount.current = rowCount;
   }
 
   // Track local model switches within the same session to show a desktop-style
@@ -1130,7 +1157,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
       setLocalHandoffs((h) => [
         ...h,
         {
-          at: chat.rows.length,
+          at: rowCount,
           row: {
             role: 'handoff',
             key: 'local-handoff-' + Date.now(),
@@ -1159,14 +1186,14 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
     const out = [];
     let hi = 0;
     for (let i = 0; i < base.length; i++) {
-      while (hi < localHandoffs.length && localHandoffs[hi].at === i) {
+      while (hi < localHandoffs.length && localHandoffs[hi].at + added === i) {
         out.push(localHandoffs[hi++].row);
       }
       out.push(base[i]);
     }
     while (hi < localHandoffs.length) out.push(localHandoffs[hi++].row);
     return out;
-  }, [chat.rows, localHandoffs]);
+  }, [chat.rows, added, localHandoffs]);
 
   // Limit banner: prefer desktop's explicit chat.limit, fallback to chat.quota.left <= 0.
   const [dismissedLimit, setDismissedLimit] = useState('');
@@ -1322,7 +1349,22 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
     Boolean(lastRow.work?.stopped) &&
     !lastRow.work?.start;
   useEffect(() => setAtBottom(true), [chat.session, multi.activeId]);
-  const newestFirst = React.useMemo(() => rows.toReversed(), [rows]);
+  // A long chat opens with its latest turns, as on the computer; the ones before are shown on request. The computer sends a
+  // part of the chat, and more of it when that is used up.
+  const [turnsOpen, setTurnsOpen] = useState({ key: threadKey, count: TURNS });
+  const turnsShown = turnsOpen.key === threadKey ? turnsOpen.count : TURNS;
+  const { newestFirst, turnsHere } = React.useMemo(() => {
+    const all = rows.toReversed();
+    let turns = 0, cut = all.length;
+    all.forEach((item, i) => { if (item.role === 'user' && ++turns === turnsShown) cut = i + 1; });
+    return { newestFirst: turns > turnsShown ? all.slice(0, cut) : all, turnsHere: turns };
+  }, [rows, turnsShown]);
+  const hasEarlier = turnsHere > turnsShown || Boolean(chat.earlier);
+  const loadEarlier = () => {
+    const count = turnsShown + TURNS;
+    setTurnsOpen({ key: threadKey, count });
+    if (chat.earlier && turnsHere < count + TURNS) act({ type: 'earlier' });
+  };
   const renderMessage = useCallback(({ item, index }) => (
     <Message
       item={item}
@@ -1331,10 +1373,10 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
       fetchPart={fetchPart}
       localImages={relay.localImages}
       notify={notify}
-      live={rows.length - 1 - index >= baseCount.current}
+      live={rows.length - 1 - index - added >= baseCount.current}
       regenerate={index === 0 && !chat.busy && !chat.imageModel && item.role === 'assistant' && chat.context}
     />
-  ), [act, quote, fetchPart, relay.localImages, notify, rows.length, chat.busy, chat.imageModel, chat.context]);
+  ), [act, quote, fetchPart, relay.localImages, notify, rows.length, added, chat.busy, chat.imageModel, chat.context]);
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
@@ -1415,6 +1457,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
             inverted
             data={newestFirst}
             renderItem={renderMessage}
+            ListFooterComponent={hasEarlier ? <EarlierTurns onPress={loadEarlier} /> : null}
             keyExtractor={(item, index) => String(item.key ?? (rows.length - 1 - index) + '-' + item.role)}
             initialNumToRender={8}
             maxToRenderPerBatch={6}

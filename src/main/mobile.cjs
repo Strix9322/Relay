@@ -327,13 +327,14 @@ function mobileServer(onRequest, onPair, onLeave, address, onStatus = () => {}, 
         );
         return;
       }
-      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'rename', 'model', 'send', 'stop', 'approve', 'answer', 'widget', 'agentStop', 'agentMessage'].includes(type))
+      if (!['download','thumbnail','branch','regenerate','settings','folders','option','favorite','folder','setting','openSettings','autoResume','resume','read', 'sessions', 'models', 'usage', 'new', 'select', 'delete', 'rename', 'model', 'send', 'stop', 'approve', 'answer', 'widget', 'siteIcon', 'earlier', 'agentStop', 'agentMessage'].includes(type))
         return invalid();
       if (Date.now() < next.get(type))
         return socket.writeFrame(JSON.stringify({ error: 'Spróbuj ponownie za chwilę.' }));
-      next.set(type, Date.now() + (['download','thumbnail','widget'].includes(type)?0:type === 'models' ? 1000 : 150));
+      next.set(type, Date.now() + (['download','thumbnail','widget','siteIcon'].includes(type)?0:type === 'models' ? 1000 : 150));
       if (['settings','folders','read', 'sessions', 'models', 'usage'].includes(type)) return onRequest({ type });
       const field = (value) => typeof value === 'string' && value.length > 0 && value.length <= 512;
+      if (type === 'siteIcon') return /^[a-z0-9.-]{3,253}$/i.test(typeof msg.key === 'string' ? msg.key : '') ? onRequest({ type, key: msg.key.toLowerCase() }) : invalid();
       const legacy = type === 'send' && msg.session === undefined && msg.context === undefined;
       const target = legacy ? initialTarget : msg;
       if (!field(target?.session)) return invalid('Nie wybrano sesji. Otwórz ją ponownie na telefonie.');

@@ -22,8 +22,8 @@ const themes = {
 };
 const light = ':root[data-light]';
 const dark = ':root[data-palette]';
-// Things that are the same in every theme: a printed page, a picture or a screen with its own colours.
-const keep = /\.word-(page|sheet|paper)\b|\.vm-screen|\.lightbox|video/;
+// Things that are the same in every theme: a printed page, a picture, a screen with its own colours or the plate of a site's icon.
+const keep = /\.word-(page|sheet|paper)\b|\.vm-screen|\.lightbox|video|\.link-icon\[data-tone/;
 const colorProperty = /^(color|color-scheme|background(-color|-image)?|border(-(top|right|bottom|left))?(-(color|style|width))?|box-shadow|text-shadow|outline(-color)?|fill|stroke|caret-color|accent-color|scrollbar-color|--.+)$/;
 
 // How much ink (0..1) a gray of a given lightness in the dark design gets on light paper.

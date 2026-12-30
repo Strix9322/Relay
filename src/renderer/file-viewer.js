@@ -706,14 +706,14 @@
     const root = document.getElementById('workspace-root')?.dataset.root ?? '';
     return /^(?:[a-z]:[\\/]|[\\/])/i.test(path) || !root ? path : root.replace(/[\\/]+$/, '') + (root.includes('\\') ? '\\' : '/') + path;
   };
-  async function openWith(path, method) {
+  async function openWith(path, method, line) {
     if (method === 'browser') {
       if (!(await window.relayTabs?.showBrowserBesideChat?.())) throw new Error('The browser panel could not be opened here.');
       await window.relayBrowser.openFile(fullPathOf(path));
     } else if (method === 'editor') {
       window.relayTabs?.open?.('editor');
       window.hideViewerNow?.();
-      await window.relayEditor?.openFromWindow(fullPathOf(path));
+      await window.relayEditor?.openFromWindow(fullPathOf(path), line);
     } else if (method === 'run') {
       const file = fullPathOf(path);
       const command = runCommandFor(file);
@@ -724,11 +724,12 @@
       if (!started) throw new Error('The terminal could not be started.');
     } else { await window.openFileViewer(path); }
   }
-  window.openWorkspaceFile = async (path, method) => {
+  // A link to a line opens in the editor, at that line.
+  window.openWorkspaceFile = async (path, method, line = 0) => {
     try {
       if (await openInOffice(path)) return;
-      const choice = method ?? preferredOpen(path);
-      if (choice && openChoices(path).includes(choice)) { await openWith(path, choice); return; }
+      const choice = method ?? (line && openChoices(path).includes('editor') ? 'editor' : preferredOpen(path));
+      if (choice && openChoices(path).includes(choice)) { await openWith(path, choice, line); return; }
       if (await window.relayEditor?.openFromChat(path)) return;
       if (window.isViewableFile(path)) await window.openFileViewer(path);
       else await api.reveal(path);

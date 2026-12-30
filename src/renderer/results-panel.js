@@ -87,6 +87,7 @@ function artifactRow(item) {
     if (!target?.isConnected) return;
     window.setChatTab?.('chat');
     followChatBottom = false;
+    window.relayEarlierTurns.reveal(target);
     requestAnimationFrame(() => {
       if (!target.isConnected || !target.getClientRects().length) return;
       const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';

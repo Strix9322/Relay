@@ -55,10 +55,11 @@ function stepRow(label, url) {
     const [, name, said] = tool;
     // Chats saved before the skill was named read "Skill · Using".
     const what = name === 'Skill' && said === 'Using' ? 'Loaded' : said;
-    const icon = document.createElement('i');
     // A connector (ElevenLabs, Gmail...) has the icon of its service.
-    const connector = typeof window !== 'undefined' && window.connectorNames?.has(name) && typeof connectorIcon === 'function' ? connectorIcon(name).replace(/^ph /, '') : '';
-    icon.className = 'ph step-icon ' + (toolIcons[name] ?? (connector || (stepIcons.find(([pattern]) => pattern.test(what))?.[1] ?? 'ph-dot-outline')));
+    const connector = !toolIcons[name] && typeof window !== 'undefined' && window.connectorNames?.has(name) && typeof connectorMark === 'function';
+    const icon = connector ? connectorMark(name) : document.createElement('i');
+    if (connector) icon.classList.add('step-icon');
+    else icon.className = 'ph step-icon ' + (toolIcons[name] ?? stepIcons.find(([pattern]) => pattern.test(what))?.[1] ?? 'ph-dot-outline');
     icon.setAttribute('aria-hidden', 'true');
     const tag = document.createElement('span');
     tag.className = 'step-tool';
@@ -185,8 +186,8 @@ function activityIconFor(text) {
     const [, name, what] = tool;
     const isConnector = typeof window !== 'undefined' && window.connectorNames?.has(name);
     const logo = isConnector && typeof connectorLogo === 'function' ? connectorLogo(name) : null;
-    if (logo) return { logo };
-    if (isConnector && typeof connectorIcon === 'function') return { glyph: connectorIcon(name).replace(/^ph /, '') };
+    if (logo) return { logo, connector: name };
+    if (isConnector && typeof connectorIcon === 'function') return { glyph: connectorIcon(name).replace(/^ph /, ''), connector: name };
     return { glyph: toolIcons[name] ?? stepIcons.find(([pattern]) => pattern.test(what))?.[1] ?? 'ph-brain' };
   }
   return { glyph: stepIcons.find(([pattern]) => pattern.test(line))?.[1] ?? 'ph-brain' };
@@ -194,7 +195,8 @@ function activityIconFor(text) {
 function applyActivityIcon(turn, text) {
   const state = turn.activityState;
   if (!state) return;
-  const { glyph, logo } = activityIconFor(text);
+  const { glyph, logo, connector } = activityIconFor(text);
+  if (connector) state.dataset.connector = connector; else delete state.dataset.connector;
   let image = state.parentNode.querySelector(':scope > .activity-state-logo');
   if (logo) {
     if (!image) { image = document.createElement('img'); image.className = 'activity-state-logo'; image.alt = ''; state.before(image); }

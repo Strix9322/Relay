@@ -566,11 +566,13 @@
     const box = bar.getBoundingClientRect();
     if (!box.height) return;
     const fraction = Math.min(1, Math.max(0, (lastY - box.top) / box.height));
-    const target = fraction * Math.max(0, chat.scrollHeight - chat.clientHeight) + chat.clientHeight * 0.3;
+    const above = window.relayEarlierTurns.height(); // turns that are not loaded yet
+    const target = fraction * (above + Math.max(0, chat.scrollHeight - chat.clientHeight)) - above + chat.clientHeight * 0.3;
     const view = chat.getBoundingClientRect();
-    const rows = rowsOf();
+    const rows = rowsOf().filter((row) => !row.hidden);
     if (!rows.length) return;
-    let index = rows.findIndex((row) => row.getBoundingClientRect().bottom - view.top + chat.scrollTop > target);
+    let index = target < 0 ? rows.indexOf(window.relayEarlierTurns.turnAt((above + target) / above))
+      : rows.findIndex((row) => !row.hasAttribute('data-earlier') && row.getBoundingClientRect().bottom - view.top + chat.scrollTop > target);
     if (index < 0) index = rows.length - 1;
     // The question that started this part of the chat, and the start of what answered it.
     let ask = index;

@@ -1,3 +1,4 @@
+import { siteIcons } from './Links';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Device from 'expo-device';
@@ -90,7 +91,7 @@ export function useRelay(input) {
   const onKeyRef = useRef(onSessionKey);
   onKeyRef.current = onSessionKey;
   const chat = useMemo(
-    () => (fresh && liveChat ? { ...liveChat, session: NEW_SESSION, title: 'New session', rows: [], busy: false, turn: undefined, approval: undefined, question: undefined, tasks: undefined, agents: undefined, stats: [], live: undefined } : liveChat),
+    () => (fresh && liveChat ? { ...liveChat, session: NEW_SESSION, title: 'New session', rows: [], earlier: false, added: 0, busy: false, turn: undefined, approval: undefined, question: undefined, tasks: undefined, agents: undefined, stats: [], live: undefined } : liveChat),
     [fresh, liveChat],
   );
   const startFresh = useCallback(() => {
@@ -237,6 +238,7 @@ export function useRelay(input) {
           const f=msg.file;
           handle.files.get(f.id+':'+(f.thumb||f.preview?null:f.offset))?.(f);
         }
+        else if(msg.siteIcon)siteIcons.accept(msg.siteIcon);
         else if(msg.widget||msg.widgetCall||msg.widgetAsk)widgetBus.emit(msg);
         else if(msg.ack)handle.ack?.(msg);
         else if(msg.transcript)handle.transcript?.(msg.transcript);
@@ -276,7 +278,13 @@ export function useRelay(input) {
           hasChat.current = true;
           attempts = 0;setStatus('');
           setChat(prev=>{
-            if(prev?.session===msg.session)msg.rows=msg.rows.map((row,i)=>sameRow(prev.rows[i],row)?prev.rows[i]:row);
+            if(prev?.session===msg.session){
+              // Earlier turns the phone asked for come before the rows it has; `added` counts them.
+              const first=prev.rows[0]?.key;
+              const before=first?Math.max(0,msg.rows.findIndex(row=>row.key===first)):0;
+              msg.added=(prev.added||0)+before;
+              msg.rows=msg.rows.map((row,i)=>sameRow(prev.rows[i-before],row)?prev.rows[i-before]:row);
+            }
             return msg;
           });
           setError((prev) => (prev.startsWith('Sesja incognito') ? '' : prev));
@@ -342,6 +350,16 @@ export function useRelay(input) {
       return true;
     };
   }, [liveChat?.session]);
+  // A computer that says whether there are earlier turns also finds the icons of sites.
+  const findsIcons = liveChat?.earlier !== undefined && !status;
+  useEffect(() => {
+    if (!findsIcons) return;
+    siteIcons.connect((host) => {
+      const connection = socket.current;
+      if (connection?.ws.readyState === 1) connection.send({ type: 'siteIcon', key: host });
+    });
+    return () => siteIcons.connect(null);
+  }, [findsIcons]);
   const getDraft = useCallback(() => drafts.get(chat?.session) || '', [drafts, chat?.session]);
   const files = attachments[chat?.session] || EMPTY_FILES;
   const saveFiles = useCallback(

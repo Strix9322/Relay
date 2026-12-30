@@ -7,7 +7,16 @@ const mobileFiles=(()=>{
  };
  const VIDEO=/\.(?:mp4|m4v|mov|webm)$/i;
  // What a link of a reply may point at to get a card on the phone (folders and programs do not).
- const LINKED=/\.(?:png|jpe?g|gif|webp|svg|pdf|stl|obj|glb|gltf|3mf|csv|tsv|json|txt|md|html?|css|js|jsx|ts|tsx|py|sh|c|cpp|rs|go|java|kt|sql|ya?ml|xml|zip|docx?|xlsx?|pptx?|odt|ods|odp|rtf|mp3|wav|ogg|mp4|m4v|mov|webm)$/i;
+ const LINKED=/\.(?:png|jpe?g|gif|webp|svg|pdf|stl|obj|glb|gltf|3mf|csv|tsv|json|txt|md|html?|css|js|jsx|ts|tsx|py|sh|c|cpp|cjs|mjs|toml|cs|php|rb|swift|lua|vue|scss|sass|ini|ps1|bat|cmd|bash|hpp|h|cc|log|rs|go|java|kt|sql|ya?ml|xml|zip|docx?|xlsx?|pptx?|odt|ods|odp|rtf|mp3|wav|ogg|mp4|m4v|mov|webm)$/i;
+ // Source files are only links in the text, as on the computer: a tap opens them, they get no card.
+ const INLINE=/\.(?:json|txt|md|html?|css|js|jsx|ts|tsx|py|sh|c|cpp|cjs|mjs|toml|cs|php|rb|swift|lua|vue|scss|sass|ini|ps1|bat|cmd|bash|hpp|h|cc|log|rs|go|java|kt|sql|ya?ml|xml)$/i;
+ // How much of a chat the phone is given; it asks for more ("Load earlier turns").
+ const START=40,windows=new WeakMap();
+ const size=()=>windows.get(currentConversation)??START;
+ const recent=()=>currentHistory().slice(-size());
+ const showEarlier=()=>windows.set(currentConversation,Math.min(600,size()+START));
+ const forget=()=>windows.delete(currentConversation);
+ const hasEarlier=()=>size()<600&&currentHistory().length>size();
  const samePath=path=>String(path).replaceAll('\\','/').toLowerCase();
  // The files of a reply that are not on its saved lists: attached videos and whatever the text links to, as the chat on
  // the computer shows them. The same objects for the same paths, so their handles stay.
@@ -22,10 +31,10 @@ const mobileFiles=(()=>{
    found.set(samePath(path),source);
   };
   for(const video of message.videos||[])add(video.path,video.name);
-  for(const link of String(message.content||'').matchAll(/\]\(\s*(?:<relay-file:([^>\n]+)>|relay-file:([^\s)]+))/gi)){
-   let path=link[1]||link[2];
-   try{path=decodeURIComponent(path);}catch{}
-   add(path.replaceAll('\\','/'));
+  const root=document.getElementById('workspace-root')?.dataset.root||undefined;
+  for(const link of String(message.content||'').matchAll(/\]\(\s*(?:<([^>\n]+)>|([^\s)]+))/g)){
+   const path=relayLinkNames.fileTarget(link[1]||link[2],root);
+   if(path)add(relayLinkNames.splitLine(path).path);
   }
   return [...found.values()];
  }
@@ -54,11 +63,11 @@ const mobileFiles=(()=>{
   const listed=files.filter(f=>f.path).map(f=>samePath(f.path));
   for(const source of linked(message)){
     const full=samePath(source.path);
-    if(!listed.some(path=>full===path||full.endsWith('/'+path)))files.push({source,path:source.path,video:VIDEO.test(source.path)});
+    if(!listed.some(path=>full===path||full.endsWith('/'+path)))files.push({source,path:source.path,video:VIDEO.test(source.path),inline:INLINE.test(source.path)});
   }
-  return files.map(({source,path,image,video})=>{
+  return files.map(({source,path,image,video,inline})=>{
    const name=String(source.name||path?.split(/[\\/]/).pop()||'Image.'+(source.mime?.split('/')[1]||'png'));
-   return {id:key(source),name,image:!!image||/\.(png|jpe?g|gif|webp)$/i.test(name),video:!!video,path,source};
+   return {id:key(source),name,image:!!image||/\.(png|jpe?g|gif|webp)$/i.test(name),video:!!video,inline:!!inline,path,source};
   });
  }
  // A frame of the video and its shape, for the player on the phone before the file is there.
@@ -93,7 +102,7 @@ const mobileFiles=(()=>{
  }
  let cached,release;
  async function read(id,offset,thumb){
-  const item=currentHistory().slice(-40).filter(m=>!m.silent&&!m.compact).flatMap(list).find(f=>f.id===id);
+  const item=recent().filter(m=>!m.silent&&!m.compact).flatMap(list).find(f=>f.id===id);
   if(!item||thumb&&!item.image&&!item.video)throw Error();
   if(thumb&&item.video)return {id,...await poster(item.path)};
   const root=currentProject();
@@ -124,5 +133,10 @@ const mobileFiles=(()=>{
   release=setTimeout(()=>{cached=null;},30000);
   return {id,offset,data:part.toBase64(),size:bytes.length};
  }
- return {key,read,cards:message=>list(message).map(({id,name,image,video,source})=>({id,name,image,...(video&&{video}),...(Number.isFinite(source?.size)?{size:source.size}:{})}))};
+ // The files the text links to, for a tap on the link.
+ const links=message=>{
+  const paths=linked(message).map(source=>samePath(source.path));
+  return paths.length?list(message).filter(f=>f.path&&paths.some(path=>path===samePath(f.path)||path.endsWith('/'+samePath(f.path)))).map(f=>({id:f.id,name:f.name,path:samePath(f.path)})):[];
+ };
+ return {key,read,recent,showEarlier,forget,hasEarlier,links,cards:message=>list(message).filter(f=>!f.inline).map(({id,name,image,video,source})=>({id,name,image,...(video&&{video}),...(Number.isFinite(source?.size)?{size:source.size}:{})}))};
 })();

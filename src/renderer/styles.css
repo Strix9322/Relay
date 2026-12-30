@@ -281,7 +281,8 @@ main:has(.chat-log:not([hidden])) {
 .browser-panel[data-expanded] .browser-splitter { display: none; }
 .browser-panel[data-expanded] { position: absolute; grid-area: auto; z-index: 4; inset: 0; width: auto; }
 .browser-tabs-bar, .browser-address { display: flex; align-items: center; gap: 3px; padding: 5px 6px; border-bottom: 1px solid #303030; }
-.browser-tabs { display: flex; min-width: 0; max-width: 100%; overflow: auto; scrollbar-width: thin; gap: 3px; }
+/* No scrollbar: tabs sliding into place after one closes reach past the edge for a moment. The wheel scrolls them. */
+.browser-tabs { display: flex; min-width: 0; max-width: 100%; overflow: auto hidden; scrollbar-width: none; gap: 3px; }
 .browser-tabs-bar .icon-button, .browser-address .icon-button { flex: none; width: 27px; height: 27px; font-size: 15px; }
 .browser-tab { display: flex; align-items: center; min-width: 92px; max-width: 220px; border-radius: 6px; color: #bbb; background: #202020; }
 .browser-tab:has([aria-current='true']) { color: #fff; background: #303030; }
@@ -2523,6 +2524,25 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .formatted-message a[href] { color: var(--link, #6ea8fe); text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
 .formatted-message a[href]:hover { filter: brightness(1.15); }
 .formatted-message a[href]:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 3px; }
+.formatted-message a.file-link { color: var(--file-link, #1fa3bf); }
+.formatted-message a:is(.site-link, .file-link) { position: relative; padding-left: 1.3em; text-underline-offset: 3px; }
+.formatted-message a:is(.site-link, .file-link):hover { text-decoration: underline; text-decoration-thickness: 1px; }
+/* The icon stands in the padding, so a line never breaks between it and the first word. */
+.link-icon { position: absolute; display: inline-grid; place-items: center; width: 1.08em; height: 1lh; margin-left: -1.3em; color: inherit; user-select: none; }
+.link-icon img { width: 1.08em; height: 1.08em; object-fit: contain; border-radius: 3px; }
+.link-icon i { font-size: 1.05em; line-height: 1; }
+.link-icon .ph-markdown-logo { color: #4cc38a; }
+:root:not([data-light]) .link-icon[data-tone='dark'] img { padding: 1px; background: #fff; }
+:root[data-light] .link-icon[data-tone='light'] img { padding: 1px; background: #1c1c1f; }
+
+/* The start of a long chat: the turns before it are loaded on request */
+.chat-log > [data-earlier] { display: none; }
+.earlier-turns { display: flex; align-items: center; gap: 18px; margin: 6px 0 14px; }
+.earlier-turns[hidden] { display: none; }
+.earlier-turns::before, .earlier-turns::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.earlier-turns button { padding: 4px 2px; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 13px; cursor: pointer; }
+.earlier-turns button:hover { color: var(--text); }
+.earlier-turns button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 4px; }
 
 /* ---------- File viewer panel and the file cards under a message ---------- */
 .viewer-panel { position: relative; grid-column: 3; display: flex; flex-direction: column; width: var(--viewer-width, 50%); min-width: 380px; min-height: 0; border-left: 1px solid var(--line); background: var(--surface-1); container-type: inline-size; }

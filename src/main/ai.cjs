@@ -24,6 +24,8 @@ const { attachStt } = require('./stt.cjs');
 const { createWidgetHost } = require('./widget-host.cjs');
 const widgetPages = require('./widget-pages.cjs');
 const { apps: connectorApps, createAppConnectors } = require('./app-connectors.cjs');
+const { createConnectorIcons, createSiteIcons, iconKey } = require('./connector-icons.cjs');
+const { codexApps, codexHome } = require('./connectors.cjs');
 const { readClaudeMemory, readAppMemory, memoryPointer, isMemoryFile } = require('./claude-memory.cjs');
 const { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
   runToolWorker, createDelegator, messageTool, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
@@ -456,7 +458,7 @@ const videoGuidance = 'When you finish a video or animated render, show the fini
 // The only tools an incognito chat has: the web, a visual in the reply and a question to the user. None reaches files.
 const incognitoTools = new Set(['search_web', 'fetch_url', 'show_web_images', 'show_visual', 'ask_user']);
 const incognitoRule = 'This is an incognito chat. You have no access to files, folders, commands or apps on this computer: do not try to open any. You see only what the user writes or attaches here. You can search the web. If asked for something that needs files, say incognito has no file access.';
-const workspaceLinkGuidance = 'When delivering a file or pointing to a folder in the selected workspace, use a clickable Markdown link. Put the file or folder name in the label and its exact absolute path in the destination, with forward slashes. For example: [model.blend](<relay-file:C:/My Project/exports/model.blend>). Use the actual workspace path. Link the saved render file as well as showing it inline.';
+const workspaceLinkGuidance = 'When delivering a file or pointing to a folder in the selected workspace, use a clickable Markdown link. Put the file or folder name in the label and its exact absolute path in the destination, with forward slashes. For example: [model.blend](<relay-file:C:/My Project/exports/model.blend>). Use the actual workspace path. Link the saved render file as well as showing it inline. When your reply names files you changed or places in the code, link them the same way, with the line after #L when one matters: [styles.css](<relay-file:C:/My Project/src/styles.css#L428>).';
 
 function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, whiteboard, vm, ui, computer, connectors }) {
   // The most recent picture made in this session, so a later message can change it ("make it blue").
@@ -578,6 +580,22 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
   contents.ipc.handle('apps:connectors', (event, force) => {
     if (!trusted(event)) throw new Error('Invalid connectors request.');
     return appConnectorList.list(force === true);
+  });
+  // Their icons: from the catalog Codex keeps, otherwise from the site the connector runs on.
+  const connectorIcons = createConnectorIcons({
+    directory: path.join(app.getPath('userData'), 'connector-icons'), catalog: path.join(codexHome(), 'cache'),
+    appId: (key) => [...codexApps().values()].find((item) => iconKey(item.name) === key)?.id ?? null,
+    sites: async () => new Map((await appConnectorList.list()).flatMap((group) => group.connectors).filter((item) => item.site).map((item) => [iconKey(item.title), item.site])),
+  });
+  // The icons of the sites a message links to.
+  const siteIcons = createSiteIcons({ directory: path.join(app.getPath('userData'), 'site-icons') });
+  contents.ipc.handle('links:icon', (event, address, keep) => {
+    if (!trusted(event) || typeof address !== 'string') throw new Error('Invalid link request.');
+    return siteIcons.icon(address, { keep: keep === true });
+  });
+  contents.ipc.handle('apps:connectors:icon', (event, name) => {
+    if (!trusted(event) || typeof name !== 'string') throw new Error('Invalid connectors request.');
+    return connectorIcons.icon(name);
   });
   contents.ipc.handle('apps:connectors:open', async (event, id, page) => {
     if (!trusted(event) || !Object.hasOwn(connectorApps, id)) throw new Error('Invalid connectors request.');

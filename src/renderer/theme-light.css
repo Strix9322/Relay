@@ -809,6 +809,13 @@
 :root[data-light] .queued-actions .queued-send { border: 0; background: none; color: var(--accent, hsl(216 85% 43%)); }
 :root[data-light] .formatted-message a[href] { color: var(--link, hsl(216 85% 43%)); }
 :root[data-light] .formatted-message a[href]:focus-visible { outline: 2px solid currentColor; }
+:root[data-light] .formatted-message a.file-link { color: var(--file-link, hsl(191 72.1% 31%)); }
+:root[data-light] .link-icon { color: inherit; }
+:root[data-light] .link-icon .ph-markdown-logo { color: hsl(151 49.8% 31%); }
+:root[data-light] .earlier-turns::before, :root[data-light] .earlier-turns::after { background: var(--line); }
+:root[data-light] .earlier-turns button { border: 0; background: none; color: var(--text-muted); }
+:root[data-light] .earlier-turns button:hover { color: var(--text); }
+:root[data-light] .earlier-turns button:focus-visible { outline: 2px solid currentColor; }
 :root[data-light] .viewer-panel { border-left: 1px solid var(--line); background: var(--surface-1); }
 :root[data-light] .viewer-bar { border-bottom: 1px solid var(--line); }
 :root[data-light] .viewer-title small { color: var(--text-muted); }
@@ -2585,6 +2592,13 @@
 :root[data-palette] .queued-actions .queued-send { border: 0; background: none; color: var(--accent, rgb(110 168 254)); }
 :root[data-palette] .formatted-message a[href] { color: var(--link, rgb(110 168 254)); }
 :root[data-palette] .formatted-message a[href]:focus-visible { outline: 2px solid currentColor; }
+:root[data-palette] .formatted-message a.file-link { color: var(--file-link, rgb(31 163 191)); }
+:root[data-palette] .link-icon { color: inherit; }
+:root[data-palette] .link-icon .ph-markdown-logo { color: rgb(76 195 138); }
+:root[data-palette] .earlier-turns::before, :root[data-palette] .earlier-turns::after { background: var(--line); }
+:root[data-palette] .earlier-turns button { border: 0; background: none; color: var(--text-muted); }
+:root[data-palette] .earlier-turns button:hover { color: var(--text); }
+:root[data-palette] .earlier-turns button:focus-visible { outline: 2px solid currentColor; }
 :root[data-palette] .viewer-panel { border-left: 1px solid var(--line); background: var(--surface-1); }
 :root[data-palette] .viewer-bar { border-bottom: 1px solid var(--line); }
 :root[data-palette] .viewer-title small { color: var(--text-muted); }

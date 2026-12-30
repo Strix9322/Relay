@@ -298,9 +298,14 @@ contextBridge.exposeInMainWorld('relayUi', {
   respond: (id, result) => ipcRenderer.send('ui:response', id, result),
 });
 
+contextBridge.exposeInMainWorld('relayLinks', {
+  icon: (address, keep) => ipcRenderer.invoke('links:icon', address, keep),
+});
+
 contextBridge.exposeInMainWorld('relayConnectors', {
   list: (force) => ipcRenderer.invoke('apps:connectors', force),
   open: (id, page) => ipcRenderer.invoke('apps:connectors:open', id, page),
+  icon: (name) => ipcRenderer.invoke('apps:connectors:icon', name),
   memory: () => ipcRenderer.invoke('memory:apps'),
 });
 

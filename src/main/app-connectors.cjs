@@ -1,6 +1,7 @@
 // The connectors of the model apps (Claude Code, Codex, Antigravity), each read from that app's own environment.
 // Relay installs nothing itself: adding, signing in and removing happens in the connectors page of the desktop app.
 const { connectorTitle, codexApps } = require('./connectors.cjs');
+const { siteOf } = require('./connector-names.cjs');
 
 // Where each desktop app manages its connectors (url) and adds MCP servers (mcpUrl). Claude Code has no settings page
 // for MCP servers, so its desktop app opens a Code session with the request typed in; Antigravity has no page links.
@@ -17,15 +18,17 @@ const apps = {
 function parseClaudeList(output) {
   const items = [];
   for (const line of String(output ?? '').split(/\r?\n/)) {
-    const match = /^(.+?): .* - (.+)$/.exec(line);
+    const match = /^(.+?): (.*) - (.+)$/.exec(line);
     if (!match) continue;
-    const [, raw, state] = match;
+    const [, raw, address, state] = match;
+    const site = siteOf(address.split(' ')[0]);
     if (raw === 'relay') continue;
     const plugin = /^plugin:([^:]+):/.exec(raw)?.[1];
     items.push({
       name: raw, title: connectorTitle(raw),
       source: plugin ? plugin + ' plugin' : /^claude\.ai /.test(raw) ? 'claude.ai' : 'MCP server',
       status: /not configured/i.test(state) ? 'off' : /needs auth/i.test(state) ? 'needs-auth' : /connected/i.test(state) && !/failed|not /i.test(state) ? 'connected' : 'failed',
+      ...(site && { site }),
     });
   }
   return items;
@@ -37,6 +40,7 @@ function parseCodexList(output) {
   return (Array.isArray(list) ? list : []).filter((server) => server?.name && server.name !== 'relay').map((server) => ({
     name: server.name, title: connectorTitle(server.name), source: 'MCP server',
     status: server.enabled === false ? 'off' : server.auth_status === 'not_logged_in' ? 'needs-auth' : 'configured',
+    ...(siteOf(server.transport?.url) && { site: siteOf(server.transport.url) }),
   }));
 }
 

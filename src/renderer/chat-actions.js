@@ -217,11 +217,11 @@ new MutationObserver((records) => {
 }).observe(chatLog, { childList: true });
 for (const row of chatLog.querySelectorAll('.chat-message')) decorate(row);
 
-async function openWorkspaceLink(path) {
+async function openWorkspaceLink(path, line = 0) {
   try {
     const file = await window.relayViewer.followLink(path);
     if (!file) return; // The folder was opened in Explorer.
-    await window.openWorkspaceFile(file);
+    await window.openWorkspaceFile(file, undefined, line);
   } catch (error) {
     window.showToast?.(aiError(error), { key: 'workspace-link', kind: 'info', duration: 5000 });
   }
@@ -233,7 +233,7 @@ function openMessageLink(event) {
   if (!link || !chatLog.contains(link)) return false;
   event.preventDefault();
   if (link.dataset.workspacePath) {
-    if (event.button === 0) void openWorkspaceLink(link.dataset.workspacePath);
+    if (event.button === 0) void openWorkspaceLink(link.dataset.workspacePath, Number(link.dataset.line) || 0);
     return true;
   }
   const href = link.getAttribute('href');

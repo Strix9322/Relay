@@ -164,7 +164,7 @@
     }
     if (event.jump?.isConnected) {
       const go = el('button', { type: 'button', class: 'traj-go', text: 'Show in chat' });
-      go.addEventListener('click', () => { setTab('chat'); requestAnimationFrame(() => event.jump.scrollIntoView({ block: 'center', behavior: 'smooth' })); });
+      go.addEventListener('click', () => { setTab('chat'); window.relayEarlierTurns.reveal(event.jump); requestAnimationFrame(() => event.jump.scrollIntoView({ block: 'center', behavior: 'smooth' })); });
       bar.append(el('span', { class: 'vm-spacer' }), go);
     }
     show(detailTab);

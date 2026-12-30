@@ -54,8 +54,10 @@ function syncChatScrollPosition() {
 const scrollBar = { dragging: false, frame: 0, target: 0, position: 0, last: 0 };
 function updateScrollBar() {
   const distance = chatLog.scrollHeight - chatLog.clientHeight;
-  chatScrollPosition.hidden = chatLog.hidden || distance < 2;
-  if (!chatScrollPosition.hidden && !scrollBar.dragging && !scrollBar.frame) chatScrollPosition.value = Math.round(chatLog.scrollTop / distance * 1000);
+  // The bar stands for the whole chat: turns that are not loaded yet count with the height they are likely to take.
+  const above = chatLog.hidden ? 0 : window.relayEarlierTurns.height();
+  chatScrollPosition.hidden = chatLog.hidden || above + distance < 2;
+  if (!chatScrollPosition.hidden && !scrollBar.dragging && !scrollBar.frame) chatScrollPosition.value = Math.round((above + chatLog.scrollTop) / (above + distance) * 1000);
   // Soft edges: the chat fades out where more of it is hidden above or below.
   chatLog.toggleAttribute("data-fade-top", !chatLog.hidden && chatLog.scrollTop > 6);
   chatLog.toggleAttribute("data-fade-bottom", !chatLog.hidden && distance - chatLog.scrollTop > 6);
@@ -163,9 +165,22 @@ scrollLatest.addEventListener('click', scrollChatToLatest);
 chatLog.addEventListener('scroll', syncScrollLatest, { passive: true });
 setInterval(syncScrollLatest, 500);
 // Using the bar: the chat glides after the thumb (it does not jump to it), and any other glide in progress yields.
+// Where the bar points in the log. Pointing at turns that are not loaded yet loads them.
+function barTarget() {
+  const place = () => {
+    const above = window.relayEarlierTurns.height();
+    return { above, top: scrollBar.target * (above + chatLog.scrollHeight - chatLog.clientHeight) - above };
+  };
+  let { above, top } = place();
+  if (top < 0 && above) {
+    window.relayEarlierTurns.load((above + top) / above);
+    scrollBar.position = chatLog.scrollTop;
+    ({ top } = place());
+  }
+  return Math.max(0, top);
+}
 function glideToBar(time) {
-  const room = chatLog.scrollHeight - chatLog.clientHeight;
-  const target = scrollBar.target * room;
+  const target = barTarget();
   if (!scrollBar.last || Math.abs(chatLog.scrollTop - scrollBar.position) > 3) scrollBar.position = chatLog.scrollTop;
   const frames = scrollBar.last ? Math.min(4, (time - scrollBar.last) / (1000 / 60)) : 1;
   scrollBar.last = time;
@@ -187,8 +202,8 @@ chatScrollPosition.addEventListener('input', () => {
   followChatBottom = value === 1000;
   stopScrollToLatest();
   window.relayCancelGlide?.(chatLog);
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { chatLog.scrollTop = value / 1000 * (chatLog.scrollHeight - chatLog.clientHeight); return; }
   scrollBar.target = value / 1000;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { chatLog.scrollTop = barTarget(); return; }
   if (!scrollBar.frame) { scrollBar.last = 0; scrollBar.frame = requestAnimationFrame(glideToBar); }
 });
 window.relayChatBarRelease = () => { if (!scrollBar.frame) return; cancelAnimationFrame(scrollBar.frame); scrollBar.frame = 0; scrollBar.last = 0; }; // the wheel takes over
@@ -1017,6 +1032,8 @@ function selectConversation(conversation, { quiet = false } = {}) {
       });
     }
   }
+  window.relayEarlierTurns.fold();
+  previousChatScrollTop = 0; // the list became shorter by itself: the late scroll event of that is not the user reading further up
   clearAttachments();
   for (const file of conversation.attachments ?? []) addAttachment(file);
   let mode = conversation.mode ?? composer.dataset.mode;
@@ -1662,7 +1679,7 @@ function appendMessage(role, content, files = [], savedImages = [], savedMessage
   chatLog.append(row);
   chatLog.hidden = false;
   syncChatScrollPosition();
-  if (content) renderMessage(body, content, { workspaceLinks: role === 'assistant' });
+  if (content) renderMessage(body, content, { workspaceLinks: role === 'assistant', linkIcons: true });
   else if (role === 'user' && (docItems.length || pictures.length || savedImages.length)) body.hidden = true;
   if (role === 'user' && savedMessage?.spoken) window.relaySpoken?.decorate(body, savedMessage.spoken);
   return { row, body };
