@@ -545,7 +545,8 @@ function messagesBeforeRow(row, count = 10) {
   if (index < 0) return [];
   return history.slice(0, index)
     .filter((entry) => !entry.hidden && !entry.silent && ['user', 'assistant'].includes(entry.role))
-    .map((entry) => ({ role: entry.role, content: String(entry.promptText ?? entry.content ?? '').slice(0, 6000) }))
+    .map((entry) => ({ role: entry.role, content: String(entry.promptText ?? entry.content ?? '').slice(0, 6000),
+      ...(entry.role === 'assistant' && (entry.model || entry.label) && { by: entry.model || entry.label }) }))
     .filter((entry) => entry.content.trim()).slice(-count);
 }
 
@@ -1046,7 +1047,11 @@ function selectConversation(conversation, { quiet = false } = {}) {
         view.row.dataset.mode = scope;
       });
     }
+    // A reply the phone started while this chat had never been opened: its rows were kept aside.
+    if (conversation.unplaced) chatLog.append(...conversation.unplaced);
+    if (chatLog.children.length) chatLog.hidden = false;
   }
+  delete conversation.unplaced;
   window.relayEarlierTurns.fold();
   previousChatScrollTop = 0; // the list became shorter by itself: the late scroll event of that is not the user reading further up
   clearAttachments();
@@ -1082,7 +1087,7 @@ function selectConversation(conversation, { quiet = false } = {}) {
   activeTurn = conversation.turn ?? null;
   renderApprovalDock();
   window.settleTasks?.();
-  if (activeTurn) renderTurnReply(activeTurn);
+  if (activeTurn?.response) renderTurnReply(activeTurn);
   updateComposer();
   renderConversations();
   if (!quiet && typeof restoreBrowserTabs === 'function') void restoreBrowserTabs(savedBrowser, hadBrowserTabs);
@@ -1368,6 +1373,7 @@ function appendHandoff(from, to, scope = composer.dataset.mode) {
   const side = (entry) => {
     const part = document.createElement('span');
     part.className = 'handoff-model';
+    Object.assign(part.dataset, { model: entry.model, provider: entry.provider });
     part.append(modelMark(entry.model, entry.provider, 14), modelDisplay(entry.model, entry.provider).label);
     return part;
   };
@@ -1376,10 +1382,26 @@ function appendHandoff(from, to, scope = composer.dataset.mode) {
   arrow.textContent = '→';
   label.append(icon, title, side(from), arrow, side(to));
   row.append(label);
-  row.setAttribute('aria-label', `Model changed from ${modelDisplay(from.model, from.provider).label} to ${modelDisplay(to.model, to.provider).label}`);
+  nameHandoff(row);
   chatLog.append(row);
   return row;
 }
+
+// A chat opened right after a start is drawn before the providers have said what their models are called ("Opus" for
+// "Opus 5.6"): the dividers take the full names when those arrive, also in chats that are not on screen.
+function nameHandoff(row) {
+  const names = [...row.querySelectorAll('.handoff-model')].map((part) => {
+    const name = modelDisplay(part.dataset.model, part.dataset.provider).label;
+    part.lastChild.textContent = name;
+    return name;
+  });
+  if (names.length === 2) row.setAttribute('aria-label', `Model changed from ${names[0]} to ${names[1]}`);
+}
+document.addEventListener('relay:model-names', () => {
+  for (const row of new Set([...chatLog.children, ...conversations.flatMap((conversation) => conversation.rows ?? [])])) {
+    if (row.classList.contains('handoff')) nameHandoff(row);
+  }
+});
 
 // ---------- Context compaction ----------
 // The chat on screen stays complete and a divider marks the point; the helpers live in context-compaction.js.
@@ -1604,7 +1626,7 @@ function previewAttachedFile(name, info, getText) {
   }).catch(() => { pre.textContent = 'Could not read file preview.'; });
 }
 
-function appendMessage(role, content, files = [], savedImages = [], savedMessage) {
+function appendMessage(role, content, files = [], savedImages = [], savedMessage, chat) {
   const row = document.createElement('article');
   row.className = `chat-message ${role}`;
   row.dataset.mode = composer.dataset.mode;
@@ -1617,7 +1639,7 @@ function appendMessage(role, content, files = [], savedImages = [], savedMessage
     if (typeof recordArtifact !== 'function') return;
     for (const file of files) {
       const thumb = row.querySelector(`.message-images img[alt="${CSS.escape(file.name)}"]`);
-      recordArtifact({ kind: 'attachment', name: file.name, src: thumb?.src, row });
+      recordArtifact({ kind: 'attachment', name: file.name, src: thumb?.src, row }, chat);
     }
   });
   const others = files.filter((file) => !pictures.includes(file));
@@ -1700,7 +1722,54 @@ function appendMessage(role, content, files = [], savedImages = [], savedMessage
   if (content) renderMessage(body, content, { workspaceLinks: role === 'assistant', linkIcons: true });
   else if (role === 'user' && (docItems.length || pictures.length || savedImages.length)) body.hidden = true;
   if (role === 'user' && savedMessage?.spoken) window.relaySpoken?.decorate(body, savedMessage.spoken);
+  if (role === 'user') appendAttachmentLinks(row, body, content, files.length ? files : savedMessage?.attachedFiles ?? []);
   return { row, body };
+}
+
+// What was attached also stands at the start of the message, where it stood in the text box and looking the same:
+// blue words with a miniature. Each opens the same preview as the picture or card above.
+function appendAttachmentLinks(row, body, content, details) {
+  const attached = row.querySelectorAll(':scope > .message-images img, :scope > .message-files .file-card');
+  if (!attached.length) return;
+  const links = document.createElement('span');
+  links.className = 'attachment-links';
+  for (const original of attached) {
+    const image = original.tagName === 'IMG';
+    const fileName = image ? original.alt : original.title;
+    const file = details.find((item) => item.name === fileName);
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'attachment-link ' + (image ? 'attachment-image' : 'attachment-file');
+    if (original.dataset.kind) link.dataset.kind = original.dataset.kind;
+    link.title = fileName;
+    let tile = original.querySelector?.('.file-tile')?.cloneNode(true);
+    if (!tile) {
+      tile = document.createElement('span');
+      tile.className = 'file-tile';
+      if (image) {
+        const picture = document.createElement('img');
+        picture.src = original.src;
+        picture.alt = '';
+        tile.append(picture);
+      }
+    }
+    const name = document.createElement('strong');
+    name.textContent = typeof displayFileName === 'function' ? displayFileName(fileName) : fileName;
+    link.append(tile, name);
+    const meta = file?.pasted ? file.pasted.lines + ' lines' : Number.isFinite(file?.size) && typeof fileSize === 'function' ? fileSize(file.size) : '';
+    if (meta) {
+      const small = document.createElement('small');
+      small.textContent = meta;
+      link.append(small);
+    }
+    link.addEventListener('click', () => original.click());
+    links.append(link, ' ');
+  }
+  const first = body.firstElementChild;
+  if (first?.tagName === 'P') first.prepend(links);
+  else body.prepend(links);
+  body.hidden = false;
+  if (!rawMessages.has(body)) rawMessages.set(body, content ?? '');
 }
 
 // The "Thinking" row of a reply and the block that holds the reasoning text, created once.
@@ -2036,6 +2105,7 @@ function resolveQuestion(turn = activeTurn, skipped = false) {
   const pending = turn?.question;
   if (!pending) return;
   turn.question = null;
+  pending.card?.remove();
   const answers = skipped ? {} : collectQuestionAnswers(pending);
   const allSkipped = skipped || Object.keys(answers).length === 0;
   renderQuestionDock();
@@ -2043,31 +2113,34 @@ function resolveQuestion(turn = activeTurn, skipped = false) {
   aiService.answerQuestion?.(pending.id, allSkipped ? { skipped: true, answers: {} } : { skipped: false, answers });
 }
 
+// A secret is asked for in the reply itself, not above the composer. The card sits in the reply's row, so it stays with its
+// chat; it is never part of the history.
+function showSecretCard(turn) {
+  const state = turn.question;
+  state.card = document.createElement('div');
+  state.card.className = 'secret-card';
+  state.card.setAttribute('role', 'group');
+  state.card.setAttribute('aria-label', 'GitHub token');
+  state.card.append(...window.relaySecretCard(state.secret, {
+    onSave: async (value) => {
+      await aiService.githubToken({ set: value });
+      if (turn.question !== state) return;
+      turn.question = null;
+      state.card.remove();
+      setActivityLine(turn, 'Thinking…', false);
+      aiService.answerQuestion?.(state.id, { saved: true });
+    },
+    onDecline: () => resolveQuestion(turn, true),
+  }));
+  turn.response.row.append(state.card);
+  if (turn === activeTurn) syncChatScrollPosition();
+}
+
 function renderQuestionDock() {
   if (!questionDock) return;
   const turn = activeTurn;
   const state = turn?.question;
-  if (state?.secret) {
-    // The same card stays while it is open: drawing it again would drop what is being typed.
-    if (questionDock.dataset.secret === state.id) return void (questionDock.hidden = false);
-    questionDock.dataset.secret = state.id;
-    questionDock.replaceChildren(...window.relaySecretCard(state.secret, {
-      onSave: async (value) => {
-        await aiService.githubToken({ set: value });
-        if (turn.question !== state) return;
-        turn.question = null;
-        delete questionDock.dataset.secret;
-        renderQuestionDock();
-        setActivityLine(turn, 'Thinking…', false);
-        aiService.answerQuestion?.(state.id, { saved: true });
-      },
-      onDecline: () => resolveQuestion(turn, true),
-    }));
-    questionDock.hidden = false;
-    return;
-  }
-  delete questionDock.dataset.secret;
-  if (!state || !state.questions?.length) {
+  if (!state?.questions?.length) {
     questionDock.hidden = true;
     questionDock.replaceChildren();
     return;
@@ -2276,6 +2349,7 @@ aiService.onQuestion?.((turnId, payload) => {
     selections: payload.questions.map(() => new Set()),
     custom: payload.questions.map(() => ''),
   };
+  if (payload.secret) showSecretCard(turn);
   if (turn === activeTurn) renderQuestionDock();
   else if (turn.owner) window.showToast(`${turn.owner.title}: waiting for your answer`, { key: 'question-' + turn.id, kind: 'info', duration: 6000 });
 });
@@ -2965,37 +3039,88 @@ function deliverQueued(turn) {
   if (!hold) void submitPrompt({ noResume: true });
 }
 
+// Something for a chat that may not be on screen: its rows stay with that chat and nothing moves on the computer.
+function offScreen(owner, scope, make) {
+  const wasHidden = chatLog.hidden;
+  const made = make();
+  const row = made?.row ?? made;
+  if (!row || owner === currentConversation) return made;
+  row.remove();
+  chatLog.hidden = wasHidden;
+  row.dataset.mode = scope;
+  (owner.rows ?? (owner.unplaced ??= [])).push(row);
+  return made;
+}
+function dropRows(owner, rows) {
+  for (const row of rows) row?.remove();
+  if (owner.rows) owner.rows = owner.rows.filter((row) => !rows.includes(row));
+  if (owner.unplaced) owner.unplaced = owner.unplaced.filter((row) => !rows.includes(row));
+}
+// A message from the phone to a chat that is still answering and is not on screen: it waits like a queued message.
+async function queueRemote(turn, { text, files }) {
+  const owner = turn.owner;
+  const item = { token: crypto.randomUUID(), text: text || files.map((file) => file.name).join(', '), typed: text, files, replyTo: null, handed: false, delivered: false, remote: true, row: null, message: null };
+  item.spoken = window.relaySpoken?.take(text) ?? [];
+  (turn.queue ??= []).push(item);
+  item.row = offScreen(owner, turn.mode === 'chat' ? 'chat' : 'code', () => appendMessage('user', text, files, [], { fromMobile: true, spoken: item.spoken }, owner)).row;
+  item.row.classList.add('queued');
+  renderQueuedActions(turn, item);
+  owner.updatedAt = Date.now();
+  renderConversations();
+  try {
+    const message = await buildMessage(item.text, files);
+    message.promptText = text;
+    message.fromMobile = true;
+    if (item.spoken.length) message.spoken = item.spoken;
+    item.message = message;
+    if (turns.get(turn.id) === turn && !item.delivered) {
+      const taken = await aiService.steer(turn.id, { token: item.token, content: window.relaySpoken?.mark(message.content, message.spoken) ?? message.content, images: message.images ?? [] });
+      item.handed = Boolean(taken);
+      item.final = taken === 'final';
+    }
+  } catch (error) {
+    turn.queue = turn.queue.filter((entry) => entry !== item);
+    dropRows(owner, [item.row]);
+    window.relayMobileNotice?.(error?.message ?? 'Nie udało się dodać wiadomości.');
+  }
+}
+
 // Notes for the model that ride along (hidden) with the user's next message, e.g. a finished quiz. One per key,
 // so solving the same quiz again replaces its earlier result.
 const pendingNotes = new Map();
 window.relayChatNote = (key, text) => { if (text) pendingNotes.set(key, String(text)); else pendingNotes.delete(key); };
 
 // `options.resume` (from resumeInterrupted): an interrupted assistant message that carries on in place, instead of a new message being sent.
+// `options.remote` (from the phone): { conversation, text, files, model, provider, mode, codeMode, reply } for a chat that is not on screen.
+// Nothing of the computer's view (message box, open chat, model picker) is read or changed for it.
 async function submitPrompt(options) {
   const resume = options?.resume ?? null;
+  const remote = options?.remote ?? null;
   // Nothing typed after an interrupted run: Send / Enter carries on instead.
-  if (!resume && !options?.noResume && !promptField.value.trim() && attachedFiles.size === 0 && !activeTurn && typeof resumeInterrupted === 'function' && resumeInterrupted()) return;
-  const notes = resume ? [] : [...pendingNotes.values()];
-  const hiddenContext = [resume ? '' : hiddenForNext, ...notes].filter(Boolean).join('\n\n');   // taken at once, so it can never end up on a later message
-  if (!resume) hiddenForNext = '';
-  if (!activeTurn && !resume) pendingNotes.clear();
-  const silent = resume ? false : silentNext;
-  if (!resume) silentNext = false;
-  window.setChatTab?.('chat');
-  if (!resume) {
+  if (!resume && !remote && !options?.noResume && !promptField.value.trim() && attachedFiles.size === 0 && !activeTurn && typeof resumeInterrupted === 'function' && resumeInterrupted()) return;
+  const typedOn = !resume && !remote;   // a message from the computer's own message box
+  const notes = typedOn ? [...pendingNotes.values()] : [];
+  const hiddenContext = [typedOn ? hiddenForNext : remote?.hidden, ...notes].filter(Boolean).join('\n\n');   // taken at once, so it can never end up on a later message
+  if (typedOn) hiddenForNext = '';
+  if (!activeTurn && typedOn) pendingNotes.clear();
+  const silent = typedOn ? silentNext : false;
+  if (typedOn) silentNext = false;
+  if (!remote) window.setChatTab?.('chat');
+  if (typedOn) {
     window.clearDoneTasks?.();
     window.clearFinishedAgents?.();
   }
-  const model = selectedModel;
-  const provider = selectedProvider;
+  const model = remote ? remote.model : selectedModel;
+  const provider = remote ? remote.provider : selectedProvider;
   // A message may be only files: the names then stand as its text.
-  const typedText = resume ? '' : promptField.value.trim();
+  const typedText = resume ? '' : String(remote ? remote.text : promptField.value).trim();
   // A message may be only files: their names then stand as the text for the model, but are not shown in the bubble.
   // A resumed run has no text of its own: the request it answers stands in for it (for the settings of the run).
   const resumedRequest = resume ? currentHistory().findLast((message) => message.role === 'user') : null;
-  const text = resume ? String(resumedRequest?.promptText ?? resumedRequest?.content ?? '') : typedText || [...attachedFiles].map((file) => file.name).join(', ');
+  const text = resume ? String(resumedRequest?.promptText ?? resumedRequest?.content ?? '') : typedText || [...(remote?.files ?? attachedFiles)].map((file) => file.name).join(', ');
   if ((!text && !resume) || !model) return;
-  if (activeTurn) {
+  if (remote?.conversation.turn) return;
+  if (activeTurn && !remote) {
     // The AI is still working: the message waits under the answer and goes out when it is done (or at once with "Send now").
     if (typeof isLocalCommand === 'function' && isLocalCommand(text)) { resolveComposerInput(text); return; }
     if (!activeTurn.sendNext) queueMessage();
@@ -3004,26 +3129,27 @@ async function submitPrompt(options) {
   // With an image model picked, the chat model gets an ordinary message with the order to draw with that model. Only with
   // "Prompt" unticked does the text go to the image model as it is.
   // Commands (/restart ...) and skills are never a picture.
-  const picture = !resume && window.relayImageMode?.active() && !/^[/$]/.test(text) ? { ...window.relayImageMode.state } : null;
+  const picture = typedOn && window.relayImageMode?.active() && !/^[/$]/.test(text) ? { ...window.relayImageMode.state } : null;
   if (picture && !picture.improve) { closeComposerTools(); void window.relayImageMode.submit(text); return; }
   const parsed = !resume && !options?.literalText && /^[/$]/.test(text) ? resolveComposerInput(text) : { text };
   if (!parsed || !model) return;
   if (window.relayCurrentLimitHit?.(provider, model)) {
-    window.relayRevealLimitBanner?.();
+    if (!remote) window.relayRevealLimitBanner?.();
     return;
   }
-  closeComposerTools();
+  if (!remote) closeComposerTools();
 
-  const mode = composer.dataset.mode === 'chat' ? 'chat' : agentMode.value;
-  const history = mode === 'chat' ? chatMessages : messages;
+  const mode = remote ? remote.mode : composer.dataset.mode === 'chat' ? 'chat' : agentMode.value;
+  const history = remote ? (remote.conversation[mode === 'chat' ? 'chatMessages' : 'messages'] ??= []) : mode === 'chat' ? chatMessages : messages;
   // The chat this message belongs to. The user may open another chat while it is answering, so everything after
   // the first await goes through these instead of the chat that happens to be on screen.
-  const owner = currentConversation;
+  const owner = remote?.conversation ?? currentConversation;
   const shown = () => owner === currentConversation;
+  const scope = mode === 'chat' ? 'chat' : 'code';
   const liveHistory = () => shown() ? (mode === 'chat' ? chatMessages : messages) : (owner[mode === 'chat' ? 'chatMessages' : 'messages'] ??= []);
   const draft = promptField.value;
-  const replyingTo = replyTarget;
-  const files = [...attachedFiles];
+  const replyingTo = remote ? remote.reply ?? null : replyTarget;
+  const files = [...(remote?.files ?? attachedFiles)];
   const turn = { id: crypto.randomUUID(), wallStart: Date.now(), startedAt: performance.now(), stopRequested: false, user: null, response: null, effects: 0, reply: '', model, provider, mode, resumeMessage: resume?.message ?? null, outgoing: null };
   turn.runStartedAt = turn.startedAt;
   if (resume) {
@@ -3039,15 +3165,21 @@ async function submitPrompt(options) {
   turn.shared = turns.size > 0;
   for (const other of turns.values()) other.shared = true;
   turns.set(turn.id, turn);
-  activeTurn = turn;
-  promptField.value = '';
-  if (!resume) {
-    setReplyTarget();
-    clearAttachments();
+  if (remote) {
+    if (!conversations.includes(owner)) conversations.push(owner);
+    if (scope === 'code') owner.project ??= document.getElementById('workspace-root').dataset.project;
+    renderConversations();
+  } else {
+    activeTurn = turn;
+    promptField.value = '';
+    if (!resume) {
+      setReplyTarget();
+      clearAttachments();
+    }
+    updateComposer();
+    promptField.focus();
+    setChatStatus('');
   }
-  updateComposer();
-  promptField.focus();
-  setChatStatus('');
 
   function restoreDraft(message) {
     turn.releaseTasks?.();
@@ -3064,10 +3196,10 @@ async function submitPrompt(options) {
       }
       return;
     }
-    turn.handoff?.remove();
     window.relaySpoken?.restore(turn.outgoing?.spoken);
-    turn.user?.row.remove();
-    turn.response?.row.remove();
+    dropRows(owner, [turn.handoff, turn.user?.row, turn.response?.row].filter(Boolean));
+    if (remote) window.relayMobileNotice?.('Wiadomość nie została wysłana: ' + (message || 'odpowiedź nie mogła się rozpocząć') + ' Wyślij ją ponownie.');
+    if (remote && !shown()) return;
     if (!shown()) {
       // The chat is not on screen: the unsent text stays with it and the user is told what happened.
       if (owner.drafts) owner.drafts[mode === 'chat' ? 'chat' : 'code'] = draft;
@@ -3076,7 +3208,8 @@ async function submitPrompt(options) {
     }
     chatLog.hidden = !liveHistory().length;
     // A message from the phone that was taken back (a limit, an error) does not come back into the computer's field: the phone is told instead.
-    if (options?.fromMobile) {
+    if (remote) { /* the phone has been told */ }
+    else if (options?.fromMobile) {
       window.relayMobileNotice?.('Wiadomość nie została wysłana: ' + (message || 'odpowiedź nie mogła się rozpocząć') + ' Wyślij ją ponownie.');
     } else if (!turn.sendNext && !promptField.value.trim()) {
       promptField.value = draft;
@@ -3106,17 +3239,17 @@ async function submitPrompt(options) {
       return;
     }
     const previous = history.findLast((message) => message.role === 'assistant' && message.provider);
-    if (previous && !resume) turn.handoff = appendHandoff(previous, { provider, model });
-    followChatBottom = true;
+    if (previous && !resume) turn.handoff = offScreen(owner, scope, () => appendHandoff(previous, { provider, model }, remote ? scope : undefined));
+    if (shown()) followChatBottom = true;
     if (!resume) {
-      turn.user = appendMessage('user', typedText, files, [], options?.fromMobile || outgoing.spoken ? { fromMobile: options?.fromMobile, spoken: outgoing.spoken } : undefined);
+      turn.user = offScreen(owner, scope, () => appendMessage('user', typedText, files, [], options?.fromMobile || outgoing.spoken ? { fromMobile: options?.fromMobile, spoken: outgoing.spoken } : undefined, owner));
       if (silent) turn.user.row.dataset.silent = silent === 'wake' ? 'wake' : '';
     }
     // The lists sort by the last edit: a chat moves to the top when it is written to, not only when the answer ends.
     turn.previousUpdatedAt = owner.updatedAt;
     owner.updatedAt = Date.now();
     renderConversations();
-    turn.response = resume ? resume.view : appendMessage('assistant', '');
+    turn.response = resume ? resume.view : offScreen(owner, scope, () => appendMessage('assistant', ''));
     turn.releaseTasks = window.carryTasks?.(owner, turn.response.row);
     if (resume) reopenWork(turn);
     else {
@@ -3131,7 +3264,7 @@ async function submitPrompt(options) {
       turn.workStatus.append(turn.workDots, turn.workTime);
       turn.response.body.before(turn.workStatus);
     }
-    const settings = { ...settingsForTurn(model, mode, parsed.text, provider, owner), commandMode: agentMode.value };
+    const settings = { ...settingsForTurn(model, mode, parsed.text, provider, owner), commandMode: remote ? remote.codeMode : agentMode.value };
     // Every model shows its "Thinking…" row at once; some send their first thought late, some never do.
     const showThinking = () => {
       if (settings.thinking === 'off') turn.thinkingOff = true;
@@ -3139,14 +3272,14 @@ async function submitPrompt(options) {
       thinkingBlock(turn);
       setActivityLine(turn, 'Thinking…', false);
     };
-    const scope = mode === 'chat' ? 'chat' : 'code';
+    // Compacting works on the chat on screen, so a chat driven from the phone alone waits for that until it is opened.
     const pending = pendingCompactions.get(owner)?.get(scope)
-      ?? (autoCompactOn() && contextNearlyFull(history) ? compactContext({ auto: true }) : null);
+      ?? (!remote && autoCompactOn() && contextNearlyFull(history) ? compactContext({ auto: true }) : null);
     turn.workLabel = pending ? 'Compacting' : null;
     updateWorkStatus(turn);
     if (!pending) showThinking();
     turn.workTimer = setInterval(() => updateWorkStatus(turn), 250);
-    if (!resume && !silent) scrollChatToLatest();
+    if (!resume && !silent && shown()) scrollChatToLatest();
     if (pending) {
       const cancelWait = new AbortController();
       turn.waitingForCompaction = cancelWait;
@@ -3209,7 +3342,7 @@ async function submitPrompt(options) {
     if (!resume && owner.forkAt === own.length) settings.forkSession = true;
     if (picture) settings.imageForce = picture.generator;
     if (owner.todos?.some((task) => task.status !== 'completed')) settings.openTasks = owner.todos;
-    settings.codeSuggest = mode === 'chat' && !owner.incognito && !owner.codeDeclined;
+    settings.codeSuggest = !remote && mode === 'chat' && !owner.incognito && !owner.codeDeclined;
     // Tool results of an attempt that ended without a reply go with this message.
     if (!resume && owner.pendingToolLog?.length) outgoing.toolLog = owner.pendingToolLog;
     const result = await aiService.chat({ id: turn.id, model, mode: owner.incognito ? 'chat' : mode, provider, fromMobile: Boolean(options?.fromMobile), messages: [...modelHistory(own), ...(outgoing ? [outgoing] : [])].map((message, index, all) => forModel(index === all.length - 1 ? message : { ...message, audio: undefined }, message)), settings });
@@ -3342,6 +3475,7 @@ async function submitPrompt(options) {
       }
     }
     else renderConversations();
+    dirtyConversations.add(owner);
     saveConversations();
     if (shown()) renderTurnStats();
     const notice = result.error || result.notice;
@@ -3376,6 +3510,7 @@ async function submitPrompt(options) {
     clearTimeout(turn.renderTimer);
     for (const card of turn.response?.row.querySelectorAll('.image-progress') || []) clearInterval(card.timer);
     clearInterval(turn.workTimer);
+    turn.question?.card?.remove();
     turn.hideCompactingBanner?.();
     turn.hideCompactingBanner = null;
     if (turn.workStatus) updateWorkStatus(turn, true);
@@ -3386,6 +3521,7 @@ async function submitPrompt(options) {
     resolveApproval(false, turn);
     resolveQuestion(turn, true);
     turns.delete(turn.id);
+    delete owner.unplaced;   // from here the chat's history holds what these rows showed
     if (![...turns.values()].some((other) => other.owner === owner)) window.relayChatTools?.clearActive(owner);
     if (turn.codeRestart) {
       // Layout change and resend happen in one task, so the page moves once instead of jumping several times.
@@ -3408,18 +3544,21 @@ async function submitPrompt(options) {
       if (refocus) promptField.focus();
       deliverQueued(turn);
     } else if (turn.queue?.some((item) => !item.delivered)) {
-      // Another chat is on screen: the messages the agent did not take in become the draft of this one.
+      // Another chat is on screen: the messages the agent did not take in become the draft of this one; the phone's
+      // ones are sent now, as they would be with the chat open.
       const waiting = turn.queue.filter((item) => !item.delivered);
-      for (const item of waiting) {
-        item.row?.remove();
-        const at = owner.rows?.indexOf(item.row) ?? -1;
-        if (at >= 0) owner.rows.splice(at, 1);
+      dropRows(owner, waiting.map((item) => item.row).filter(Boolean));
+      const typed = waiting.filter((item) => !item.remote);
+      const phone = waiting.filter((item) => item.remote);
+      if (typed.length) (owner.drafts ??= {})[scope] = typed.map((item) => item.typed).filter(Boolean).join('\n');
+      if (phone.length && !turn.stopRequested) {
+        const next = { conversation: owner, text: phone.map((item) => item.typed).filter(Boolean).join('\n'), files: phone.flatMap((item) => item.files), model, provider, mode, codeMode: owner.codeMode ?? remote?.codeMode ?? agentMode.value };
+        setTimeout(() => { void submitPrompt({ noResume: true, literalText: true, fromMobile: true, remote: next }); }, 0);
       }
-      (owner.drafts ??= {})[mode === 'chat' ? 'chat' : 'code'] = waiting.map((item) => item.typed).filter(Boolean).join('\n');
     } else if (!turn.stopRequested) {
       // Finished while another chat was on screen: it gets a blue dot in the list.
       owner.unread = true;
-      window.showToast(`${owner.title}: reply finished`, { key: 'chat-done-' + turn.id, kind: 'info', duration: 4000 });
+      if (!remote) window.showToast(`${owner.title}: reply finished`, { key: 'chat-done-' + turn.id, kind: 'info', duration: 4000 });
     }
     renderConversations();
   }
@@ -3428,15 +3567,21 @@ async function submitPrompt(options) {
 sendMessage.addEventListener('click', submitPrompt);
 stopMessage.addEventListener('click', stopActiveTurn);
 function stopActiveTurn() {
-  if (!activeTurn || activeTurn.stopRequested) return;
-  activeTurn.stopRequested = true;
-  resolveApproval(false);
-  resolveQuestion(activeTurn, true);
-  stopMessage.disabled = true;
-  setChatStatus('');
-  if (activeTurn.waitingForCompaction) activeTurn.waitingForCompaction.abort();
-  else if (activeTurn.imageRetry) aiService.cancelImageRetry(activeTurn.id);
-  else aiService.cancelChat(activeTurn.id);
+  stopTurn(activeTurn);
+}
+// Also for a reply in a chat that is not on screen (stopped from the phone).
+function stopTurn(turn) {
+  if (!turn || turn.stopRequested) return;
+  turn.stopRequested = true;
+  resolveApproval(false, turn);
+  resolveQuestion(turn, true);
+  if (turn === activeTurn) {
+    stopMessage.disabled = true;
+    setChatStatus('');
+  }
+  if (turn.waitingForCompaction) turn.waitingForCompaction.abort();
+  else if (turn.imageRetry) aiService.cancelImageRetry(turn.id);
+  else aiService.cancelChat(turn.id);
 }
 promptField.addEventListener('input', updateComposer);
 promptField.addEventListener('keydown', (event) => {

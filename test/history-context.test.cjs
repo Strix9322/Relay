@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { describeHistory, earlierFacts, continuity } = require('../src/main/history-context.cjs');
+const { describeHistory, earlierFacts, continuity, withAuthors } = require('../src/main/history-context.cjs');
 
 const usage = { input: 574041, cached: 524160, output: 11530, seconds: 275, steps: 16 };
 
@@ -31,6 +31,21 @@ test('earlierFacts lists only messages that have facts', () => {
   const text = earlierFacts([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b', model: 'm', usage }]);
   assert.match(text, /#2 \[m \| tokens:/);
   assert.equal(earlierFacts([{ role: 'user', content: 'a' }]), '');
+});
+
+test('each reply is marked with the model that wrote it, outside the reply itself', () => {
+  const history = [
+    { role: 'user', content: 'a' },
+    { role: 'assistant', content: 'b', model: 'gpt-6.3-astra', provider: 'codex' },
+    { role: 'user', content: 'c' },
+    { role: 'assistant', content: 'd', model: 'claude-opus-5-6', provider: 'claude' },
+    { role: 'user', content: 'e' },
+  ];
+  const marked = withAuthors(history);
+  assert.deepEqual(marked.map((message) => message.content), ['a', 'b',
+    '[Relay: the reply above was written by gpt-6.3-astra via codex.]\n\nc', 'd',
+    '[Relay: the reply above was written by claude-opus-5-6 via claude.]\n\ne']);
+  assert.equal(history[2].content, 'c'); // the transcript itself is not changed
 });
 
 test('the continuity note tells the model not to hunt on disk', () => {

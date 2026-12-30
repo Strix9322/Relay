@@ -1136,6 +1136,7 @@ async function refreshProviders(force = false) {
     if (agent.id !== 'codex' || agent.models?.length) catalogs.set(agent.id, (agent.models || []).filter(model => !model.locked).map(model => model.id));
     for (const model of agent.models ?? []) agentModelNames.set(agent.id + ':' + model.id, !model.displayName || /^[a-z0-9][a-z0-9._:/-]*$/.test(model.displayName) ? prettyRemote(model.id) : model.displayName);
   }
+  document.dispatchEvent(new CustomEvent('relay:model-names'));
   lockedProviders = agents.filter((agent) => agent.enabled && agent.available && !agent.authenticated && !agent.launchable).map((agent) => agent.id);
   connectedProviders = [
     ...agents.filter((agent) => agent.enabled && agent.available && (agent.authenticated || agent.launchable)).map((agent) => agent.id),

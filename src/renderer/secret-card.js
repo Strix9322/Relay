@@ -1,4 +1,4 @@
-// The private card an agent's request for a GitHub token opens above the composer. The value goes straight to Relay's
+// The private card an agent's request for a GitHub token puts in its reply. The value goes straight to Relay's
 // encrypted store: the model, the chat and its history only ever learn whether a token was saved.
 (() => {
   const tokenPage = 'https://github.com/settings/personal-access-tokens/new';
@@ -66,7 +66,10 @@
       }
     };
     input.addEventListener('input', () => { save.disabled = !input.value.trim(); });
-    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void submit(); } });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); void submit(); }
+      if (event.key === 'Escape') { event.preventDefault(); onDecline(); }
+    });
     save.addEventListener('click', submit);
     foot.append(decline, save);
     return [head, why, field, note, foot];

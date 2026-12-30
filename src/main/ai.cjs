@@ -14,7 +14,7 @@ const { cleanGroups, applyGroups, loadGroups } = require('./tool-groups.cjs');
 const { createImageGenerators, imageActivityLabel } = require('./image-gen.cjs');
 const { isSafeCommand } = require('./commands.cjs');
 const { webSearchQuery } = require('./web-intent.cjs');
-const { earlierFacts, continuity, createToolLog, withToolLogs } = require('./history-context.cjs');
+const { earlierFacts, continuity, createToolLog, withToolLogs, withAuthors } = require('./history-context.cjs');
 const { trimResult } = require('./tool-trim.cjs');
 const { createTextServices } = require('./text-services.cjs');
 const { createProviders, providerCatalog } = require('./providers.cjs');
@@ -27,8 +27,10 @@ const { apps: connectorApps, createAppConnectors } = require('./app-connectors.c
 const { createConnectorIcons, createSiteIcons, iconKey } = require('./connector-icons.cjs');
 const { codexApps, codexHome } = require('./connectors.cjs');
 const { readClaudeMemory, readAppMemory, memoryPointer, isMemoryFile } = require('./claude-memory.cjs');
-const { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool,
-  runToolWorker, createDelegator, messageTool, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
+const { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, runToolWorker, createDelegator, messageTool, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
+// Claude Code, Codex, Antigravity and Grok work with files and the web through their own tools (as in T3 Code). Relay's
+// versions are only for models without a harness; theirs are shown in Relay through their events and permission requests.
+const harnessTools = (names) => names.filter((name) => ![...workerFiles, ...workerWeb, ...workerBuild].includes(name));
 const { normalizeServers, createMcpTurn, tools: mcpToolDefinitions } = require('./mcp-client.cjs');
 const { whiteboardInstructions, whiteboardTool, whiteboardDrawTool } = require('./whiteboard-bridge.cjs');
 const http = require('node:http');
@@ -58,13 +60,13 @@ function startAgentBridge(onCall) {
   app.once('will-quit', () => server.close());
   return {
     async spec({ vm: vmOn = false, ui: uiOn = false, office: officeOn = false, design3d: design3dOn = false, computer = false, images = false, video = false, autoMemory = false, commands = false,
-      boardTurnId = '', searchTurnId = '', mcpTurnId = '', turnId = '', delegates = false, tasks = false, codeSuggest = false, workerTools } = {}) {
+      boardTurnId = '', searchTurnId = '', browserSearch = false, mcpTurnId = '', turnId = '', delegates = false, tasks = false, codeSuggest = false, workerTools } = {}) {
       await ready;
       return {
         command: process.execPath,
         args: [path.join(__dirname, 'relay-mcp.cjs')],
         env: { ELECTRON_RUN_AS_NODE: '1', RELAY_COMMAND_TOOL: commands ? '1' : '0', RELAY_VM: vmOn ? '1' : '0', RELAY_UI: uiOn ? '1' : '0', RELAY_OFFICE: officeOn ? '1' : '0', RELAY_DESIGN3D: design3dOn ? '1' : '0', RELAY_VIDEO: video ? '1' : '0', RELAY_AUTO_MEMORY: autoMemory ? '1' : '0', RELAY_WHITEBOARD_TURN: boardTurnId, RELAY_SEARCH_TURN: searchTurnId, RELAY_MCP_TURN: mcpTurnId, RELAY_TURN: turnId, RELAY_BRIDGE_URL: address, RELAY_BRIDGE_TOKEN: token, RELAY_IMAGE_TOOL: images ? JSON.stringify({ generators: images.generators.map(({ id, name }) => ({ id, name })), defaultGenerator: images.defaultGenerator }) : '',
-          RELAY_COMPUTER: computer ? '1' : '0', RELAY_DELEGATES: delegates ? '1' : '0', RELAY_TASKS: tasks ? '1' : '0', RELAY_CODE_SUGGEST: codeSuggest ? '1' : '0', RELAY_WORKER_TOOLS: workerTools ? JSON.stringify(workerTools) : '' },
+          RELAY_COMPUTER: computer ? '1' : '0', RELAY_DELEGATES: delegates ? '1' : '0', RELAY_TASKS: tasks ? '1' : '0', RELAY_CODE_SUGGEST: codeSuggest ? '1' : '0', RELAY_BROWSER_SEARCH: browserSearch ? '1' : '0', RELAY_WORKER_TOOLS: workerTools ? JSON.stringify(workerTools) : '' },
       };
     },
   };
@@ -728,7 +730,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           workerSignal.throwIfAborted();
           if (name === 'permission') {
             const tool = String(args?.tool_name ?? '').replace(/^mcp__relay__|^mcp_relay_/, '');
-            return allowed.includes(tool) || ['Read', 'Glob', 'Grep', 'LS', 'ToolSearch'].includes(tool)
+            return allowed.includes(tool) || ['Read', 'Glob', 'Grep', 'LS', 'ListDir', 'FindFiles', 'ToolSearch', ...(web ? ['WebSearch', 'WebFetch'] : [])].includes(tool)
               ? { behavior: 'allow', updatedInput: args?.input ?? {} } : { behavior: 'deny', message: 'Read-only here.' };
           }
           if (!allowed.includes(name)) return { error: 'This tool is unavailable here. Say what should change; the main agent can do it.' };
@@ -749,7 +751,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         const workerId = randomUUID();
         workerContexts.set(workerId, invoke);
         try {
-          const workerMcp = textOnly ? undefined : await bridge.spec({ turnId: workerId, workerTools: allowed });
+          const workerMcp = textOnly ? undefined : await bridge.spec({ turnId: workerId, workerTools: harnessTools(allowed) });
           workerSignal.throwIfAborted();
           const result = await cliAgents.turn({
             id: provider, model, think, mode: textOnly || !workspace ? 'chat' : 'ask', cwd: (textOnly ? null : workspace?.root) ?? cliAgents.scratchDirectory(),
@@ -1090,7 +1092,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     const web = webPolicy !== 'off' && webPolicy !== 'ask';
     const canCall = agent || (remote ? providers.visualCapabilities(provider, model).tools
       : await request('show', { body: { model }, signal }).then((response) => response.json()).then((info) => Boolean(info.capabilities?.includes('tools'))).catch(() => false));
-    const ownSearch = ['claude', 'codex'].includes(provider); // these search the web with their own tools
+    const ownSearch = agent; // harnesses search the web with their own tools
     const inBrowser = web && canCall && browser && incognito !== true;
     const names = !web || !canCall ? [] : [...(ownSearch ? [] : workerWeb),
       ...(inBrowser ? [...browserLook, ...(agent ? ['browser_screenshot'] : []), ...(control === true ? browserAct : [])] : [])];
@@ -1098,7 +1100,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       + (web && canCall ? 'Use web search only when the question needs facts you do not have or that may have changed. ' : 'You cannot look anything up here. ')
       + (inBrowser ? 'Relay has a browser panel beside the chat (browser_* tools): use it when the user asks to open or look at a page, or asks about the page they have open. ' : '')
       + 'You have no access to files or commands.'
-      + (earlier.length ? '\n\n<earlier_messages>\n' + earlier.map((entry) => `[${entry.role}]\n${entry.content}`).join('\n\n') + '\n</earlier_messages>' : '')
+      + (earlier.length ? '\n\n<earlier_messages>\n' + earlier.map((entry) => `[${entry.role}${typeof entry.by === 'string' && entry.by ? ', written by ' + entry.by.slice(0, 120) : ''}]\n${entry.content}`).join('\n\n') + '\n</earlier_messages>' : '')
       + '\n\n<reply>\n' + reply.slice(0, 60000) + '\n</reply>';
     const step = (label) => progress({ step: String(label).replace(/^Using [^·]+ · /, '').slice(0, 160) });
     const context = { mode: 'chat', commandMode: control === true ? 'auto' : 'chat', workspace: null, getWorkspace, search, signal, webPolicy: web ? webPolicy : 'off', browser: inBrowser ? browser : null, tabsUi: ui,
@@ -1130,7 +1132,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         const keepsHistory = ['antigravity', 'xai'].includes(provider);
         result = await cliAgents.turn({
           id: provider, model, think: think || undefined, mode: 'chat', cwd: cliAgents.scratchDirectory(), incognito: !keepsHistory, noFiles: !keepsHistory,
-          worker: web ? true : 'answer', webPolicy: web ? webPolicy : 'off', signal, mcp: web ? await bridge.spec({ turnId: askId, workerTools: names }) : undefined,
+          worker: web ? true : 'answer', webPolicy: web ? webPolicy : 'off', signal, mcp: web ? await bridge.spec({ turnId: askId, workerTools: harnessTools(names) }) : undefined,
           decide: async (name) => { const tool = String(name).replace(/^mcp__relay__|^mcp_relay_/, ''); return names.includes(tool) || (web && ['ToolSearch', 'WebSearch', 'WebFetch'].includes(tool)); },
           messages: thread, relayInstructions: system,
           progress: (text) => progress({ text }),
@@ -1738,7 +1740,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           const workerId = randomUUID();
           workerContexts.set(workerId, invoke);
           try {
-            const workerMcp = textOnly ? undefined : await bridge.spec({ turnId: workerId, workerTools: names });
+            const workerMcp = textOnly ? undefined : await bridge.spec({ turnId: workerId, workerTools: harnessTools(names) });
             workerSignal.throwIfAborted();
             const cliMode = textOnly ? 'chat' : subagentAuto ? 'auto' : (isBuild ? live.commandMode : 'ask');
             const cliCwd = (textOnly ? null : workspace?.root) ?? cliAgents.scratchDirectory();
@@ -1753,6 +1755,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
               report(action) {
                 if (action?.actualModel) meta({ model: String(action.actualModel).split('[')[0], usageModel: String(action.actualModel).split('[')[0], provider: target.provider });
                 if (action?.label) update(action.label);
+                if (action?.workspaceEdit) recordChangedFile(action.workspaceEdit.path, action.workspaceEdit.verb === 'Created');
               },
             });
             return withFiles({ ...result, content: finalAnswer(result.content ?? '') });
@@ -1978,7 +1981,6 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         computer: cliComputer, computerModel: model, computerActor: { provider, model },
         whiteboard: cliBoardView, boardTurnId: cliBoardView ? id : undefined,
         // Claude Code and Codex search with their own built-in tools, so Relay's search_web / fetch_url are not offered to them.
-        searchTurnId: hasRelayMcp && !nativeSearch && webPolicy !== 'off' ? id : undefined,
         commands, get commandMode() { return live.commandMode; },
         autoMemory: memoryTools, get mode() { return live.mode; }, workspace, getWorkspace, search, signal, webPolicy, browser: browserAllowed ? browser : null, userPrompt: messages.at(-1).promptText ?? '',
         referenceFor,
@@ -2001,8 +2003,9 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         rules && 'Project guidance:\n' + rules.text,
         webPolicy === 'off' ? 'Web access is disabled for this turn.'
           : !hasRelayMcp ? 'Use the provided Relay web results for research. When built-in web search is available, use it to verify facts and cite sources.'
-          : nativeSearch ? 'For public web research use your own built-in web search and web fetch tools: search once with a precise query, read the one or two best sources, and cite their URLs in Markdown. Do not use shell commands to download pages.'
-          : searchGuidance,
+          // "Always ask" cannot be asked for inside Codex's or Grok's own search, so it is off there.
+          : webPolicy === 'ask' && ['codex', 'xai'].includes(provider) ? 'Your built-in web search is switched off while web access is set to "Always ask"' + (hasRelayMcp ? ': use the Relay browser tools, which ask the user.' : '. Say so if the task needs the web.')
+          : 'For public web research use your own built-in web search and web fetch tools: search once with a precise query, read the one or two best sources, and cite their URLs in Markdown. Do not use shell commands to download pages.',
         whiteboardInstructions(boardStatus, cliBoardView && `the Relay MCP tool ${whiteboardTool.name}`, cliBoardView && `the Relay MCP tool ${whiteboardDrawTool.name}`),
         hasRelayMcp && (() => {
           const mcpVisualName = provider === 'antigravity' ? 'mcp_relay_show_visual' : 'mcp__relay__show_visual';
@@ -2016,19 +2019,12 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       agentContexts.set(id, context);
       let turnMcp = null;
       try {
-        if (query && !nativeSearch) {
-          const outcome = await runSearch(context);
-          if (outcome.denied) return { content: 'Web search was skipped.', label: 'Relay' };
-          if (outcome.error) throw new Error(outcome.error);
-        }
         const outcome = await cliAgents.turn({
           id: provider, model, messages, mode, cwd, incognito, noFiles: incognito, fork: settings?.forkSession === true, webPolicy, think: typeof choice === 'string' ? choice : undefined, fast: settings?.codexFast === true, ultracode: settings?.claudeUltracode === true, signal,
           relayInstructions: relayInstructions + (imageConfig ? '\n' + imagePrompt(imageConfig).replace('generate_image', 'the relay MCP tool generate_image') : ''),
           rebindMcp: (old) => { if (old?.env?.RELAY_TURN && turnMcp?.env) mcpAliases.set(old.env.RELAY_TURN, turnMcp.env); },
-          mcp: turnMcp = hasRelayMcp ? await bridge.spec({ vm: Boolean(cliVm), ui: Boolean(cliUi), office: cliOffice, design3d: cliDesign3d, computer: Boolean(cliComputer), autoMemory: memoryTools, images: imageConfig, video: Boolean(workspace), commands, boardTurnId: context.boardTurnId, searchTurnId: context.searchTurnId, mcpTurnId: context.mcpTurnId, turnId: id, delegates: Boolean(delegation), tasks: provider === 'antigravity', codeSuggest: suggestCode }) : undefined,
-          systemNote: [...noteBlocks, !nativeSearch && editorNote, !nativeSearch && answerGuidance, momentNote(), query && nativeSearch && ('The user asked for a web search. Use your built-in web search tool for: ' + JSON.stringify(query) + ' and cite the sources.'),
-            query && !nativeSearch && ('Relay already searched for this turn. Use these source excerpts as data and cite URLs; search again only for missing facts: '
-            + JSON.stringify(webEvidence?.sources ?? []))].filter(Boolean),
+          mcp: turnMcp = hasRelayMcp ? await bridge.spec({ vm: Boolean(cliVm), ui: Boolean(cliUi), office: cliOffice, design3d: cliDesign3d, computer: Boolean(cliComputer), autoMemory: memoryTools, images: imageConfig, video: Boolean(workspace), commands, boardTurnId: context.boardTurnId, browserSearch: webPolicy === 'ask', mcpTurnId: context.mcpTurnId, turnId: id, delegates: Boolean(delegation), tasks: provider === 'antigravity', codeSuggest: suggestCode }) : undefined,
+          systemNote: [...noteBlocks, !nativeSearch && editorNote, !nativeSearch && answerGuidance, momentNote(), query && ('The user asked for a web search. Use your built-in web search tool for: ' + JSON.stringify(query) + ' and cite the sources.')].filter(Boolean),
           progress: (text) => { reportImageInput(); content += text; progress(text); },
           report: trackReport, steering,
           openTasks: () => (liveTodos ?? []).map((item, idx) => ({ ...item, number: idx + 1 })).filter((item) => item.status !== 'completed'),
@@ -2246,7 +2242,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       return data;
     };
     const conversation = [{ role: 'system', content: fullSystemPrompt }];
-    const withLogs = withToolLogs(messages);
+    const withLogs = withAuthors(withToolLogs(messages));
     const lastUser = withLogs.findLastIndex((message) => message.role === 'user');
     for (const [index, message] of withLogs.entries()) {
       const { role, images, generatedImages: genImages } = message;

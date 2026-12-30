@@ -136,7 +136,13 @@ function tuckStep(row) {
     const summary = document.createElement('summary');
     summary.className = 'step-row step-group-summary';
     summary.innerHTML = '<i class="ph step-icon" aria-hidden="true"></i><span class="step-tool"></span><span class="step-target"></span><span class="step-group-count"></span><i class="ph ph-caret-down step-group-caret" aria-hidden="true"></i>';
-    summary.querySelector('.step-icon').classList.add(toolIcons[tool] ?? 'ph-plugs-connected');
+    // A connector shows its own logo here, as on its single rows.
+    const isConnector = run[0].classList.contains('connector-call') || globalThis.connectorNames?.has(tool);
+    if (isConnector && typeof connectorMark === 'function') {
+      const mark = connectorMark(tool);
+      mark.classList.add('step-icon');
+      summary.querySelector('.step-icon').replaceWith(mark);
+    } else summary.querySelector('.step-icon').classList.add(toolIcons[tool] ?? 'ph-plugs-connected');
     summary.querySelector('.step-tool').textContent = tool;
     const inner = document.createElement('div');
     inner.className = 'step-group-list';
@@ -241,6 +247,12 @@ function formatWorkDuration(ms) {
   return minutes ? minutes + 'm ' + (seconds % 60) + 's' : seconds + 's';
 }
 
+// JSON is laid out on lines; anything else stays as it came.
+function readableOutput(text) {
+  if (!/^\s*[[{]/.test(text)) return text;
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
+
 function updateConnectorCall(card, { status, input, output } = {}) {
   const statusEl = card.querySelector('summary > small');
   if (statusEl && status) statusEl.textContent = status;
@@ -257,30 +269,20 @@ function updateConnectorCall(card, { status, input, output } = {}) {
     return;
   }
   if (!body) {
-    body = document.createElement('div');
+    body = document.createElement('pre');
     body.className = 'connector-body';
     card.append(body);
   }
-  const sections = [];
-  if (hasInput) {
-    const sec = document.createElement('div');
-    sec.className = 'connector-section';
-    const heading = document.createElement('small');
-    heading.textContent = 'Query';
-    const pre = document.createElement('pre');
-    pre.textContent = card._connectorInput;
-    sec.append(heading, pre);
-    sections.push(sec);
+  // As in a terminal: what was asked on the first line, then what came back.
+  const nodes = [];
+  if (hasInput && card._connectorInput.trim() !== '{}') {
+    const asked = document.createElement('span');
+    asked.className = 'connector-input';
+    asked.textContent = '> ' + card._connectorInput + '\n';
+    nodes.push(asked);
   }
-  const res = document.createElement('div');
-  res.className = 'connector-section';
-  const resHeading = document.createElement('small');
-  resHeading.textContent = 'Result';
-  const resPre = document.createElement('pre');
-  resPre.textContent = hasOutput ? card._connectorOutput : (status === 'Running' ? 'Waiting for result…' : '(no returned content)');
-  res.append(resHeading, resPre);
-  sections.push(res);
-  body.replaceChildren(...sections);
+  nodes.push(hasOutput ? readableOutput(card._connectorOutput) : (status === 'Running' ? 'Waiting for result…' : '(no output)'));
+  body.replaceChildren(...nodes);
 }
 
 function connectorCallRow({ name, tool, toolTitle, status, input, output }) {

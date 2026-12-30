@@ -91,6 +91,26 @@ const mobileControls = (() => {
       void saveConversations();
     }else change(key==='reasoning'?thinkingLevel:settingsControls[key],value);
   }
+  // The options of a chat that is open on the phone only: they belong to that chat, so picking one changes nothing on the computer.
+  const levelsByModel=new Map();
+  function optionsFor(view,changed){
+    const key=view.provider+':'+view.model;
+    if(view.model&&!levelsByModel.has(key)){
+      levelsByModel.set(key,[]);
+      void levelsOf(view.provider,view.model).then(levels=>{levelsByModel.set(key,levels);if(levels.length)changed?.();}).catch(()=>levelsByModel.delete(key));
+    }
+    const items=[],levels=levelsByModel.get(key)??[];
+    if(levels.length)items.push({key:'reasoning',label:'Reasoning',value:startLevel(levels,view.model,effortFor(view.provider,view.model,view.chat)),
+      choices:levels.map(value=>({value,label:thinkingLabels[value]??value}))});
+    if(view.scope!=='chat')items.push({key:'access',label:'Access',value:view.codeMode,choices:choices(agentMode)});
+    return items;
+  }
+  function optionFor(view,name,value){
+    const item=optionsFor(view).find(o=>o.key===name);
+    if(!item?.choices.some(c=>c.value===value))throw Error();
+    if(name==='access')view.chat.codeMode=value;
+    else (view.chat.effort??={})[view.provider+':'+view.model]=value;
+  }
   const roots=new Map();
   function rootId(path){
     if(!roots.has(path))roots.set(path,crypto.randomUUID());
@@ -136,7 +156,7 @@ const mobileControls = (() => {
       stats,limit,greeting,providerLimits,
       quota:ring.hidden?null:{left:parseFloat(ring.style.getPropertyValue('--used')),label:ring.title}};
   }
-  return {state,options,option,folders,folder,settings,configure,root:()=>rootId(currentProject()),
+  return {state,options,option,optionsFor,optionFor,folders,folder,settings,configure,root:()=>rootId(currentProject()),
     autoResume:()=>byId('limit-banner')?.querySelector('.auto-resume')?.click(),
     open:key=>{if(!sections().some(b=>b.dataset.section===key))throw Error();openSettings(key);}};
 })();

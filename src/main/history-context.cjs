@@ -32,6 +32,24 @@ function clip(text, limit) {
   return text.length <= limit ? text : text.slice(0, Math.floor(limit * 0.7)) + '\n…[shortened]…\n' + text.slice(-Math.floor(limit * 0.3));
 }
 
+// For API and local models: every reply is followed by a note of which model wrote it, in front of the next message of
+// the user. Not inside the reply itself, or a model would start signing its own answers. The same text every turn, so
+// the provider's prompt cache keeps matching.
+function withAuthors(messages) {
+  let waiting = [];
+  return messages.map((message) => {
+    if (message.role === 'assistant') {
+      const name = message.model || message.label;
+      if (name && !message.compact) waiting.push(message.provider && message.provider !== name ? `${name} via ${message.provider}` : name);
+      return message;
+    }
+    if (message.role !== 'user' || !waiting.length) return message;
+    const note = `[Relay: the ${waiting.length > 1 ? 'replies above were' : 'reply above was'} written by ${[...new Set(waiting)].join(', ')}.]`;
+    waiting = [];
+    return { ...message, content: note + '\n\n' + message.content };
+  });
+}
+
 // Newest messages stay verbatim; older ones shrink until the transcript fits the budget. The first user
 // message (the original task) is always kept in a generous form.
 function describeHistory(history, { budget = 48000, recent = 6, middle = 1200 } = {}) {
@@ -130,6 +148,7 @@ function withToolLogs(messages, budget = 32000) {
 const describeToolLogs = (messages, budget = 32000) => toolBlock(messages.flatMap((message) => (Array.isArray(message.toolLog) ? message.toolLog.filter(validEntry) : [])), budget);
 
 const continuity = 'The conversation above is the user\'s ongoing work, possibly begun with another model. '
+  + 'A note from Relay, or the name that opens the bracket of an Assistant message, says which model wrote that reply. Replies by another model are not yours: do not claim its work as your own, and do not write such notes yourself. '
   + 'Treat the current request as a continuation of it: resolve words like "this", "it", "the task" and "that comparison" from the conversation, '
   + 'and use the figures in the bracketed notes (tokens, timings, models) as data. '
   + 'Do not search the disk, other apps or old session files to find out what the user means, and do not ask which task they mean unless the conversation truly leaves it open.';
@@ -141,4 +160,4 @@ function earlierFacts(messages, limit = 12) {
     + notes.map(({ index, note }) => `#${index + 1} ${note}`).join(' ') : '';
 }
 
-module.exports = { describeHistory, earlierFacts, continuity, createToolLog, withToolLogs, describeToolLogs };
+module.exports = { describeHistory, earlierFacts, withAuthors, continuity, createToolLog, withToolLogs, describeToolLogs };

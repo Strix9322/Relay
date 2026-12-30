@@ -1,5 +1,6 @@
 // The desktop remains the source of truth. Never let a delayed phone action
 // change a different conversation or send with a different model or mode.
+// The phone has its own open chat: opening or starting one there never moves anything on the computer.
 (() => {
   const bridge = window.relayMobile;
   if (!bridge) return;
@@ -9,7 +10,35 @@
   const privateView = () => incognitoActive || currentConversation.incognito;
   const mode = () => (composer.dataset.mode === 'chat' ? 'chat' : agentMode.value);
   const imageMode=()=>window.relayImageMode?.active()?window.relayImageMode.state:null;
-  const context = () => JSON.stringify([imageMode()?.generator,selectedProvider, selectedModel, mode(),controls?.root(),controls?.options().map(o=>o.value)]);
+  // The chat the phone picked; until it picks one, it shows the one on the computer.
+  let picked = null;
+  const unsent = new WeakSet();   // started on the phone, nothing written in it yet
+  const openChat = () => picked && !picked.incognito && (unsent.has(picked) || conversations.includes(picked)) ? picked : currentConversation;
+  function view() {
+    const chat = openChat();
+    if (chat === currentConversation) {
+      return { chat, shown: true, history: currentHistory(), turn: activeTurn, model: selectedModel, provider: selectedProvider, mode: mode(), scope: composer.dataset.mode };
+    }
+    const scope = chat.mode ?? (chat.chatMessages?.length && !chat.messages?.length ? 'chat' : 'code');
+    const model = chat.assignedModel ?? rememberedModel(chat) ?? { provider: selectedProvider, model: selectedModel };
+    const codeMode = chat.codeMode ?? settingsControls['default-code-mode'].value;
+    return { chat, shown: false, history: (scope === 'chat' ? chat.chatMessages : chat.messages) ?? [], turn: chat.turn ?? null,
+      model: model.model, provider: model.provider, scope, codeMode, mode: scope === 'chat' ? 'chat' : codeMode };
+  }
+  const optionsOf = (v) => v.shown ? controls?.options() : controls?.optionsFor(v, () => snapshot());
+  const context = (v = view()) => JSON.stringify([v.shown ? imageMode()?.generator : undefined, v.provider, v.model, v.mode, controls?.root(), optionsOf(v)?.map((o) => o.value)]);
+  function startChat(request, from) {
+    if (picked && unsent.has(picked) && !conversations.includes(picked)) return picked;
+    picked = { title: defaultTitle, updatedAt: Date.now(), mode: 'code', codeMode: from.shown ? agentMode.value : from.codeMode, originDevice: { kind: 'phone', name: request.device || 'Phone' } };
+    if (from.model) picked.assignedModel = { provider: from.provider, model: from.model };
+    unsent.add(picked);
+    return picked;
+  }
+  function remember(chat) {
+    if (!conversations.includes(chat)) return;
+    if (typeof dirtyConversations !== 'undefined') dirtyConversations.add(chat);
+    if (typeof saveConversations === 'function') void saveConversations();
+  }
   const error = (message) => bridge.publish({ error: message });
   window.relayMobileNotice = (message) => error(message);
   const locked = () =>
@@ -160,8 +189,8 @@
     if (!diff.hunks) return ['Before', String(diff.before ?? ''), 'After', String(diff.after ?? '')].join(NL).slice(0, 4000);
     return diff.hunks.map((hunk) => ['@@ -' + hunk.oldStart + ',' + hunk.oldLines + ' +' + hunk.newStart + ',' + hunk.newLines + ' @@', ...hunk.lines].join(NL)).join(NL).slice(0, 4000);
   }
-  function approvalState() {
-    const a = activeTurn?.approval;
+  function approvalState(turn) {
+    const a = turn?.approval;
     if (!a?.id) return undefined;
     return {
       id: String(a.id),
@@ -172,8 +201,8 @@
       diff: diffText(a.diff),
     };
   }
-  function questionState() {
-    const q = activeTurn?.question;
+  function questionState(turn) {
+    const q = turn?.question;
     if (!q?.id || !Array.isArray(q.questions)) return undefined;
     // A secret is only typed on the computer: the phone says so and can let the agent go on without it.
     if (q.secret) return { id: String(q.id), questions: [{ question: 'A GitHub token is needed. Enter it on the computer, in the card above the message box.', multi: false, options: [{ label: 'Continue without it', description: '' }] }] };
@@ -235,8 +264,8 @@
     return entry;
   }
   // The helpers of the chat (the subagents dock of the computer): who works on what, and what came back.
-  function agentList() {
-    const list = [...(currentConversation?.agents?.values() ?? currentConversation?.subagents ?? [])].slice(-20);
+  function agentList(chat) {
+    const list = [...(chat?.agents?.values() ?? chat?.subagents ?? [])].slice(-20);
     if (!list.length) return undefined;
     return list.map((a) => {
       const running = a.status === 'queued' || a.status === 'running';
@@ -249,8 +278,8 @@
     });
   }
   let sentAgents;
-  function tasksList() {
-    const items = currentConversation?.todos;
+  function tasksList(chat) {
+    const items = chat?.todos;
     if (!Array.isArray(items) || !items.length) return undefined;
     return items.slice(0, 30).map((t) => ({
       text: String(t.status === 'in_progress' && t.active ? t.active : t.content || '').slice(0, 200),
@@ -263,7 +292,7 @@
     if (full || withVisuals) sentVisuals = shown.length;
     const phase =
       turn.workLabel || turn.activityCurrent?.textContent || (turn.reply ? 'Writing…' : 'Thinking…');
-    const tasks = tasksList();
+    const tasks = tasksList(turn.owner ?? openChat());
     const imageProgress = Array.from(turn.response?.row?.querySelectorAll('.image-progress') || [])
       .filter((c) => c.dataset.done !== 'failed')
       .map((c) => {
@@ -300,8 +329,8 @@
     if (timer || !turn) return;
     timer = setTimeout(() => {
       timer = null;
-      if (Date.now() - lastRead > 6000 || privateView() || currentConversation !== owner) return;
-      if (turn !== activeTurn || JSON.stringify(agentList()) !== sentAgents) { snapshot(); return; }
+      if (Date.now() - lastRead > 6000 || privateView() || openChat() !== owner) return;
+      if (turn !== view().turn || JSON.stringify(agentList(owner)) !== sentAgents) { snapshot(); return; }
       const update = live(turn, false);
       const signature = JSON.stringify(update);
       if (signature !== lastLive) {
@@ -312,14 +341,15 @@
     }, 180);
   }
   function snapshot() {
-    const history = currentHistory();
-    const recent = controls ? mobileFiles.recent() : history.slice(-40);
+    const v = view();
+    const { chat, history, turn } = v;
+    const recent = controls ? mobileFiles.recent(chat) : history.slice(-40);
     const start = history.length - recent.length;
     const rows = [];
     let lastModel = null;
     for (let i = 0; i < recent.length; i++) {
       const m = recent[i];
-      if (activeTurn?.resumeMessage && m === activeTurn.resumeMessage) continue;
+      if (turn?.resumeMessage && m === turn.resumeMessage) continue;
       if (m.compact) {
         if (m.note || m.compactNote) rows.push({ role: 'compact', key: 'compact-' + (start + i), note: String(m.note || m.compactNote || '') });
         continue;
@@ -344,20 +374,20 @@
       const r = row(m);
       if (r.text || r.work || r.files || r.stats || r.cards || r.visuals || r.widgets) rows.push(r);
     }
-    if (activeTurn) {
-      if (activeTurn.outgoing && !activeTurn.outgoing.silent && !history.includes(activeTurn.outgoing))
-        rows.push(row(activeTurn.outgoing));
-      else if (!activeTurn.outgoing && pendingText.has(activeTurn))
-        rows.push({ role: 'user', text: pendingText.get(activeTurn) });
+    if (turn) {
+      if (turn.outgoing && !turn.outgoing.silent && !history.includes(turn.outgoing))
+        rows.push(row(turn.outgoing));
+      else if (!turn.outgoing && pendingText.has(turn))
+        rows.push({ role: 'user', text: pendingText.get(turn) });
       // Messages sent while the answer is being written (not yet part of the history) stand under the message, above the working row (the live row stays last).
-      for (const item of activeTurn.queue ?? []) rows.push({ role: 'user', key: 'queued-' + item.token, text: item.typed || item.text, queued: true });
-      rows.push(live(activeTurn));
-      follow(activeTurn, currentConversation);
+      for (const item of turn.queue ?? []) rows.push({ role: 'user', key: 'queued-' + item.token, text: item.typed || item.text, queued: true });
+      rows.push(live(turn));
+      follow(turn, chat);
     } else {
-      const tasks = tasksList();
+      const tasks = tasksList(chat);
       if (tasks) {
         const assistantRows = rows.filter((r) => r.role === 'assistant');
-        const idx = currentConversation?.todoRowIndex;
+        const idx = chat.todoRowIndex;
         const target =
           Number.isInteger(idx) && idx >= 0 && idx < assistantRows.length
             ? assistantRows[idx]
@@ -365,23 +395,26 @@
         if (target) target.tasks = tasks;
       }
     }
-    const agents = agentList();
+    const agents = agentList(chat);
     sentAgents = JSON.stringify(agents);
+    const image = v.shown ? imageMode() : null;
     bridge.publish({
       agents,
-      session: id(currentConversation),
-      title: currentConversation.title,
-      model: selectedModel,
-      ...mark(selectedModel, selectedProvider),
+      session: id(chat),
+      title: chat.title,
+      model: v.model,
+      ...mark(v.model, v.provider),
       theme: typeof document === 'undefined' ? 'relay' : document.documentElement.dataset.theme,
-      provider: selectedProvider,
-      imageModel:imageMode()?.generator,imageName:imageMode()?.name,...controls?.state(), mode: mode(),
-      context: context(),
-      busy: Boolean(activeTurn),
-      turn: activeTurn?.id,
-      approval: approvalState(),
-      question: questionState(),
-      ...(controls && { earlier: mobileFiles.hasEarlier() }),
+      provider: v.provider,
+      imageModel: image?.generator, imageName: image?.name, ...controls?.state(), mode: v.mode,
+      // The statistics and limit notes of the computer belong to the chat it shows.
+      ...(!v.shown && controls && { options: optionsOf(v), stats: [], limit: null, providerLimits: null, quota: null }),
+      context: context(v),
+      busy: Boolean(turn),
+      turn: turn?.id,
+      approval: approvalState(turn),
+      question: questionState(turn),
+      ...(controls && { earlier: mobileFiles.hasEarlier(chat) }),
       rows,
     });
   }
@@ -409,6 +442,41 @@
     } catch (e) { result = failed(String(e?.message ?? e).slice(0, 300)); }
     if (JSON.stringify(result).length > 400000) result = failed('The answer is too large for the phone.');
     bridge.publish({ widgetCall: { rid: request.rid, result } });
+  }
+  const PHONE_NOTE = '[Context: sent from Relay Mobile. Do not mention the phone or mobile unless relevant. ' +
+    'Only use file/image sharing tools when you actually want to send a file or image to the user; merely mentioning a file path in text will not attach it.]';
+  // A message to a chat the computer does not show: it goes out on its own, past the computer's message box.
+  function sendAway(v, request, findReply) {
+    const fail = (message) => { error(message); return false; };
+    if (request.context !== context(v)) return fail('Zmieniono model lub tryb. Sprawdź ustawienia i wyślij ponownie.');
+    if (!v.model) return fail('Wybierz model przed wysłaniem wiadomości.');
+    if (window.relayCurrentLimitHit?.(v.provider, v.model)) return fail('Ten model osiągnął limit. Przełącz model lub poczekaj na reset.');
+    let reply = null;
+    if (request.reply) {
+      const target = findReply(request.reply);
+      if (!target) return fail('Odpowiedź nie jest już dostępna.');
+      const text = String(target.content || '');
+      reply = { text: text.slice(0, 1600), preview: text.slice(0, 160) };
+    }
+    let files = [];
+    try {
+      files = (request.files ?? []).map((f) => new File([f.bytes], f.name, { type: f.mime }));
+      if (files.length) checkAttachmentLimits(files);
+    } catch (e) { return fail(e?.message || 'Nieprawidłowy załącznik.'); }
+    for (const part of (Array.isArray(request.spoken) ? request.spoken : [])) window.relaySpoken?.remember(part);
+    if (v.turn) {
+      if (v.turn.imageRetry || v.turn.imageFlow) return fail('Poczekaj na zakończenie bieżącej odpowiedzi.');
+      void queueRemote(v.turn, { text: request.text, files });
+      return true;
+    }
+    v.chat.mode ??= v.scope;
+    v.chat.codeMode ??= v.codeMode;
+    void submitPrompt({ noResume: true, literalText: true, fromMobile: true,
+      remote: { conversation: v.chat, text: request.text, files, model: v.model, provider: v.provider, mode: v.mode, codeMode: v.codeMode, reply, hidden: PHONE_NOTE },
+    }).catch(() => error('Nie udało się wysłać wiadomości.'));
+    if (!v.chat.turn) return fail('Nie udało się rozpocząć odpowiedzi na komputerze.');
+    pendingText.set(v.chat.turn, request.text);
+    return true;
   }
   window.relayApp?.deviceName?.().then(name => { window.relayDesktopName = name; }).catch(() => {});
 
@@ -463,24 +531,14 @@
       });
     if (type === 'sessions') return publishSessions();
     if (type === 'new') {
-      if (typeof window !== 'undefined' && typeof window.relayTabs?.open === 'function') {
-        const previous = currentConversation;
-        window.relayTabs.open('code');
-        if (currentConversation === previous) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
-      } else {
-        const target = { title: defaultTitle, updatedAt: Date.now(), mode: 'code' };
-        selectConversation(target);
-        if (currentConversation !== target) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
-      }
-      currentConversation.originDevice = { kind: 'phone', name: request.device || 'Phone' };
+      startChat(request, view());
       return snapshot();
     }
     if (type === 'select') {
       const target = conversations.find((entry) => visible(entry) && id(entry) === request.target);
       if (!target) return error('Sesja już nie istnieje.');
-      selectConversation(target);
-      if (currentConversation !== target) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
-      if (controls) mobileFiles.forget();
+      picked = target;
+      if (controls) mobileFiles.forget(target);
       return snapshot();
     }
     if (type === 'delete') {
@@ -492,6 +550,7 @@
       if (typeof deleteConversation !== 'function') return error('Usuwanie czatów jest niedostępne.');
       const openTab = window.relayTabs?.model?.tabs?.find((t) => t.conv === target);
       deleteConversation(target);
+      if (picked === target) picked = null;
       if (openTab && window.relayTabs?.model?.tabs?.length > 1) {
         try { window.relayTabs.close(openTab.id); } catch {}
       }
@@ -511,28 +570,21 @@
       return snapshot();
     }
     // A chat opened with "+" on the phone does not exist here yet: it is made now, with the first message.
-    // As on the computer, the chat that is answering keeps going in its own tab while the new one starts.
     if (type === 'send' && session === '__new__') {
-      const previous = currentConversation;
-      if (typeof window !== 'undefined' && typeof window.relayTabs?.open === 'function') {
-        window.relayTabs.open('code');
-      } else {
-        const target = { title: defaultTitle, updatedAt: Date.now(), mode: 'code' };
-        selectConversation(target);
-      }
-      if (currentConversation === previous) return error('Poczekaj na zakończenie przygotowania odpowiedzi.');
-      currentConversation.originDevice = { kind: 'phone', name: request.device || 'Phone' };
-      session = id(currentConversation);
+      session = id(startChat(request, view()));
       request = { ...request, session, context: context() };
     }
-    if (session !== id(currentConversation)) return error('Zmieniono sesję na komputerze. Spróbuj ponownie.');
+    let v = view();
+    if (session !== id(v.chat)) return error('Zmieniono sesję na komputerze. Spróbuj ponownie.');
+    // Writing or deciding something in a chat keeps the phone on it, whatever the computer opens next.
+    if (['send', 'stop', 'approve', 'answer', 'model', 'option'].includes(type)) picked = v.chat;
     if (type === 'widget') return widgetRequest(request);
     if (type === 'earlier') {
-      mobileFiles.showEarlier();
+      mobileFiles.showEarlier(v.chat);
       return snapshot();
     }
     if (type === 'agentStop' || type === 'agentMessage') {
-      const owner = currentConversation;
+      const owner = v.chat;
       const agent = owner.agents?.get(request.key);
       if (!agent) return error('That subagent is no longer in this chat.');
       if (type === 'agentStop') {
@@ -544,18 +596,21 @@
       window.expectSubagent?.(agent.id, owner, request.text);
       void window.relayAI.messageSubagent({ id: agent.id, message: request.text, record: window.subagentRecord?.(agent), mode: chatMode, webPolicy: chatMode === 'code' ? document.getElementById('code-web')?.value : undefined })
         .then((result) => { if (result?.error) error(result.error); }, (failure) => error(String(failure?.message ?? failure)))
-        .finally(() => { window.expectSubagent?.(agent.id, null); if (currentConversation === owner) snapshot(); });
+        .finally(() => { window.expectSubagent?.(agent.id, null); if (openChat() === owner) snapshot(); });
       return snapshot();
     }
     if(type==='download'||type==='thumbnail'){
-      const owner=currentConversation,root=currentProject();
+      const owner=v.chat,root=currentProject();
       try{
-        const file=await mobileFiles.read(request.key,request.offset||0,type==='thumbnail');
-        if(privateView()||currentConversation!==owner||root!==currentProject())throw Error();
+        const file=await mobileFiles.read(request.key,request.offset||0,type==='thumbnail',owner);
+        if(privateView()||openChat()!==owner||root!==currentProject())throw Error();
         return bridge.publish({file,session});
       }catch{return bridge.publish({file:{id:request.key,failed:true,offset:request.offset,preview:type==='thumbnail'},session});}
     }
-    const findReply=key=>mobileFiles.recent().find(m=>m.role==='assistant'&&!m.silent&&!m.compact&&mobileFiles.key(m)===key);
+    const findReply=key=>mobileFiles.recent(v.chat).find(m=>m.role==='assistant'&&!m.silent&&!m.compact&&mobileFiles.key(m)===key);
+    // These rework the chat on the computer's screen, so they are not done from the phone to another one.
+    if(!v.shown&&['branch','regenerate','resume','folder','autoResume','openSettings'].includes(type))
+      return error('Ten czat nie jest otwarty na komputerze. Otwórz go tam, żeby to zrobić.');
     if(type==='branch'){
       const message=findReply(request.key);
       const row=message&&Array.from(chatLog.children).find(r=>assistantMessagesByRow.get(r)===message);
@@ -586,8 +641,10 @@
     }
     if(type==='option'||type==='setting'){
       if(request.context!==context())return error('Ustawienia zmieniły się na komputerze. Spróbuj ponownie.');
-      if(type==='option') controls.option(request.key,request.value);
-      else {
+      if(type==='option'){
+        if(v.shown) controls.option(request.key,request.value);
+        else { controls.optionFor(v,request.key,request.value); remember(v.chat); }
+      } else {
         await controls.configure(request.key,request.value);
         const settings=await controls.settings(false);
         if(privateView())return locked();
@@ -598,18 +655,23 @@
       if(privateView())return locked();
     } else if (type === 'model') {
       if (!available(provider, model)) return error('Model jest teraz niedostępny.');
-      window.setChatTab?.('chat');
-      if(imageMode())window.relayImageMode.exit();
-      chooseModel(model, provider);
+      if (v.shown) {
+        if(imageMode())window.relayImageMode.exit();
+        chooseModel(model, provider);
+      } else {
+        if (provider === 'openrouter' && openrouterInfo[model]?.kind === 'image') return error('Modele obrazów działają w czacie otwartym na komputerze.');
+        v.chat.assignedModel = { provider, model };
+        remember(v.chat);
+      }
     } else if (type === 'stop') {
-      if (activeTurn && request.turn === activeTurn.id) stopActiveTurn();
+      if (v.turn && request.turn === v.turn.id) stopTurn(v.turn);
     } else if (type === 'approve') {
-      const pending = activeTurn?.approval;
+      const pending = v.turn?.approval;
       if (!pending || String(pending.id) !== request.id) return error('Nic nie czeka teraz na zatwierdzenie.');
-      if (pending.kind === 'code-mode' && request.allowed) activeTurn.continueInCode = true;
-      resolveApproval(request.allowed === true, activeTurn);
+      if (pending.kind === 'code-mode' && request.allowed) v.turn.continueInCode = true;
+      resolveApproval(request.allowed === true, v.turn);
     } else if (type === 'answer') {
-      const turn = activeTurn;
+      const turn = v.turn;
       const pending = turn?.question;
       if (!pending || String(pending.id) !== request.id) return error('Nic nie czeka teraz na odpowiedź.');
       if (request.skipped) resolveQuestion(turn, true);
@@ -629,6 +691,9 @@
       if (activeTurn || typeof resumeInterrupted !== 'function' || !resumeInterrupted()) {
         return error('Nie można teraz wznowić odpowiedzi.');
       }
+    } else if (type === 'send' && !v.shown) {
+      if (!sendAway(v, request, findReply)) return;
+      bridge.publish({ sent: true, session });
     } else if (type === 'send'||type==='regenerate') {
       if (request.context !== context())
         return error('Zmieniono model lub tryb. Sprawdź ustawienia i wyślij ponownie.');
@@ -683,9 +748,7 @@
         return snapshot();
       }
       if (type === 'send' && !queuing) {
-        hiddenForNext =
-          '[Context: sent from Relay Mobile. Do not mention the phone or mobile unless relevant. ' +
-          'Only use file/image sharing tools when you actually want to send a file or image to the user; merely mentioning a file path in text will not attach it.]';
+        hiddenForNext = PHONE_NOTE;
       }
       for (const part of (Array.isArray(request.spoken) ? request.spoken : [])) window.relaySpoken?.remember(part);
       void submitPrompt({ noResume: true, literalText: true, fromMobile: type === 'send' }).catch(() =>

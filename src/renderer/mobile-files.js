@@ -12,11 +12,13 @@ const mobileFiles=(()=>{
  const INLINE=/\.(?:json|txt|md|html?|css|js|jsx|ts|tsx|py|sh|c|cpp|cjs|mjs|toml|cs|php|rb|swift|lua|vue|scss|sass|ini|ps1|bat|cmd|bash|hpp|h|cc|log|rs|go|java|kt|sql|ya?ml|xml)$/i;
  // How much of a chat the phone is given; it asks for more ("Load earlier turns").
  const START=40,windows=new WeakMap();
- const size=()=>windows.get(currentConversation)??START;
- const recent=()=>currentHistory().slice(-size());
- const showEarlier=()=>windows.set(currentConversation,Math.min(600,size()+START));
- const forget=()=>windows.delete(currentConversation);
- const hasEarlier=()=>size()<600&&currentHistory().length>size();
+ // The phone may be on another chat than the computer: that one is passed in.
+ const historyOf=chat=>chat===currentConversation?currentHistory():((chat.mode==='chat'||!chat.mode&&chat.chatMessages?.length&&!chat.messages?.length)?chat.chatMessages:chat.messages)??[];
+ const size=chat=>windows.get(chat)??START;
+ const recent=(chat=currentConversation)=>historyOf(chat).slice(-size(chat));
+ const showEarlier=(chat=currentConversation)=>windows.set(chat,Math.min(600,size(chat)+START));
+ const forget=(chat=currentConversation)=>windows.delete(chat);
+ const hasEarlier=(chat=currentConversation)=>size(chat)<600&&historyOf(chat).length>size(chat);
  const samePath=path=>String(path).replaceAll('\\','/').toLowerCase();
  // The files of a reply that are not on its saved lists: attached videos and whatever the text links to, as the chat on
  // the computer shows them. The same objects for the same paths, so their handles stay.
@@ -101,8 +103,8 @@ const mobileFiles=(()=>{
   return posters.get(path);
  }
  let cached,release;
- async function read(id,offset,thumb){
-  const item=recent().filter(m=>!m.silent&&!m.compact).flatMap(list).find(f=>f.id===id);
+ async function read(id,offset,thumb,chat){
+  const item=recent(chat).filter(m=>!m.silent&&!m.compact).flatMap(list).find(f=>f.id===id);
   if(!item||thumb&&!item.image&&!item.video)throw Error();
   if(thumb&&item.video)return {id,...await poster(item.path)};
   const root=currentProject();
@@ -138,5 +140,5 @@ const mobileFiles=(()=>{
   const paths=linked(message).map(source=>samePath(source.path));
   return paths.length?list(message).filter(f=>f.path&&paths.some(path=>path===samePath(f.path)||path.endsWith('/'+samePath(f.path)))).map(f=>({id:f.id,name:f.name,path:samePath(f.path)})):[];
  };
- return {key,read,recent,showEarlier,forget,hasEarlier,links,cards:message=>list(message).filter(f=>!f.inline).map(({id,name,image,video,source})=>({id,name,image,...(video&&{video}),...(Number.isFinite(source?.size)?{size:source.size}:{})}))};
+ return {key,read,historyOf,recent,showEarlier,forget,hasEarlier,links,cards:message=>list(message).filter(f=>!f.inline).map(({id,name,image,video,source})=>({id,name,image,...(video&&{video}),...(Number.isFinite(source?.size)?{size:source.size}:{})}))};
 })();

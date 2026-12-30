@@ -98,6 +98,8 @@ export function useRelay(input) {
     freshBase.current = liveChat?.session ?? null;
     freshRef.current = true;
     setFresh(true);
+    // The computer makes the chat for the phone alone, so a model or option picked before the first message is its own.
+    if (socket.current?.ws.readyState === 1 && liveChat?.session) socket.current.send({ type: 'new', session: liveChat.session });
   }, [liveChat?.session]);
   const endFresh = useCallback(() => {
     freshRef.current = false;
@@ -246,6 +248,10 @@ export function useRelay(input) {
         else if(msg.folders)setFolders(msg.folders);
         else if(msg.favorite)setModels(prev=>prev?.map(m=>m.provider===msg.favorite.provider&&m.model===msg.favorite.model?{...m,favorite:msg.favorite.enabled}:m));
         else if (msg.sent) {
+          if(freshRef.current){
+            writeDraft(NEW_SESSION, '');
+            setAttachments(prev=>({...prev,[NEW_SESSION]:[]}));
+          }
           setReplies(prev=>({...prev,[msg.session]:null}));
           setAttachments(prev=>({...prev,[msg.session]:[]}));
           setPending(false);
@@ -271,8 +277,10 @@ export function useRelay(input) {
           if (freshRef.current && msg.session !== freshBase.current) {
             freshRef.current = false;
             setFresh(false);
+            // Anything typed or attached meanwhile moves along (what was sent has been cleared already).
+            writeDraft(msg.session, drafts.get(NEW_SESSION) || '');
             writeDraft(NEW_SESSION, '');
-            setAttachments((prev) => ({ ...prev, [NEW_SESSION]: [] }));
+            setAttachments((prev) => ({ ...prev, [msg.session]: prev[NEW_SESSION] || [], [NEW_SESSION]: [] }));
             setReplies((prev) => ({ ...prev, [NEW_SESSION]: null }));
           }
           hasChat.current = true;

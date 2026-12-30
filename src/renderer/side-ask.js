@@ -52,7 +52,6 @@
   // between the messages and the message box, with the messages ending above it.
   const GAP = 12, NARROWEST = 290, WIDEST = 400, COLUMN = 825;
   const cards = document.getElementById('chat-side-cards'); // files, context, subagents: they end above the question
-  const floaters = document.getElementById('composer-floaters');
   function place() {
     if (!panel) return;
     const area = host.getBoundingClientRect();
@@ -68,10 +67,12 @@
     let bottom = GAP;
     if (!beside) {
       const dock = parseFloat(document.documentElement.style.getPropertyValue('--composer-dock')) || 0;
-      const above = floaters?.getBoundingClientRect();
-      bottom = area.bottom - Math.min(bar.getBoundingClientRect().top - dock, above?.height ? above.top : Infinity) + 8;
+      bottom = area.bottom - bar.getBoundingClientRect().top + dock + 8;
     }
     panel.style.bottom = bottom + 'px';
+    // The window stays on the message box; the buttons that float there (to the latest message, the changes) go above it.
+    if (beside) host.style.removeProperty('--side-ask-lift');
+    else host.style.setProperty('--side-ask-lift', panel.offsetHeight + 8 + 'px');
     // Only cards in the window's own strip give way to it.
     const under = Boolean(cards) && cards.getBoundingClientRect().left < area.right - parseFloat(panel.style.right) - 1;
     const shown = under ? [...cards.children].filter((card) => card.offsetHeight) : [];
@@ -114,6 +115,7 @@
     urls.clear();
     host.style.paddingRight = chat.style.marginBottom = '';
     host.style.removeProperty('--side-ask-top');
+    host.style.removeProperty('--side-ask-lift');
     for (const card of cards?.children ?? []) card.style.minHeight = '';
     owner = state = null;
   }

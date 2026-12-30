@@ -69,21 +69,26 @@ test('mobile: encrypted LAN pairing, replay rejection and tunnel fallback', { ti
   assert.equal(JSON.parse((await once(fallback, 'message'))[0]).key, key);
 });
 
-test('mobile renderer follows desktop sessions and rejects stale sends and private sessions', async () => {
+test('mobile renderer keeps its own open chat, never moves the desktop and rejects stale sends and private sessions', async () => {
   const first = { title: 'First', updatedAt: 1 };
-  const second = { title: 'Second', updatedAt: 2 };
+  const second = { title: 'Second', updatedAt: 2, mode: 'code', codeMode: 'review', messages: [{ role: 'assistant', content: 'Second' }] };
   const hidden = { title: 'Private', incognito: true };
-  const sent = [], replies = [];
+  const sent = [], replies = [], conversations = [first, second, hidden];
   let receive;
   const state = {
     window: { relayMobile: { listen: callback => { receive = callback; }, publish: msg => replies.push(msg) } },
-    crypto: require('node:crypto'), conversations: [first, second, hidden], currentConversation: first,
+    crypto: require('node:crypto'), conversations, currentConversation: first, defaultTitle: 'New chat',
     selectedProvider: 'codex', selectedModel: 'test', incognitoActive: false, activeTurn: null,
-    composer: { dataset: { mode: 'code' } }, agentMode: { value: 'review' },
+    composer: { dataset: { mode: 'code' } }, agentMode: { value: 'review' }, settingsControls: { 'default-code-mode': { value: 'review' } },
     hasMessages: () => true, conversationState: () => '', conversationDevice: () => ({ kind: 'desktop', name: 'PC' }), currentHistory: () => [{ role: 'assistant', content: state.currentConversation.title }],
-    selectConversation: entry => { state.currentConversation = entry; },
-    promptField: { value: '' }, attachedFiles: new Set(), pendingNotes: new Set(), silentNext: false,
-    hiddenForNext: '', replyTarget: null, submitPrompt: async () => sent.push(state.promptField.value),
+    rememberedModel: () => null,
+    selectConversation: () => { throw Error('the phone must not switch the computer'); },
+    promptField: { value: 'typed on the computer' }, attachedFiles: new Set(), pendingNotes: new Set(), silentNext: false,
+    hiddenForNext: '', replyTarget: null,
+    submitPrompt: async options => {
+      sent.push(options);
+      if (options.remote) { options.remote.conversation.turn = { id: 't' }; if (!conversations.includes(options.remote.conversation)) conversations.push(options.remote.conversation); }
+    },
   };
   require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../src/renderer/mobile.js'), 'utf8'), state);
   receive({ type: 'sessions' });
@@ -91,18 +96,38 @@ test('mobile renderer follows desktop sessions and rejects stale sends and priva
   assert.equal(b.title, 'Second');
   assert.equal(a.title, 'First');
   receive({ type: 'read' });
-  const { context, session } = replies.pop();
+  const { session } = replies.pop();
   assert.equal(session, a.id);
+
   receive({ type: 'select', session, target: b.id });
-  assert.equal(replies.pop().rows[0].text, 'Second');
-  receive({ type: 'send', session, context, text: 'wrong session' });
+  const picked = replies.pop();
+  assert.equal(picked.session, b.id);
+  assert.equal(picked.rows[0].text, 'Second');
+  assert.equal(state.currentConversation, first);
+  receive({ type: 'send', session, context: picked.context, text: 'wrong session' });
   assert.ok(replies.pop().error);
-  state.agentMode.value = 'auto';
-  receive({ type: 'send', session: b.id, context, text: 'wrong permissions' });
+  second.codeMode = 'auto';
+  receive({ type: 'send', session: b.id, context: picked.context, text: 'wrong permissions' });
   assert.ok(replies.pop().error);
   receive({ type: 'read' });
-  receive({ type: 'send', session: b.id, context: replies.pop().context, text: 'correct' });
-  assert.deepEqual(sent, ['correct']);
+  replies.length = 0;
+  receive({ type: 'read' });
+  const fresh = replies.pop().context;
+  receive({ type: 'send', session: b.id, context: fresh, text: 'correct' });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].remote.conversation, second);
+  assert.equal(sent[0].remote.text, 'correct');
+  assert.equal(state.promptField.value, 'typed on the computer');
+
+  // A new chat on the phone is nothing on the computer until something is written in it.
+  replies.length = 0;
+  receive({ type: 'new', session: b.id });
+  const blank = replies.pop();
+  assert.notEqual(blank.session, b.id);
+  assert.equal(blank.rows.length, 0);
+  assert.equal(conversations.length, 3);
+  assert.equal(state.currentConversation, first);
+
   state.currentConversation = hidden;
   receive({ type: 'sessions' });
   assert.equal(replies.pop().locked, true);

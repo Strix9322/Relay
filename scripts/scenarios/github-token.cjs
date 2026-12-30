@@ -8,12 +8,14 @@ module.exports = async ({ js, until, wait, shot, assert, root }) => {
   const value = 'ghp_scenario0123456789abcdefABCDEF';
   const github = require(path.join(root, 'src', 'main', 'github-token.cjs'));
   await js(`window.fakeTurn = { id: 'scenario', question: { id: 'q', questions: [], secret: { kind: 'github', reason: 'Push the branch to GitHub.' }, index: 0, selections: [], custom: [] } };
-    activeTurn = window.fakeTurn; renderQuestionDock(); 0`);
-  await until(`document.querySelector('#question-dock:not([hidden]) input[type=password]')`, 'the card');
+    fakeTurn.response = appendMessage('assistant', 'I need access to GitHub to push the branch.');
+    activeTurn = fakeTurn; showSecretCard(fakeTurn); renderQuestionDock(); 0`);
+  await until(`document.querySelector('.chat-log .secret-card input[type=password]')`, 'the card in the chat');
+  assert.equal(await js(`document.getElementById('question-dock').hidden`), true, 'nothing opens above the composer');
   await wait(500);
   await shot('github-card');
-  await js(`{ const input = document.querySelector('#question-dock input[type=password]'); input.value = '${value}'; input.dispatchEvent(new Event('input')); document.querySelector('#question-dock .question-submit').click(); } 0`);
-  await until(`document.getElementById('question-dock').hidden`, 'the card to close');
+  await js(`{ const input = document.querySelector('.secret-card input[type=password]'); input.value = '${value}'; input.dispatchEvent(new Event('input')); document.querySelector('.secret-card .question-submit').click(); } 0`);
+  await until(`!document.querySelector('.secret-card')`, 'the card to close');
   await js(`activeTurn = null; 0`);
 
   const stored = fs.readFileSync(path.join(app.getPath('userData'), 'github-token.bin'));

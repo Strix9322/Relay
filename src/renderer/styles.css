@@ -2993,25 +2993,25 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 .agent-file small { color: var(--text-muted); font-size: 10.5px; }
 
 /* A connector call reads like the other steps: icon of the service, its name, what it does, the state at the right; expandable to show query and result. */
-.activity-list > .connector-call { margin: 0; padding: 0; border: 0; border-radius: 8px; line-height: 1.35; overflow: hidden; }
-.activity-list > .connector-call > summary { display: flex; align-items: center; gap: 8px; padding: 4px 8px; flex-wrap: nowrap; border-radius: 8px; list-style: none; }
-.activity-list > .connector-call > summary::-webkit-details-marker { display: none; }
-.activity-list > .connector-call[data-has-details='1'] > summary { cursor: pointer; }
-.activity-list > .connector-call[data-has-details='1'] > summary::before { content: ''; box-sizing: border-box; flex: none; width: 6px; height: 6px; margin: 0 3px 0 1px; border: solid #888; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); transition: transform 120ms; }
-.activity-list > .connector-call[data-has-details='1'][open] > summary::before { transform: rotate(135deg); }
-.activity-list > .connector-call > summary:hover { background: var(--surface-2); }
-.activity-list > .connector-call[open] { margin: 3px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-1); }
-.activity-list > .connector-call[open] > summary { padding: 6px 10px; border-radius: 0; }
+/* A connector call looks like a terminal command: the same box, its logo, the call in monospace, the state at the right. */
+.activity-list .connector-call { display: block; margin: 3px 0; padding: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-1); overflow: hidden; }
+.activity-list .connector-call > summary { display: flex; align-items: center; gap: 8px; padding: 6px 12px; list-style: none; }
+.activity-list .connector-call > summary::-webkit-details-marker { display: none; }
+.activity-list .connector-call > summary::before { content: ''; box-sizing: border-box; flex: none; width: 6px; height: 6px; margin: 0 3px; border: solid #888; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); transition: transform 140ms ease; }
+.activity-list .connector-call:not([data-has-details='1']) > summary::before { visibility: hidden; }
+.activity-list .connector-call[data-has-details='1'] > summary { cursor: pointer; }
+.activity-list .connector-call[open] > summary::before { transform: rotate(135deg); }
+.activity-list .connector-call > summary:hover { background: var(--surface-2); }
 .connector-call i { flex: none; width: 16px; font-size: 14px; text-align: center; color: var(--text-muted); }
 .connector-call strong { flex: none; color: #d6d6d6; font-size: 13px; font-weight: 500; }
-.connector-call summary code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; background: none; color: #cfcfcf; font: inherit; font-size: 12.5px; }
-.activity-list > .connector-call summary small { margin-left: auto; padding: 0; color: var(--text-muted); font-size: 11px; }
-.connector-body { display: grid; gap: 0; border-top: 1px solid var(--line); }
-.connector-section + .connector-section { border-top: 1px solid var(--line); }
-.connector-section > small { display: block; padding: 5px 10px 2px; color: var(--text-muted); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-.connector-section > pre { max-height: 260px; margin: 0; padding: 4px 10px 8px; overflow: auto; color: #cfcfcf; font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.connector-call summary code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; background: none; color: #e6e6e6; font: 12px Consolas, monospace; }
+.activity-list .connector-call summary small { flex: none; margin-left: auto; padding: 1px 7px; border-radius: 6px; background: rgb(74 222 128 / 12%); color: #4ade80; font: 11px Consolas, monospace; text-transform: lowercase; }
+.activity-list .connector-call[data-status='Running'] summary small, .activity-list .connector-call[data-status='Interrupted'] summary small { background: var(--surface-2); color: var(--text-muted); }
+.connector-body { max-height: 260px; margin: 0; padding: 8px 10px; overflow: auto; border-top: 1px solid var(--line); color: #cfcfcf; font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.connector-input { color: var(--text-muted); }
 .connector-call[data-status='Running'] i { color: var(--text); animation: connector-pulse 1.2s ease-in-out infinite; }
-.connector-call[data-status='Failed'] i, .activity-list > .connector-call[data-status='Failed'] summary small { color: var(--danger, #f87171); }
+.connector-call[data-status='Failed'] i { color: var(--danger, #f87171); }
+.activity-list .connector-call[data-status='Failed'] summary small { background: rgb(248 113 113 / 14%); color: var(--danger, #f87171); }
 @keyframes connector-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .connector-call[data-status='Running'] i { animation: none; } }
 
@@ -3021,7 +3021,6 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 .activity-steps > summary > .activity-state-logo { width: 18px; height: 18px; padding: 1px; }
 .activity-state-logo.mono, .connector-logo.mono { filter: invert(1); }
 /* A finished call needs no label: only a failed or interrupted one says so. */
-.activity-list > .connector-call:not([data-status='Failed']):not([data-status='Interrupted']) summary small { display: none; }
 .connector-call[data-status='Running'] .connector-logo { animation: connector-pulse 1.2s ease-in-out infinite; }
 
 /* Memory list: the text takes the room, Edit and Forget stay in one row at the right and never break into letters */
@@ -3200,7 +3199,7 @@ main.compact-sources .agents-dock { width: min(230px, calc(100% - 24px)); }
 }
 .chat-log { padding-bottom: calc(12px + var(--composer-dock, 0px)); scroll-padding-bottom: var(--composer-dock, 0px); }
 /* Over the composer, in the middle: the changes pill and, when the log is scrolled up, a round way back to the newest message. */
-.composer-floaters { position: absolute; left: 50%; bottom: calc(100% + 7px + var(--composer-dock, 0px)); display: flex; align-items: center; gap: 6px; max-width: 100%; pointer-events: none; }
+.composer-floaters { position: absolute; left: 50%; bottom: calc(100% + 7px + var(--composer-dock, 0px) + var(--side-ask-lift, 0px)); display: flex; align-items: center; gap: 6px; max-width: 100%; pointer-events: none; }
 .composer-floaters > * { pointer-events: auto; }
 #scroll-latest { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-1); color: var(--text-muted); font-size: 13px; cursor: pointer; }
 #scroll-latest[hidden] { display: none; }
@@ -3762,7 +3761,8 @@ main { transition: padding-right 220ms cubic-bezier(.22, 1, .36, 1); }
 .relay-confirm[data-danger] .action-button.primary:hover { background: #cc5047; }
 .relay-confirm .action-button:focus-visible { outline: 1px solid var(--text-muted); outline-offset: 1px; }
 
-/* The private card for a secret (secret-card.js), in the same dock as the questions. */
+/* The private card for a secret (secret-card.js), part of the reply that asks for it. */
+.secret-card { display: grid; gap: 8px; box-sizing: border-box; width: min(460px, 100%); margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--surface-2) 40%, transparent); }
 .secret-reason, .secret-note { margin: 0; font-size: 12.5px; line-height: 1.45; }
 .secret-note { color: var(--text-muted); font-size: 12px; }
 .secret-note a { color: var(--accent); }
@@ -3829,3 +3829,15 @@ main { transition: padding-right 220ms cubic-bezier(.22, 1, .36, 1); }
 .provider-model code { overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; }
 .provider-model .favorite-toggle { opacity: 1; }
 .provider-model-list > .modal-note { margin: 8px 6px; }
+
+/* Attachments at the start of a sent message: the same blue words with a miniature as in the text box, no frame. */
+.attachment-link { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin: 0 6px 0 0; padding: 0; border: 0; background: none; color: var(--link, #6ea8fe); font: inherit; vertical-align: bottom; cursor: pointer; }
+.attachment-link:hover, .attachment-link:active { background: none; }
+.attachment-link strong { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: inherit; }
+.attachment-link small { flex: none; font-size: .74em; white-space: nowrap; opacity: .85; }
+.attachment-link:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.attachment-link .file-tile { flex: none; display: grid; place-items: center; width: 1.15em; height: 1.15em; overflow: hidden; border-radius: 4px; font-size: 1em; color: #fff; background: var(--kind, #6b7280); }
+.attachment-link .file-tile i { font-size: .78em; }
+.attachment-link .file-tile.lang { font-size: .5em; font-weight: 700; width: 2.3em; height: 2.3em; }
+.attachment-link .file-tile.logo, .attachment-link.attachment-image .file-tile { padding: 0; border: 0; background: transparent; }
+.attachment-link .file-tile img { width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0; object-fit: cover; }

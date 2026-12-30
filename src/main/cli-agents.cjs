@@ -975,7 +975,9 @@ function createCliAgents({ describeWidget } = {}) {
       } else if (item.type === 'fileChange' && !started) {
         for (const change of item.changes ?? []) {
           const kind = typeof change.kind === 'string' ? change.kind : change.kind?.type;
-          report({ label: `Using Workspace · ${kind === 'add' ? 'Created' : kind === 'delete' ? 'Deleted' : 'Edited'} ${change.path}` });
+          const verb = kind === 'add' ? 'Created' : kind === 'delete' ? 'Deleted' : 'Edited';
+          report({ label: `Using Workspace · ${verb} ${change.path}`,
+            ...(item.status !== 'failed' && { workspaceEdit: { root: cwd, path: change.path, verb } }) });
         }
       } else if (item.type === 'webSearch') reportWebSearch(report, item.query, started);
       else if (item.type === 'mcpToolCall' && item.server !== 'relay') connectorEvent(report, item, started);
