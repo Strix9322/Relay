@@ -11,6 +11,7 @@ const { readClaudeLimits, parseClaudeLimitError } = require('./claude-limits.cjs
 const { claudeCatalog } = require('./claude-catalog.cjs');
 const { prepareNote } = require('./session-notes.cjs');
 const antigravityAcp = require('./antigravity-acp.cjs');
+const github = require('./github-token.cjs');
 const { taskRule } = require('./task-list.cjs');
 const { nativeSubagents } = require('./native-subagents.cjs');
 const { createClaudeVoicePool } = require('./claude-voice.cjs');
@@ -128,6 +129,17 @@ function createCliAgents({ describeWidget } = {}) {
   try { config = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { config = {}; }
   const settingsFor = (id) => ({ enabled: true, binary: '', home: '', displayName: '', ...(config[id] ?? {}) });
   const statusCache = new Map();
+  // Variables the user set for one agent, under config.env[id]. Values are encrypted with the system keychain and never go
+  // back to the window: it only learns their names.
+  let envRevision = 0;
+  const envNames = (id) => Object.keys(config.env?.[id] ?? {});
+  function userEnv(id) {
+    const values = {};
+    for (const [name, sealed] of Object.entries(config.env?.[id] ?? {})) {
+      try { values[name] = require('electron').safeStorage.decryptString(Buffer.from(sealed, 'base64')); } catch { /* sealed on another computer */ }
+    }
+    return values;
+  }
   const sessions = new Map();
   // CLI sessions are remembered on disk, so after a restart "continue" still resumes the agent's own session.
   let sessionsFile = null;
@@ -223,11 +235,11 @@ function createCliAgents({ describeWidget } = {}) {
 
   function environment(id, extra = {}) {
     const home = expandHome(settingsFor(id).home);
-    const env = { ...process.env, ...extra };
+    const env = { ...process.env, ...userEnv(id), ...extra };
     delete env.ELECTRON_RUN_AS_NODE;
     if (id === 'xai') delete env.XAI_API_KEY;
     if (home) env[agents[id].homeEnv] = home;
-    return env;
+    return Object.assign(env, github.env(env));
   }
 
   function spawnAgent(binary, args, options) {
@@ -381,7 +393,11 @@ function createCliAgents({ describeWidget } = {}) {
     if (!agents[id]) throw new Error('Unknown agent.');
     const cached = statusCache.get(id);
     if (!force && cached && Date.now() - cached.at < 60000) return cached.value;
-    const value = probe(id).then((found) => lockMissing(id, found));
+    const value = probe(id).then((found) => lockMissing(id, found)).then((found) => {
+      const custom = settingsFor(id).customModels ?? [];
+      const extra = found.available ? custom.filter((model) => !found.models?.some((entry) => entry.id === model)) : [];
+      return { ...found, envNames: envNames(id), customModels: custom, models: [...(found.models ?? []), ...extra.map((model) => ({ id: model, displayName: model, custom: true }))] };
+    });
     statusCache.set(id, { at: Date.now(), value });
     value.catch(() => statusCache.delete(id));
     return value;
@@ -401,12 +417,45 @@ function createCliAgents({ describeWidget } = {}) {
     }))));
   }
 
+  // Each program updates itself with its own `update` command. They do not depend on each other, so they run together.
+  async function updateAll() {
+    const results = await Promise.all(Object.keys(agents).filter((id) => settingsFor(id).enabled).map(async (id) => {
+      const binary = await findBinary(id);
+      if (!binary) return null; // not installed
+      const before = (await status(id).catch(() => ({}))).version ?? '';
+      const [file, args] = windows && /\.(?:cmd|bat)$/i.test(binary) ? ['cmd.exe', ['/d', '/c', binary, 'update']] : [binary, ['update']];
+      const done = await run(file, args, { timeout: 300000, env: environment(id) });
+      const after = (await status(id, true).catch(() => ({}))).version ?? '';
+      const said = (done.stderr || done.stdout || done.error?.message || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ');
+      return { id, name: agents[id].name, ok: done.ok, before, after, detail: said.slice(0, 300) };
+    }));
+    return results.filter(Boolean);
+  }
+
   function configure(id, patch) {
     if (!agents[id] || !patch || typeof patch !== 'object') throw new Error('Unknown agent.');
     const next = settingsFor(id);
     if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled;
     for (const key of ['binary', 'home', 'displayName']) {
       if (typeof patch[key] === 'string') next[key] = patch[key].trim().slice(0, 500);
+    }
+    if (Array.isArray(patch.customModels)) {
+      next.customModels = [...new Set(patch.customModels.map((model) => String(model).trim()).filter((model) => /^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$/.test(model)))].slice(0, 30);
+    }
+    if (patch.setEnv || patch.unsetEnv) {
+      const values = { ...(config.env?.[id] ?? {}) };
+      if (patch.unsetEnv) delete values[String(patch.unsetEnv)];
+      if (patch.setEnv) {
+        const name = String(patch.setEnv.name ?? '').trim();
+        const value = String(patch.setEnv.value ?? '');
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name)) throw new Error('A variable name has letters, digits and underscores, and does not start with a digit.');
+        if (!value || value.length > 8000) throw new Error('Enter a value for ' + name + '.');
+        const { safeStorage } = require('electron');
+        if (!safeStorage.isEncryptionAvailable()) throw new Error('Encrypted credential storage is unavailable.');
+        values[name] = safeStorage.encryptString(value).toString('base64');
+      }
+      config.env = { ...config.env, [id]: values };
+      envRevision += 1;
     }
     config[id] = next;
     fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
@@ -450,7 +499,7 @@ function createCliAgents({ describeWidget } = {}) {
 
   // Runs one turn. `messages` is the Relay transcript; the CLI keeps its own session, so a
   // follow-up only sends the newest prompt when the earlier transcript matches the session.
-  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, ultracode = false, noFiles = false, rebindMcp }) {
+  async function turn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, ultracode = false, noFiles = false, rebindMcp, fork = false }) {
     const value = await status(id);
     if (!value.available || (!value.authenticated && !value.launchable)) throw new Error(value.detail);
     if (!value.enabled) throw new Error(`${agents[id].name} is turned off in Settings → Providers.`);
@@ -461,6 +510,8 @@ function createCliAgents({ describeWidget } = {}) {
     const sessionModel = model;
     let resumeId = incognito ? undefined : findSession(id, sessionModel, cwd, history);
     if (resumeId && resumeLimit[id] && (sessionSize.get(resumeId) ?? 0) > resumeLimit[id]) resumeId = undefined;
+    // The first message of a conversation that branched off: Claude Code copies the session, the others start a new one from the transcript.
+    if (fork && id !== 'claude') resumeId = undefined;
     const images = resumeId ? latest.images || [] : messages.flatMap(message => message.images || []);
     const audio = latest.audio || []; // recordings sent with this message only
     const current = latest.promptText && latest.promptText !== latest.content ? latest.promptText + '\n\n' + latest.content : latest.content;
@@ -483,7 +534,7 @@ function createCliAgents({ describeWidget } = {}) {
 
     // What the tools return is collected for the transcript, and the session is noted as soon as it exists.
     const toolLog = createToolLog();
-    let liveSession = resumeId, written = '', used = 0;
+    let liveSession = fork ? undefined : resumeId, written = '', used = 0;
     const record = (entry) => { used++; toolLog.add(entry); };
     const delivered = () => (steering?.delivered ?? []).map((content) => ({ role: 'user', content }));
     function remember(sessionId, reply, complete) {
@@ -501,6 +552,7 @@ function createCliAgents({ describeWidget } = {}) {
     const helpers = nativeSubagents(id, (event) => { nativeStarted = true; report(event); });
     const options = { decide, model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, audio, fast, ultracode, incognito, noFiles, webPolicy, steering, record, worker, openTasks, helpers, rebindMcp,
       progress: (text) => { written += text; progress(text); },
+      fork: Boolean(fork && resumeId),
       onSession: (sessionId) => { if (sessionId && sessionId !== liveSession) { liveSession = sessionId; remember(sessionId, '', false); } } };
     let result;
     try {
@@ -519,13 +571,14 @@ function createCliAgents({ describeWidget } = {}) {
     } else if (id === 'antigravity') {
       const entry = value.models.find((item) => item.id === model);
       if (!entry) throw new Error('This model is not in your Antigravity account. Refresh providers and choose another.');
-      const agyMcp = mcp ? { ...mcp, env: { ...mcp.env, RELAY_MCP_COMPACT: '1', RELAY_MCP_NO_PERMISSION: '1' } } : null;
+      const agyMcp = mcp ? { ...mcp, env: { ...mcp.env, RELAY_MCP_COMPACT: '1', RELAY_MCP_LAZY: '1', RELAY_MCP_NO_PERMISSION: '1' } } : null;
       result = await antigravityAcp.run({ ...options, mcp: agyMcp, binary: value.binaryPath, env: environment('antigravity'), modelId: antigravityAcp.variantOf(entry, think), prompt: firstPrompt, instructions: relayInstructions,
         // Without Relay's rules only reading is allowed.
         decide: async (name, input) => decide ? decide(name, input) : ['Read', 'Grep'].includes(name),
         toolLabel: cliToolLabel, webSearch: (query, start, failed) => reportWebSearch(report, query, start, failed) });
     }
-    else result = await runClaude({ ...options, prompt: firstPrompt });
+    // Only the user's own words say whether connectors are needed: Relay's notes in the prompt mention them every time.
+    else result = await runClaude({ ...options, prompt: firstPrompt, request: latest.promptText ?? latest.content });
     } catch (error) {
       // Stopped or failed: the next message resumes this session. A resumed session that did nothing at all is dropped,
       // so a broken one is not tried forever (the new one gets the collected results instead).
@@ -807,7 +860,7 @@ function createCliAgents({ describeWidget } = {}) {
     // A chat that goes on uses the app-server still running for its thread. Incognito chats, turns without file access
     // and helpers start one of their own and leave nothing running. Dictation uses a dedicated warm app-server slot.
     const canLive = !incognito && !noFiles && !worker && !dictation;
-    const key = canLive || dictation ? JSON.stringify([binary, cwd, serverArgs.map(stripTurnIds), relayInstructions ?? '']) : '';
+    const key = canLive || dictation ? JSON.stringify([binary, cwd, serverArgs.map(stripTurnIds), relayInstructions ?? '', github.revision(), envRevision]) : '';
     let conn = null;
     if (dictation) {
       if (warmCodexDictation && (warmCodexDictation.dead || warmCodexDictation.busy || warmCodexDictation.key !== key)) {
@@ -1214,6 +1267,7 @@ function createCliAgents({ describeWidget } = {}) {
     const parts = [];
     for (let index = 0; index < args.length; index++) {
       const arg = args[index];
+      if (arg === '--fork-session') continue;
       if (arg === '--resume' || arg === '--model' || arg === '--permission-mode') { index++; continue; }
       if (fileArgs.has(arg) && typeof args[index + 1] === 'string') {
         let value = args[++index];
@@ -1224,7 +1278,7 @@ function createCliAgents({ describeWidget } = {}) {
       }
       parts.push(arg);
     }
-    const { MCP_CONNECTION_NONBLOCKING: _wait, ...stable } = env ?? {};
+    const { MCP_CONNECTION_NONBLOCKING: _wait, CLAUDE_CODE_MCP_STARTUP_WAIT_MS: _cap, ...stable } = env ?? {};
     return JSON.stringify([binary, cwd, parts, Object.keys(stable).sort().map((name) => [name, stable[name]])]);
   }
 
@@ -1407,7 +1461,15 @@ function createCliAgents({ describeWidget } = {}) {
     } catch { return false; }
   }
 
-  async function runClaude({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker, webPolicy, ultracode: wantsUltracode, helpers, rebindMcp }) {
+  // Headless Claude Code started with --mcp-config holds the first request until every claude.ai connector is connected,
+  // even when told not to block: one slow connector costs 5 to 25 seconds. So a new process waits for them (up to 5 s)
+  // only when the user's own words are about a connector; otherwise they connect in the background, as in Claude Code's
+  // terminal. Relay's own tool server is ready either way.
+  const connectorWait = (request) => connectorsWanted(request)
+    ? { MCP_CONNECTION_NONBLOCKING: '0', CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '5000' }
+    : { MCP_CONNECTION_NONBLOCKING: '1', CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '0' };
+
+  async function runClaude({ request, fork, model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker, webPolicy, ultracode: wantsUltracode, helpers, rebindMcp }) {
     // Helpers and turns without file access never start workflows of their own.
     const levels = reasoningCache.get('claude:' + model);
     // A choice saved while Ultracode was still a level: it stood for Extra High with Ultracode on.
@@ -1448,7 +1510,7 @@ function createCliAgents({ describeWidget } = {}) {
         '--permission-prompt-tool', 'mcp__relay__permission');
     }
     if (model && model !== 'default') args.push('--model', model);
-    if (resumeId) args.push('--resume', resumeId);
+    if (resumeId) args.push('--resume', resumeId, ...(fork ? ['--fork-session'] : []));
     // Connector results are cleaned before the model sees them (see tool-trim.cjs): every later step reads them again.
     const settingsFile = claudeSettings(ultracode);
     if (settingsFile) args.push('--settings', settingsFile);
@@ -1466,15 +1528,12 @@ function createCliAgents({ describeWidget } = {}) {
     const env = environment('claude', {
       DISABLE_AUTO_COMPACT: '1',
       ...(process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW && { CLAUDE_CODE_AUTO_COMPACT_WINDOW: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW }),
-      // Headless Claude Code otherwise starts the first request while the claude.ai connectors are still connecting, and
-      // the model does not see them. Waiting for all of them costs about 3 seconds on every reply, so it is done only when
-      // the message is about a connector; otherwise they connect in the background, as in Claude Code's own terminal.
-      MCP_CONNECTION_NONBLOCKING: connectorsWanted(prompt) ? '0' : '1', ...(incognito && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }), ...claudeTaskEnv,
+      ...connectorWait(request ?? prompt), ...(incognito && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }), ...claudeTaskEnv,
       // Connectors offer their windows (MCP Apps) to a host that says it can show them.
       ...(describeWidget && !worker && { CLAUDE_CODE_MCP_APPS_HOST: '1' }),
       ...(think === 'off' && claudeThinkingOff.has(model) && { MAX_THINKING_TOKENS: '0' }) });
     let content = '';
-    let sessionId = resumeId;
+    let sessionId = fork ? undefined : resumeId;
     let usage;
     const usageByMessage = new Map();
     let streamingMessageId;
@@ -1494,6 +1553,7 @@ function createCliAgents({ describeWidget } = {}) {
     let compacted = false;
     const tools = new Map();
     const runStarted = Date.now();
+    let initAt = null;
     let firstOutput = null;
     let modelUsage = {};
     let sawRejectedLimit = false;
@@ -1505,7 +1565,7 @@ function createCliAgents({ describeWidget } = {}) {
     // helpers always start one of their own and leave nothing running.
     const canLive = !incognito && !worker;
     const key = canLive ? liveKey(binary, args, env, cwd) : '';
-    let live = canLive && resumeId ? liveClaude.get(resumeId) : null;
+    let live = canLive && resumeId && !fork ? liveClaude.get(resumeId) : null;
     if (live && (live.dead || live.busy || live.key !== key)) { if (!live.busy) killLive(live); live = null; }
     let liveEntry = null;
     try {
@@ -1526,7 +1586,10 @@ function createCliAgents({ describeWidget } = {}) {
         if (event.type === 'system' && event.subtype === 'compact_boundary') compacted = true;
         if (event.type === 'system' && event.subtype === 'status' && event.status === 'compacting') report({ compacting: true });
         // The model that really runs (an alias such as "haiku" becomes e.g. claude-haiku-5-5): the page shows the exact one.
-        if (event.type === 'system' && event.subtype === 'init' && typeof event.model === 'string') report({ actualModel: event.model });
+        if (event.type === 'system' && event.subtype === 'init') {
+          initAt ??= Date.now();
+          if (typeof event.model === 'string') report({ actualModel: event.model });
+        }
         if (event.type === 'user' && !event.parent_tool_use_id && waiting.length) {
           const raw = event.message?.content;
           const echoed = typeof raw === 'string' ? raw : (raw ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
@@ -1714,6 +1777,8 @@ function createCliAgents({ describeWidget } = {}) {
         }
       }
     }
+    const totalMs = Date.now() - runStarted;
+    console.log(`[claude-timing] model=${model || 'default'} reused=${Boolean(live)} nonblocking=${env.MCP_CONNECTION_NONBLOCKING} init=${initAt ? initAt - runStarted : '-'}ms firstToken=${firstOutput ? firstOutput - runStarted : '-'}ms total=${totalMs}ms`);
     return {
       content, sessionId, compacted, notice: failure || undefined,
       inputTokens: (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
@@ -1734,7 +1799,7 @@ function createCliAgents({ describeWidget } = {}) {
     const tempFiles = [];
     const args = ['-p', ...(model && model !== 'default' ? ['--model', model] : []),
       ...(hasImages ? ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : ['--output-format', 'json']),
-      '--tools', '', '--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands'];
+      '--tools', '', '--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands', '--no-session-persistence'];
     if (system) {
       const sysFile = writeTempArgFile('sys', system, 'txt', tempFiles);
       if (sysFile) args.push('--system-prompt-file', sysFile);
@@ -2201,7 +2266,7 @@ function createCliAgents({ describeWidget } = {}) {
   const homes = () => Object.fromEntries(['codex', 'claude', 'xai'].map(id => [id,
     expandHome(settingsFor(id).home || process.env[agents[id].homeEnv] || agents[id].homeDefault)]));
   return { homes, generateTitle, ids: Object.keys(agents), names: Object.fromEntries(Object.entries(agents).map(([id, agent]) => [id, agent.name])),
-    status, statuses, startLogin, configure, models, reasoning, turn, scratchDirectory, limits, generateImage, generateAntigravityImage, imageAccounts, imageGenerationReady, quickClaude, cliOutput, controlSession, dictationModel, dictate, startDictation };
+    status, statuses, startLogin, configure, updateAll, models, reasoning, turn, scratchDirectory, limits, generateImage, generateAntigravityImage, imageAccounts, imageGenerationReady, quickClaude, cliOutput, controlSession, dictationModel, dictate, startDictation };
 }
 
 module.exports = { createCliAgents, cliToolLabel, claudeTools, codexElicitation, codexPolicy, codexApproval, planRule, claudeTaskEnv };

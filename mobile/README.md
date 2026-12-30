@@ -22,7 +22,8 @@ Android: download `Relay-android-arm64.apk` from the [latest release](https://gi
 - Follow answers as they are written, with progress steps, formatting, charts, math and interactive visuals.
 - Send messages, also while the agent works, with photos and files (up to 50 files, 50 MB together).
 - Dictate: the computer turns the recording into text.
-- Switch, search, rename, delete and start chats; choose the model, effort and folder.
+- The app opens on your chats, grouped by what they need from you. Without a connection it shows the list saved last time and offers to reconnect.
+- Switch, search, rename, delete and start chats; hold a chat to favorite or delete it; choose the model, effort and folder.
 - Answer approvals and questions, and stop a reply.
 - See subagents, read their reports, stop them or send them a follow-up.
 - Open the files an answer made or linked to, play videos and save them to the phone (up to 60 MB each).

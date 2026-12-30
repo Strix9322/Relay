@@ -7,16 +7,18 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { fileSegments, ensureInside } = require('./workspace.cjs');
 
+const github = require('./github-token.cjs');
+
 function git(root, args, { timeout = 30000, ok = [0] } = {}) {
   return new Promise((resolve, reject) => {
     execFile('git', args, {
       cwd: root, timeout, maxBuffer: 8 * 1024 * 1024, windowsHide: true, encoding: 'utf8',
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GCM_INTERACTIVE: 'never', LC_ALL: 'C' },
+      env: { ...process.env, ...github.env(), GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GCM_INTERACTIVE: 'never', LC_ALL: 'C' },
     }, (error, stdout, stderr) => {
       const code = error ? (typeof error.code === 'number' ? error.code : -1) : 0;
-      if (!error || ok.includes(code)) return resolve(stdout);
+      if (!error || ok.includes(code)) return resolve(github.redact(stdout));
       if (error.code === 'ENOENT') return reject(new Error('Git is not installed or not on PATH.'));
-      reject(new Error((stderr || error.message).trim().split('\n').slice(0, 6).join('\n')));
+      reject(new Error(github.redact(stderr || error.message).trim().split('\n').slice(0, 6).join('\n')));
     });
   });
 }
@@ -78,6 +80,12 @@ function attachGit(contents, pagePath, getWorkspace) {
     if (!workspace) throw new Error('Choose a workspace folder first.');
     return workspace;
   };
+  // Saving, replacing and removing the GitHub token. The value only ever travels this way in; nothing reads it back.
+  contents.ipc.handle('github:token', async (event, request) => {
+    if (event.senderFrame?.parent !== null || event.senderFrame.url !== pageUrl) throw new Error('Invalid request.');
+    if (typeof request?.set === 'string') await github.set(request.set);
+    return { configured: github.configured() };
+  });
   const handle = (name, work) => contents.ipc.handle(`git:${name}`, (event, ...args) => {
     const workspace = need(event);
     return work(workspace, ...args);

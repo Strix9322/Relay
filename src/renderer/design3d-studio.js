@@ -2949,7 +2949,8 @@
       composer?.dispose(); bloom?.dispose?.(); occlusion?.dispose?.();
       composer = bloom = occlusion = null;
       if (!EffectComposer) return;
-      const glow = sceneSpec?.glow;
+      // Glow belongs to the materials of the model: the Clay, Wire and X-Ray views have none.
+      const glow = (sessions.get(currentDesignId)?.shading ?? 'pbr') === 'pbr' ? sceneSpec?.glow : null;
       // See-through effects have no depth of their own: occlusion would draw them as dark solids.
       let effects = false;
       modelRoot.traverse((o) => { if (o.userData?.isFx) effects = true; });
@@ -2972,6 +2973,7 @@
         // Kept within limits that glow without washing the model out.
         const value = (key, fallback, max) => Math.min(max, Math.max(0, Number(glow[key] ?? fallback) || 0));
         bloom = new UnrealBloomPass(size.clone(), value('strength', 0.8, 1.6) * 0.45, value('radius', 0.4, 0.6), Math.max(0.9, value('threshold', 0.9, 5)));
+        bloom.asked = bloom.threshold;
         composer.addPass(bloom);
       }
       composer.addPass(new OutputPass());
@@ -2983,6 +2985,12 @@
       if (!composer) return renderer.render(scene, camera);
       const asked = scene.background;
       if (asked?.isColor) scene.background = new THREE.Color(...['r', 'g', 'b'].map((k) => craft.beforeToneMapping(asked[k], renderer.toneMappingExposure)));
+      // Only the model glows. A light backdrop is brighter than the glow's threshold once compensated for tone mapping,
+      // and its bloom would lie over the whole picture, so the threshold stays above it.
+      if (bloom) {
+        const behind = asked?.isColor ? 0.2126 * scene.background.r + 0.7152 * scene.background.g + 0.0722 * scene.background.b : 0;
+        bloom.threshold = Math.max(bloom.asked, behind * 1.15);
+      }
       composer.render();
       scene.background = asked;
     };

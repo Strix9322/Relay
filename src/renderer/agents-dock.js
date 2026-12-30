@@ -156,6 +156,9 @@ window.relayBusyTime = (agents) => {
       });
       holder.append(stop);
     }
+    const talk = el('button', { type: 'button', class: 'agent-talk', title: 'Chat with this subagent', 'aria-label': 'Chat with ' + agent.title }, el('i', { class: 'ph ph-chat-circle-dots', 'aria-hidden': 'true' }));
+    talk.addEventListener('click', (event) => { event.stopPropagation(); window.openAgentChat?.(agent.id, currentConversation); });
+    holder.append(talk);
     if (expanded.has(agent.id)) {
       const detail = el('div', { class: 'agent-detail' });
       if (agent.model || agent.effort) detail.append(el('div', {}, el('h5', { text: 'Model' }), el('p', { text: [agent.model ? modelLabel(agent) : '', effortLabel(agent.effort), providerLabel(agent.provider)].filter(Boolean).join(' · ') })));
@@ -203,7 +206,7 @@ window.relayBusyTime = (agents) => {
 
   // The list and its rows stay on the page, so scrolling is never thrown back to the top: only what changed is redrawn.
   const list = el('div', { class: 'agents-list' });
-  // Double-click a helper: its own small chat beside the conversation.
+  // Double-click a helper (or its chat button): its own small chat beside the conversation.
   list.addEventListener('dblclick', (event) => {
     const target = event.target.closest('.agent-main');
     const id = target?.closest('.agent-row')?.dataset.id;

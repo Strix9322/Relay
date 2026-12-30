@@ -536,7 +536,19 @@ function switchMode(mode) {
   renderConversations();
 }
 
-// A new conversation that starts as a copy of this one up to (and including) the reply in this row.
+// A new conversation that starts as a copy of this one up to (and including) the reply in this row. Its first message starts
+// a session of its own (forkAt), so what is said there never gets into the session of the conversation it came from.
+// What was said before a reply, for a question asked about it in the side chat: the last messages, each cut to a sensible length.
+function messagesBeforeRow(row, count = 10) {
+  const history = composer.dataset.mode === 'chat' ? chatMessages : messages;
+  const index = history.indexOf(assistantMessagesByRow.get(row));
+  if (index < 0) return [];
+  return history.slice(0, index)
+    .filter((entry) => !entry.hidden && !entry.silent && ['user', 'assistant'].includes(entry.role))
+    .map((entry) => ({ role: entry.role, content: String(entry.promptText ?? entry.content ?? '').slice(0, 6000) }))
+    .filter((entry) => entry.content.trim()).slice(-count);
+}
+
 function branchFromRow(row) {
   if (activeTurn) { window.showToast?.('Wait for the answer to finish before branching.', { key: 'branch', kind: 'info', duration: 4000 }); return; }
   const message = assistantMessagesByRow.get(row);
@@ -546,7 +558,7 @@ function branchFromRow(row) {
   if (index < 0) return;
   const copy = history.slice(0, index + 1).map((entry) => structuredClone(entry));
   const title = currentConversation.title.replace(/ \(branch\)$/, '') + ' (branch)';
-  const branch = { title, updatedAt: Date.now(), mode: scope, project: currentConversation.project, codeMode: agentMode.value,
+  const branch = { title, forkAt: copy.length, updatedAt: Date.now(), mode: scope, project: currentConversation.project, codeMode: agentMode.value,
     assignedModel: currentConversation.assignedModel, effort: { ...currentConversation.effort }, messages: scope === 'code' ? copy : [], chatMessages: scope === 'chat' ? copy : [] };
   selectConversation(branch);
   window.showToast?.('Branched into a new conversation.', { key: 'branch', kind: 'info', duration: 3000 });
@@ -724,6 +736,7 @@ function convMetaKey(entry, active) {
     entry.browser?.tabs?.length ?? 0,
     entry.browser?.active ?? '',
     entry.usedTools?.length ?? 0,
+    entry.sideAsk ? `${entry.sideAsk.turns.length}:${Boolean(entry.sideAsk.collapsed)}:${entry.sideAsk.model?.model ?? ''}` : '',
     entry.artifacts?.length ?? 0,
     entry.edited ? 1 : 0,
     entry.changedFiles?.length ?? 0,
@@ -839,6 +852,8 @@ function serializeConversationEntry(entry, active, sources) {
     ...(entry.contextPanelOpen && { contextPanelOpen: true }),
     ...(savedArtifacts(entry).length && { artifacts: savedArtifacts(entry) }),
     ...(entry.usedTools?.length && { usedTools: entry.usedTools }),
+    ...(entry.sideAsk && { sideAsk: entry.sideAsk }),
+    ...(entry.forkAt && { forkAt: entry.forkAt }),
     messages: savedMessages,
     chatMessages: savedChatMessages,
   };
@@ -1143,6 +1158,7 @@ function setWorkspaceMode(mode, animate = true) {
   filesButton.hidden = terminalButton.hidden = devButton.hidden = isChat;
   attachButton.hidden = false;
   attachments.hidden = attachedFiles.size === 0;
+  layoutAttachments();
   if (isChat) {
     window.setChatTab?.('chat');
     const dev = document.getElementById('dev-dialog');
@@ -1159,7 +1175,8 @@ function setWorkspaceMode(mode, animate = true) {
   promptField.placeholder = isChat ? 'Ask anything…' : 'Ask anything… @ files, $ skills, / commands';
   // Every session has the same bar: + , the text field, then the model, the microphone and send.
   attachButton.after(promptField);
-  composer.querySelector('.toolbar').before(attachmentsTray);
+  promptField.after(attachmentsTray);
+  composer.querySelector('.toolbar').before(imagePreviews);
   if (typeof window.syncComposerLayout === 'function') window.syncComposerLayout(false);
   else microphone.before(modelPicker, composerThinking);
   updateComposer();
@@ -1299,7 +1316,8 @@ async function addMediaToMessage(message, file) {
   if (saved) attachmentPaths.set(file, saved);
 }
 
-async function buildMessage(text, files) {
+// `save: false`: the files are only read for the question, nothing is written to the workspace (the quick-question window).
+async function buildMessage(text, files, { save = true } = {}) {
   checkAttachmentLimits(files);
 
   const pictureCount = files.filter((file) => isPicture(file)).length;
@@ -1312,7 +1330,7 @@ async function buildMessage(text, files) {
     // Everything else is read for its text when it has any (documents, PDFs, sheets, slides, archives, code, plain text),
     // and is saved in the workspace: nothing is refused, the AI is told what the file is and where it is.
     const read = await window.relayReadAttachment(file);
-    const saved = await saveAttachedFile(file);
+    const saved = save ? await saveAttachedFile(file) : null;
     const label = read.label ? ' (' + read.label + ')' : '';
     let block = '--- ' + file.name + label + ' ---\n';
     if (read.text) block += read.text + (read.truncated ? '\n[… the rest of the file is cut here: ' + window.relayAttachmentLimit.toLocaleString('en') + ' characters are included …]' : '');
@@ -2029,6 +2047,26 @@ function renderQuestionDock() {
   if (!questionDock) return;
   const turn = activeTurn;
   const state = turn?.question;
+  if (state?.secret) {
+    // The same card stays while it is open: drawing it again would drop what is being typed.
+    if (questionDock.dataset.secret === state.id) return void (questionDock.hidden = false);
+    questionDock.dataset.secret = state.id;
+    questionDock.replaceChildren(...window.relaySecretCard(state.secret, {
+      onSave: async (value) => {
+        await aiService.githubToken({ set: value });
+        if (turn.question !== state) return;
+        turn.question = null;
+        delete questionDock.dataset.secret;
+        renderQuestionDock();
+        setActivityLine(turn, 'Thinking…', false);
+        aiService.answerQuestion?.(state.id, { saved: true });
+      },
+      onDecline: () => resolveQuestion(turn, true),
+    }));
+    questionDock.hidden = false;
+    return;
+  }
+  delete questionDock.dataset.secret;
   if (!state || !state.questions?.length) {
     questionDock.hidden = true;
     questionDock.replaceChildren();
@@ -2225,7 +2263,7 @@ document.addEventListener('relay:conversation', () => renderQuestionDock());
 
 aiService.onQuestion?.((turnId, payload) => {
   const turn = turns.get(turnId);
-  if (!turn || turn.stopRequested || !Array.isArray(payload?.questions) || !payload.questions.length) {
+  if (!turn || turn.stopRequested || !Array.isArray(payload?.questions) || !(payload.questions.length || payload.secret)) {
     aiService.answerQuestion?.(payload?.id, { skipped: true, answers: {} });
     return;
   }
@@ -2233,6 +2271,7 @@ aiService.onQuestion?.((turnId, payload) => {
   turn.question = {
     id: payload.id,
     questions: payload.questions,
+    secret: payload.secret,
     index: 0,
     selections: payload.questions.map(() => new Set()),
     custom: payload.questions.map(() => ''),
@@ -3167,6 +3206,7 @@ async function submitPrompt(options) {
       return message;
     };
     settings.toolGroups = owner.toolGroups ?? [];
+    if (!resume && owner.forkAt === own.length) settings.forkSession = true;
     if (picture) settings.imageForce = picture.generator;
     if (owner.todos?.some((task) => task.status !== 'completed')) settings.openTasks = owner.todos;
     settings.codeSuggest = mode === 'chat' && !owner.incognito && !owner.codeDeclined;
@@ -3529,7 +3569,7 @@ function updateIncognitoUi() {
   if (typeof renderGreeting === 'function') renderGreeting();
 }
 
-incognitoToggle.addEventListener('click', () => {
+incognitoToggle.addEventListener('click', async () => {
   if (activeTurn) return;
   const mode = composer.dataset.mode === 'chat' ? 'chat' : 'code';
   const written = chatMessages.length > 0 || messages.length > 0;
@@ -3541,7 +3581,7 @@ incognitoToggle.addEventListener('click', () => {
       setChatTitle('Incognito chat');
     }
   } else if (written) {
-    if (!window.confirm('Leave this incognito chat? Its messages will be discarded.')) return;
+    if (!await window.relayConfirm('Its messages will be discarded.', { title: 'Leave this incognito chat?', ok: 'Leave', danger: true })) return;
     selectConversation({ title: defaultTitle, updatedAt: Date.now(), mode });
   } else {
     currentConversation.incognito = false;

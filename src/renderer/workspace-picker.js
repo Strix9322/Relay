@@ -54,7 +54,7 @@
         mark.setAttribute('aria-hidden', 'true');
         const entry = item('folder-simple', folder.name, async () => {
           close();
-          if (active || window.relayEditor?.confirmWorkspaceChange?.() === false) return;
+          if (active || await window.relayEditor?.confirmWorkspaceChange?.() === false) return;
           try { refresh(await api.use(folder.path)); enterFolderMode(); } catch (error) { window.showToast?.(String(error?.message ?? error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''), { key: 'workspace-use', kind: 'info', duration: 5000 }); }
         }, active ? mark : null);
         entry.title = folder.path;

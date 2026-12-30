@@ -6,7 +6,7 @@ function renderSearchResults(list, results, showSnippets = true) {
     link.textContent = title;
     link.title = [title, url].filter(Boolean).join('\n');
     link.addEventListener('click', () => {
-      void window.relayWeb.open(url).catch((error) => window.alert(aiError(error)));
+      void window.relayWeb.open(url).catch((error) => window.showToast(aiError(error), { kind: 'error' }));
     });
     item.append(link);
     if (showSnippets && snippet) {

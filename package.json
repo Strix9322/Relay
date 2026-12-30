@@ -1,6 +1,6 @@
 {
   "name": "relay-workspace",
-  "version": "0.1.50",
+  "version": "0.1.51",
   "description": "A desktop workspace for AI models",
   "private": true,
   "productName": "Relay",
@@ -10,6 +10,9 @@
     "test": "node --test \"test/*.test.cjs\"",
     "notices": "node scripts/notices.cjs",
     "theme": "node scripts/light-theme.cjs",
+    "lint": "node scripts/lint.cjs",
+    "check": "node scripts/check.cjs",
+    "scenarios": "node scripts/scenarios.cjs",
     "shots": "node scripts/run-shots.cjs",
     "dist": "electron-builder --win nsis zip --x64 --publish never",
     "dist:win": "electron-builder --win nsis zip --x64 --publish never",

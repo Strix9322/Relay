@@ -35,7 +35,7 @@
     if (privateView()) return locked();
     const entries = withLocal(connectedProviders).flatMap((provider) =>
       (catalogs.get(provider) ?? [])
-        .filter((model) => available(provider, model))
+        .filter((model) => available(provider, model) && !isModelHidden(provider, model))
         .map((model) => ({
           provider,
           model,
@@ -175,6 +175,8 @@
   function questionState() {
     const q = activeTurn?.question;
     if (!q?.id || !Array.isArray(q.questions)) return undefined;
+    // A secret is only typed on the computer: the phone says so and can let the agent go on without it.
+    if (q.secret) return { id: String(q.id), questions: [{ question: 'A GitHub token is needed. Enter it on the computer, in the card above the message box.', multi: false, options: [{ label: 'Continue without it', description: '' }] }] };
     return {
       id: String(q.id),
       questions: q.questions.slice(0, 5).map((item) => ({
@@ -453,7 +455,8 @@
               project: entry.project,
               originDevice: { ...origin, state: deviceState },
               ...mark(entry.assignedModel?.model, entry.assignedModel?.provider),
-              state: conversationState(entry),
+              // A chat that stands still until the user answers is shown as such in the list.
+              state: ((entry === currentConversation ? activeTurn : entry.turn)?.approval || (entry === currentConversation ? activeTurn : entry.turn)?.question) ? 'approval' : conversationState(entry),
               updatedAt: entry.updatedAt,
             };
           }),
@@ -539,7 +542,7 @@
       if (agent.native || agent.status === 'queued' || agent.status === 'running') return error('This subagent cannot be written to now.');
       const chatMode = owner.mode ?? 'chat';
       window.expectSubagent?.(agent.id, owner, request.text);
-      void window.relayAI.messageSubagent({ id: agent.id, message: request.text, mode: chatMode, webPolicy: chatMode === 'code' ? document.getElementById('code-web')?.value : undefined })
+      void window.relayAI.messageSubagent({ id: agent.id, message: request.text, record: window.subagentRecord?.(agent), mode: chatMode, webPolicy: chatMode === 'code' ? document.getElementById('code-web')?.value : undefined })
         .then((result) => { if (result?.error) error(result.error); }, (failure) => error(String(failure?.message ?? failure)))
         .finally(() => { window.expectSubagent?.(agent.id, null); if (currentConversation === owner) snapshot(); });
       return snapshot();
@@ -647,7 +650,7 @@
       }
       // What is typed or attached on the computer is not the phone's business: it is kept aside while the phone's message goes out and put back.
       const kept = { text: promptField.value, files: [...attachedFiles], reply: replyTarget };
-      if (kept.files.length) { attachedFiles.clear(); attachments.replaceChildren(); }
+      if (kept.files.length) { clearAttachments(); }
       if (kept.reply) setReplyTarget();
       const putBack = () => {
         promptField.value = kept.text;

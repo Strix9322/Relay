@@ -17,6 +17,7 @@ import Unplug from 'lucide-react-native/icons/unplug';
 import X from 'lucide-react-native/icons/x';
 import { AnimatedChevron, Dots, Enter, Glass, Label, Mark, PopScale, PulseDot, Tap, fill, haptic, row, shortModelName, useTheme } from './ui';
 import themes from './themes.json';
+import { Group, SettingRow } from './SettingsUI';
 import { device } from './useRelay';
 
 const pad = { paddingHorizontal: 18 };
@@ -62,351 +63,6 @@ function Empty({ ready, message }) {
     </View>
   );
 }
-const stamp = (at) => {
-  if (!at) return '';
-  const d = new Date(at);
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
-    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-};
-export const Chats = React.memo(function Chats({ relay, multi, updater, open, onRefresh, pins, pin }) {
-  const t = useTheme();
-  const [query, set] = useState('');
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [updateOpen, setUpdateOpen] = useState(false);
-  // One row per chat: a repeated id made the list repeat its rows while scrolling.
-  const filtered = React.useMemo(()=>[...new Map((relay.sessions || []).map((s) => [s.id, s])).values()].filter((s) =>
-    [s.title, s.project, s.originDevice?.name, s.label].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
-  ).sort((a,b)=>Number(pins.includes(b.id))-Number(pins.includes(a.id))),[relay.sessions,pins,query]);
-  const activeDevice = multi?.computers?.find((c) => c.id === multi.activeId);
-  const activeRelay = activeDevice ? multi.relays[activeDevice.id] : relay;
-  const activeDot = !activeRelay?.status ? t.success : activeRelay.status.startsWith('Disconnected') ? t.danger : '#e7a54a';
-  const togglePicker = () => {
-    if (t.motion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setPickerOpen((v) => !v);
-  };
-  return (
-    <>
-      <View style={[row, pad, { paddingVertical: 16, gap: 8, justifyContent: 'space-between' }]}>
-        <View style={[row, { flex: 1, minWidth: 0, gap: 8, overflow: 'hidden' }]}>
-          <Label strong size={29} style={{ flexShrink: 0 }}>
-            Chats
-          </Label>
-          {!!activeDevice && (
-            <Tap
-              label="Switch device"
-              accessibilityState={{ expanded: pickerOpen }}
-              onPress={togglePicker}
-              style={[
-                row,
-                {
-                  gap: 5,
-                  paddingHorizontal: 9,
-                  height: 30,
-                  borderRadius: 11,
-                  backgroundColor: pickerOpen ? t.accent + '1c' : t.card,
-                  borderWidth: 1,
-                  borderColor: pickerOpen ? t.accent + '58' : t.line,
-                  flexShrink: 1,
-                  minWidth: 0,
-                  maxWidth: updater?.showBadge ? 84 : 180,
-                },
-              ]}
-            >
-              <PulseDot color={activeDot} active={Boolean(activeRelay?.status && !activeRelay.status.startsWith('Disconnected'))} size={6} />
-              <Label size={12.5} strong={pickerOpen} color={pickerOpen ? t.accent : t.text} numberOfLines={1} style={{ flexShrink: 1 }}>
-                {activeDevice.name}
-              </Label>
-              <AnimatedChevron open={pickerOpen} size={13} color={pickerOpen ? t.accent : t.muted} />
-            </Tap>
-          )}
-        </View>
-        <View style={[row, { gap: 8, flexShrink: 0 }]}>
-          {!!updater?.showBadge && (
-            <Tap
-              label="Update available"
-              onPress={() => setUpdateOpen(true)}
-              style={[
-                row,
-                {
-                  gap: 5,
-                  paddingHorizontal: 10,
-                  height: 28,
-                  borderRadius: 999,
-                  backgroundColor: t.accent + '22',
-                  borderWidth: 1,
-                  borderColor: t.accent + '66',
-                },
-              ]}
-            >
-              <Download size={13} color={t.accent} />
-              <Label strong size={12} color={t.accent}>
-                Update
-              </Label>
-            </Tap>
-          )}
-          <Tap label="New session" disabled={!relay.chat} onPress={() => open()} hitSlop={8}>
-            <CirclePlus size={28} color={t.accent} strokeWidth={1.7} />
-          </Tap>
-        </View>
-      </View>
-      {!!updater && (
-        <Modal visible={updateOpen} transparent animationType="fade" onRequestClose={() => setUpdateOpen(false)}>
-          <View style={[fill, { backgroundColor: '#00000088', justifyContent: 'center', padding: 22 }]}>
-            <Glass solid radius={20} style={{ padding: 18, gap: 14, maxHeight: '75%' }}>
-              <View style={[row, { gap: 10 }]}>
-                <Download size={20} color={t.accent} />
-                <View style={fill}>
-                  <Label strong size={17}>
-                    Relay {updater.tag || 'Update'}
-                  </Label>
-                  <Label muted size={12.5}>
-                    Installed: v{updater.currentVersion} → Latest: v{updater.latestVersion}
-                  </Label>
-                </View>
-                <Tap hitSlop={8} onPress={() => setUpdateOpen(false)}>
-                  <X size={20} color={t.muted} />
-                </Tap>
-              </View>
-              {!!updater.notes && (
-                <ScrollView style={{ maxHeight: 240 }}>
-                  <Label muted size={13.5} style={{ lineHeight: 19.5 }}>
-                    {updater.notes}
-                  </Label>
-                </ScrollView>
-              )}
-              <View style={[row, { gap: 10, justifyContent: 'flex-end' }]}>
-                <Tap
-                  onPress={() => {
-                    updater.dismiss(updater.tag);
-                    setUpdateOpen(false);
-                  }}
-                  style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 12 }}
-                >
-                  <Label muted strong size={14}>
-                    Later
-                  </Label>
-                </Tap>
-                <Tap
-                  haptic="success"
-                  onPress={() => {
-                    setUpdateOpen(false);
-                    updater.install();
-                  }}
-                  style={[
-                    row,
-                    {
-                      gap: 6,
-                      paddingVertical: 10,
-                      paddingHorizontal: 16,
-                      borderRadius: 12,
-                      backgroundColor: t.accent,
-                    },
-                  ]}
-                >
-                  <Download size={15} color={t.ink} />
-                  <Label strong size={14} color={t.ink}>
-                    {updater.apkUrl ? 'Download APK' : 'Open Release'}
-                  </Label>
-                </Tap>
-              </View>
-            </Glass>
-          </View>
-        </Modal>
-      )}
-      {pickerOpen && !!multi && (
-        <Enter axis="y" distance={-6} duration={200} style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
-          <Glass radius={15} style={{ paddingVertical: 4, paddingHorizontal: 6 }}>
-            {multi.computers.map((c, idx) => {
-              const active = c.id === multi.activeId;
-              const r = multi.relays[c.id];
-              const dot = !r?.status ? t.success : r.status.startsWith('Disconnected') ? t.danger : '#e7a54a';
-              const sub = r?.status || (r?.transport ? 'Connected · ' + r.transport : 'Connecting…');
-              return (
-                <Tap
-                  key={c.id}
-                  onPress={() => {
-                    multi.select(c.id);
-                    togglePicker();
-                  }}
-                  style={[
-                    row,
-                    {
-                      gap: 10,
-                      paddingVertical: 10,
-                      paddingHorizontal: 10,
-                      borderRadius: 11,
-                      backgroundColor: active ? t.accent + '18' : 'transparent',
-                      borderTopWidth: idx > 0 && !active ? 0.5 : 0,
-                      borderTopColor: t.line + '66',
-                    },
-                  ]}
-                >
-                  <PulseDot color={dot} active={Boolean(r?.status && !r.status.startsWith('Disconnected'))} size={7} />
-                  <View style={fill}>
-                    <View style={[row, { gap: 5 }]}>
-                      <Label strong={active} size={14} color={active ? t.accent : t.text} numberOfLines={1} style={{ flexShrink: 1 }}>
-                        {c.name}
-                      </Label>
-                    </View>
-                    <Label muted size={11.5} numberOfLines={1}>
-                      {sub}
-                    </Label>
-                  </View>
-                  {active && <Check size={15} color={t.accent} />}
-                </Tap>
-              );
-            })}
-            <Tap
-              onPress={() => {
-                setPickerOpen(false);
-                multi.add();
-              }}
-              style={[
-                row,
-                {
-                  gap: 8,
-                  paddingVertical: 10,
-                  paddingHorizontal: 10,
-                  borderTopWidth: 0.6,
-                  borderTopColor: t.line,
-                },
-              ]}
-            >
-              <Plus size={15} color={t.accent} />
-              <Label strong size={13.5} color={t.accent}>
-                Add device
-              </Label>
-            </Tap>
-          </Glass>
-        </Enter>
-      )}
-      <SearchBar query={query} set={set} placeholder="Search sessions or projects" />
-      <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
-        initialNumToRender={14}
-        maxToRenderPerBatch={10}
-        windowSize={5}
-        onRefresh={onRefresh}
-        refreshing={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={content}
-        ListHeaderComponent={
-          <Label muted size={12} strong style={{ padding: 6, letterSpacing: 1 }}>
-            {query ? 'RESULTS' : pins.length?'FAVORITES & RECENT':'RECENT SESSIONS'}
-          </Label>
-        }
-        ListEmptyComponent={<Empty ready={relay.sessions} message="No matching sessions" />}
-        renderItem={({ item }) => {
-          const confirmDelete = () => {
-            if (item.state === 'working') {
-              Alert.alert('Chat is busy', 'Wait for the reply to finish before deleting this chat.');
-              return;
-            }
-            haptic('warning');
-            Alert.alert(
-              'Delete chat?',
-              `This permanently deletes "${item.title || 'New session'}" on your computer.`,
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Delete',
-                  style: 'destructive',
-                  onPress: () => {
-                    if (pins.includes(item.id)) pin(item.id);
-                    relay.act({ type: 'delete', target: item.id });
-                  },
-                },
-              ],
-            );
-          };
-          const hasUnread = item.state === 'done';
-          const origin = item.originDevice;
-          const name = origin?.kind === 'phone' ? origin.name || 'Phone' : activeDevice?.name || origin?.name || 'Relay';
-          const connection = relay.status ? (relay.status.startsWith('Disconnected') ? 'offline' : 'waiting')
-            : origin?.state || 'online';
-          const deviceColor = connection === 'offline' ? t.danger : connection === 'waiting' ? '#e7a54a' : t.success;
-          const deviceStatus = { online: 'Online', waiting: 'Reconnecting', offline: 'Offline' }[connection];
-          return (
-            <Tap
-              onPress={() => open(item)}
-              onLongPress={confirmDelete}
-              style={[
-                row,
-                hasUnread
-                  ? {
-                      gap: 11,
-                      paddingVertical: 14,
-                      paddingHorizontal: 10,
-                      marginVertical: 3,
-                      borderRadius: 14,
-                      backgroundColor: '#3b82f618',
-                      borderWidth: 0.8,
-                      borderColor: '#3b82f644',
-                    }
-                  : {
-                      gap: 11,
-                      paddingVertical: 15,
-                      paddingHorizontal: 5,
-                      borderBottomWidth: 0.6,
-                      borderBottomColor: t.line,
-                    },
-              ]}
-            >
-              <Mark item={item} size={23} />
-              <View style={[fill, { gap: 4 }]}>
-                <View style={[row, { gap: 7 }]}>
-                  {hasUnread && (
-                    <View
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 4,
-                        backgroundColor: '#3b82f6',
-                      }}
-                    />
-                  )}
-                  <Label strong size={16} numberOfLines={1} style={{ flexShrink: 1, opacity: hasUnread || item.state === 'working' ? 1 : 0.72 }}>
-                    {item.title || 'New session'}
-                  </Label>
-                </View>
-                <View style={[row, { gap: 6 }]} accessible accessibilityLabel={`${name}, ${deviceStatus}${item.label ? ', ' + shortModelName(item.label) : ''}`}>
-                  <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: deviceColor }} />
-                  <Label muted size={13} numberOfLines={1} style={{ flexShrink: 1 }}>
-                    {[name, shortModelName(item.label)].filter(Boolean).join('  ·  ')}
-                  </Label>
-                </View>
-              </View>
-              <Favorite active={pins.includes(item.id)} press={() => pin(item.id)} />
-              {item.state === 'working' ? (
-                <Dots phase="chat" color={t.accent} size={5} />
-              ) : (
-                <>
-                  <Label size={12} color={item.state === 'done' ? t.success : t.muted}>
-                    {stamp(item.updatedAt)}
-                  </Label>
-                  <Tap
-                    label={'Delete ' + (item.title || 'session')}
-                    hitSlop={8}
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      confirmDelete();
-                    }}
-                    style={{ padding: 4 }}
-                  >
-                    <Trash2 size={15} color={t.muted} />
-                  </Tap>
-                </>
-              )}
-            </Tap>
-          );
-        }}
-      />
-    </>
-  );
-});
-
 function Favorite({active,press}){
   const t=useTheme();
   return <Tap hitSlop={6} label={active?'Remove favorite':'Add favorite'} onPress={e=>{e.stopPropagation();press();}} style={{padding:5}}>
@@ -785,24 +441,22 @@ export const Settings = React.memo(function Settings({ relay, multi, updater, pr
   };
   return (
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 118 }}>
-      <Heading title="Settings" />
+      <View style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12 }}>
+        <Label strong size={24}>Settings</Label>
+      </View>
       <SearchBar query={query} set={set} placeholder="Search settings" />
-      <View style={[pad, { gap: 18 }]}>
+      <View style={{ paddingHorizontal: 16, gap: 20 }}>
         {!query && (
           <>
-            <View style={{ gap: 8 }}>
-              <View style={[row, { paddingHorizontal: 6 }]}>
-                <Label muted strong size={11.5} style={[fill, { letterSpacing: 1.1 }]}>
-                  DEVICES{computers.length > 1 ? ` · ${computers.length}` : ''}
-                </Label>
-                <Tap onPress={multi?.add} hitSlop={8} style={[row, { gap: 4 }]}>
+            <Group
+              title={computers.length > 1 ? `Computers · ${computers.length}` : 'Computer'}
+              action={
+                <Tap onPress={multi?.add} hitSlop={10} style={[row, { gap: 4 }]}>
                   <Plus size={14} color={t.accent} />
-                  <Label strong size={12.5} color={t.accent}>
-                    Add device
-                  </Label>
+                  <Label strong size={13} color={t.accent}>Add</Label>
                 </Tap>
-              </View>
-              <Glass radius={17} style={{ paddingHorizontal: 8, paddingVertical: 4 }}>
+              }
+            >
                 {computers.map((c, idx) => {
                   const active = c.id === multi.activeId;
                   const r = multi.relays[c.id];
@@ -813,8 +467,7 @@ export const Settings = React.memo(function Settings({ relay, multi, updater, pr
                     <View
                       key={c.id}
                       style={{
-                        borderTopWidth: idx > 0 && !active ? 0.6 : 0,
-                        borderTopColor: t.line,
+                        
                       }}
                     >
                       <Tap
@@ -824,24 +477,11 @@ export const Settings = React.memo(function Settings({ relay, multi, updater, pr
                           {
                             gap: 11,
                             paddingVertical: 12,
-                            paddingHorizontal: 8,
-                            borderRadius: 12,
-                            backgroundColor: active ? t.accent + '14' : 'transparent',
+                            paddingHorizontal: 14,
                           },
                         ]}
                       >
-                        <View
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: 10,
-                            backgroundColor: active ? t.accent + '22' : t.bubble,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <Laptop size={18} color={active ? t.accent : t.text} />
-                        </View>
+                        <Laptop size={20} color={active ? t.accent : t.muted} strokeWidth={1.8} />
                         <View style={[fill, { gap: 2 }]}>
                           <View style={[row, { gap: 6 }]}>
                             <Label strong size={14.5} numberOfLines={1} style={{ flexShrink: 1 }}>
@@ -883,7 +523,7 @@ export const Settings = React.memo(function Settings({ relay, multi, updater, pr
                         </Tap>
                       </Tap>
                       {isEditing && (
-                        <Enter axis="y" distance={-4} duration={180} style={[row, { gap: 8, paddingHorizontal: 8, paddingBottom: 10, paddingTop: 4 }]}>
+                        <Enter axis="y" distance={-4} duration={180} style={[row, { gap: 8, paddingHorizontal: 14, paddingBottom: 10, paddingTop: 4 }]}>
                           <TextInput
                             autoFocus
                             value={nameDraft}
@@ -938,137 +578,45 @@ export const Settings = React.memo(function Settings({ relay, multi, updater, pr
                     </View>
                   );
                 })}
-              </Glass>
-            </View>
+            </Group>
 
-            <View style={{ gap: 8 }}>
-              <Label muted strong size={11.5} style={{ letterSpacing: 1.1, paddingHorizontal: 6 }}>
-                PRIVACY
-              </Label>
-              <Glass radius={17} style={{ paddingHorizontal: 14, paddingVertical: 4 }}>
-                <View style={[row, { paddingVertical: 11, gap: 11 }]}>
-                  <View
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 8,
-                      backgroundColor: prefs.hideDeviceName ? t.accent + '24' : t.bubble,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
+            <Group title="This phone">
+              <SettingRow key="name" icon={EyeOff} title="Hide device name" note={`Pair as "Phone" instead of ${device}`}>
+                <Switch
+                  trackColor={{ true: t.accent, false: t.line }}
+                  value={Boolean(prefs.hideDeviceName)}
+                  onValueChange={(v) => change('hideDeviceName', v)}
+                />
+              </SettingRow>
+              {!!updater && (
+                <SettingRow
+                  key="update"
+                  icon={Download}
+                  title={updater.available ? `Update available · ${updater.tag}` : `Relay Mobile v${updater.currentVersion}`}
+                  note={updater.error || (updater.checking ? 'Checking GitHub releases…' : updater.available ? 'New release ready from Strix9322/Relay' : updater.latestVersion ? 'Up to date' : 'Checks GitHub releases')}
+                >
+                  <Tap
+                    haptic={updater.available ? 'success' : 'light'}
+                    disabled={updater.checking}
+                    onPress={updater.available ? updater.install : () => updater.check(true)}
+                    style={{ paddingVertical: 7, paddingHorizontal: 13, borderRadius: 10, backgroundColor: updater.available ? t.accent : t.bubble }}
                   >
-                    <EyeOff size={16} color={prefs.hideDeviceName ? t.accent : t.text} />
-                  </View>
-                  <View style={fill}>
-                    <Label size={15}>Hide device name</Label>
-                    <Label muted size={12}>
-                      Pair as "Phone" instead of {device}
-                    </Label>
-                  </View>
-                  <Switch
-                    trackColor={{ true: t.accent, false: t.line }}
-                    value={Boolean(prefs.hideDeviceName)}
-                    onValueChange={(v) => change('hideDeviceName', v)}
-                  />
-                </View>
-              </Glass>
-            </View>
-            {!!updater && (
-              <View style={{ gap: 8 }}>
-                <Label muted strong size={11.5} style={{ letterSpacing: 1.1, paddingHorizontal: 6 }}>
-                  UPDATES
-                </Label>
-                <Glass radius={17} style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}>
-                  <View style={[row, { gap: 11 }]}>
-                    <View
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 8,
-                        backgroundColor: updater.available ? t.accent + '24' : t.bubble,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Download size={16} color={updater.available ? t.accent : t.text} />
-                    </View>
-                    <View style={fill}>
-                      <Label strong size={14.5}>
-                        {updater.available ? `Update available · ${updater.tag}` : `Relay Mobile v${updater.currentVersion}`}
-                      </Label>
-                      <Label muted size={12}>
-                        {updater.error
-                          ? updater.error
-                          : updater.checking
-                            ? 'Checking GitHub releases…'
-                            : updater.available
-                              ? 'New release ready from Strix9322/Relay'
-                              : updater.latestVersion
-                                ? 'Up to date'
-                                : 'Auto-checks GitHub releases'}
-                      </Label>
-                    </View>
-                    {updater.available ? (
-                      <Tap
-                        haptic="success"
-                        onPress={updater.install}
-                        style={{
-                          paddingVertical: 7,
-                          paddingHorizontal: 12,
-                          borderRadius: 10,
-                          backgroundColor: t.accent,
-                        }}
-                      >
-                        <Label strong size={12.5} color={t.ink}>
-                          Install
-                        </Label>
-                      </Tap>
-                    ) : (
-                      <Tap
-                        disabled={updater.checking}
-                        onPress={() => updater.check(true)}
-                        style={{
-                          paddingVertical: 7,
-                          paddingHorizontal: 12,
-                          borderRadius: 10,
-                          backgroundColor: t.bubble,
-                          borderWidth: 0.8,
-                          borderColor: t.line,
-                        }}
-                      >
-                        <Label strong size={12.5} color={t.text}>
-                          {updater.checking ? '…' : 'Check'}
-                        </Label>
-                      </Tap>
-                    )}
-                  </View>
-                </Glass>
-              </View>
-            )}
+                    <Label strong size={12.5} color={updater.available ? t.ink : t.text}>{updater.available ? 'Install' : updater.checking ? '…' : 'Check'}</Label>
+                  </Tap>
+                </SettingRow>
+              )}
+            </Group>
           </>
         )}
 
-        <DesktopSettings relay={relay} query={query} onOpen={setActiveKey} />
+        {/* The computer's own settings and the way out exist only with a computer. */}
+        {computers.length > 0 && <DesktopSettings relay={relay} query={query} onOpen={setActiveKey} />}
 
-        <Tap
-          onPress={leave}
-          style={[
-            row,
-            {
-              paddingVertical: 13,
-              justifyContent: 'center',
-              borderRadius: 15,
-              backgroundColor: t.danger + '14',
-              borderWidth: 0.8,
-              borderColor: t.danger + '38',
-            },
-          ]}
-        >
-          <Unplug size={17} color={t.danger} />
-          <Label strong size={14.5} color={t.danger}>
-            Disconnect active device
-          </Label>
-        </Tap>
+        {computers.length > 0 && (
+          <Group>
+            <SettingRow icon={Unplug} tint={t.danger} title="Disconnect this computer" onPress={leave} />
+          </Group>
+        )}
       </View>
     </ScrollView>
   );

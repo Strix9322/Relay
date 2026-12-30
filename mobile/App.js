@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -30,13 +30,15 @@ import KeyboardIcon from 'lucide-react-native/icons/keyboard';
 import MessagesSquare from 'lucide-react-native/icons/messages-square';
 import ScanLine from 'lucide-react-native/icons/scan-line';
 import Settings2 from 'lucide-react-native/icons/settings-2';
+import SquarePen from 'lucide-react-native/icons/square-pen';
 import { privateIp } from './wire';
 import { device, useRelay } from './useRelay';
 import { useUpdater } from './useUpdater';
 import { Enter, Glass, Label, PopScale, Tap, Theme, fill, haptic, row, useTheme } from './ui';
 import { ToastHost } from './Notices';
 import themes from './themes.json';
-import { Chats, Models, Settings, Usage } from './Screens';
+import { Models, Settings, Usage } from './Screens';
+import { Chats } from './Home';
 import { Thread } from './Thread';
 
 function Pair({ connect, hideDeviceName, setHideDeviceName, onCancel }) {
@@ -221,7 +223,10 @@ const tabs = [
   ['Settings', Settings2],
 ];
 
-const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, change, leave }) {
+// Stands in while there is no connection, so every screen still has something to talk to.
+const offline = { act: () => false, dismiss() {}, limits: [], settings: [] };
+
+const Workspace = React.memo(function Workspace({ relay: link, cached, multi, updater, prefs, change, leave }) {
   const t = useTheme();
   const [screen, navigate] = useState('Chats');
   const [visited, setVisited] = useState({ Chats: true });
@@ -233,20 +238,29 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
   const index = tabs.findIndex(([title]) => title === screen);
   useEffect(() => {
     if (index < 0) return;
-    const transition = Animated.timing(tab, {
-      toValue: index,
-      duration: t.motion ? 210 : 0,
-      easing: Easing.bezier(0.22, 0.85, 0.25, 1),
-      useNativeDriver: true,
-    });
+    const transition = t.motion
+      ? Animated.spring(tab, { toValue: index, stiffness: 230, damping: 27, mass: 0.9, useNativeDriver: true })
+      : Animated.timing(tab, { toValue: index, duration: 0, useNativeDriver: true });
     transition.start();
     return () => transition.stop();
   }, [index, t.motion]);
 
+  // Coming back from a chat, the list slides in from the side it was left to.
+  const list = useRef(new Animated.Value(1)).current;
+  const lastScreen = useRef(screen);
+  useLayoutEffect(() => {
+    const from = lastScreen.current;
+    lastScreen.current = screen;
+    if (from !== 'Thread' || index < 0 || !t.motion) return;
+    list.setValue(0);
+    Animated.timing(list, { toValue: 1, duration: 340, easing: Easing.bezier(0.16, 1, 0.3, 1), useNativeDriver: true }).start();
+  }, [screen]);
   const pins = prefs.pins || [];
   const pin = (id) => change('pins', pins.includes(id) ? pins.filter((x) => x !== id) : [id, ...pins]);
   const [waiting, wait] = useState(null);
-  const { chat, status, error, act } = relay || {};
+  // The list saved last time shows until the computer sends a fresh one.
+  const relay = React.useMemo(() => ({ ...(link || offline), sessions: link?.sessions || cached }), [link, cached]);
+  const { chat, status, error, act } = relay;
   const [toasts, setToasts] = useState([]);
   const toastSeq = useRef(0);
   const notify = useCallback((text, opts = {}) => {
@@ -334,7 +348,7 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
   }, [screen, chat?.session, status, act]);
 
   function open(item) {
-    if (!chat) return;
+    if (!chat) return notify(multi.computers.length ? 'Not connected to the computer yet.' : 'Connect your computer first.', { key: 'offline' });
     // "+": an empty thread on the phone. The computer is told about it when the first message is sent.
     if (!item) {
       relay.startFresh();
@@ -352,38 +366,11 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
     }
   }
 
-  if (!chat)
-    return (
-      <View style={[fill, { alignItems: 'center', justifyContent: 'center', padding: 30, gap: 18 }]}>
-        <Label strong size={23}>
-          {status || 'Relay'}
-        </Label>
-        {!!error && (
-          <Label muted style={{ textAlign: 'center' }}>
-            {error}
-          </Label>
-        )}
-        <View style={[row, { gap: 14 }]}>
-          <Tap
-            onPress={multi.add}
-            style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 12, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}
-          >
-            <Label strong color={t.accent}>
-              Add device
-            </Label>
-          </Tap>
-          <Tap onPress={leave} style={{ paddingVertical: 10, paddingHorizontal: 16 }}>
-            <Label color={t.danger}>Disconnect</Label>
-          </Tap>
-        </View>
-      </View>
-    );
-
   return (
     <View style={fill}>
       <ToastHost items={toasts} dismiss={dismissToast} />
-      {screen === 'Thread' ? (
-        <Enter key="thread" style={fill} distance={14} duration={200}>
+      {screen === 'Thread' && chat ? (
+        <Enter key="thread" style={fill} distance={64} duration={360}>
           {waiting && waiting.id !== chat.session ? (
             <View style={fill}>
               <View style={[row, { height: 68, paddingHorizontal: 16, gap: 12, borderBottomWidth: 0.6, borderColor: t.line }]}>
@@ -415,7 +402,7 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
           <Models relay={relay} back={() => go('Thread')} notify={notify} />
         </Enter>
       ) : null}
-      <View style={[fill, index < 0 && { display: 'none' }]}>
+      <Animated.View style={[fill, { opacity: list, transform: [{ translateX: list.interpolate({ inputRange: [0, 1], outputRange: [-40, 0] }) }] }, index < 0 && { display: 'none' }]}>
           <Animated.View
             style={{
               flex: 1,
@@ -450,8 +437,8 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
               </View>
             ))}
           </Animated.View>
-          <View onLayout={(e) => measure((e.nativeEvent.layout.width - 12) / 3)} style={{ position: 'absolute', bottom: 9, left: 15, right: 15 }}>
-            <Glass radius={27} solid style={[row, { gap: 0, padding: 5 }]}>
+          <View onLayout={(e) => measure((e.nativeEvent.layout.width - 12) / 3)} style={{ position: 'absolute', bottom: 12, left: 16, right: 86 }}>
+            <Glass radius={29} solid style={[row, { gap: 0, padding: 5 }]}>
               <Animated.View
                 pointerEvents="none"
                 style={{
@@ -480,26 +467,24 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
                       if (!active) go(name);
                     }}
                     accessibilityState={{ selected: active }}
-                    style={[
-                      fill,
-                      {
-                        alignItems: 'center',
-                        gap: 3,
-                        paddingVertical: 8,
-                        borderRadius: 22,
-                      },
-                    ]}
+                    label={name}
+                    style={[fill, { height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 23 }]}
                   >
-                    <Icon size={21} color={active ? t.accent : t.muted} strokeWidth={active ? 2.1 : 1.6} />
-                    <Label color={active ? t.accent : t.muted} strong={active} size={12}>
-                      {name}
-                    </Label>
+                    <Icon size={22} color={active ? t.accent : t.muted} strokeWidth={active ? 2.2 : 1.7} />
                   </Tap>
                 );
               })}
             </Glass>
           </View>
-      </View>
+          {/* A new chat has its own round button beside the tabs, within reach of the thumb. */}
+            <View style={{ position: 'absolute', bottom: 12, right: 16 }}>
+              <Tap label="New session" haptic="medium" onPress={() => open()}>
+                <Glass radius={29} solid style={{ width: 58, height: 58, alignItems: 'center', justifyContent: 'center' }}>
+                  <SquarePen size={23} color={t.accent} />
+                </Glass>
+              </Tap>
+            </View>
+      </Animated.View>
     </View>
   );
 });
@@ -507,6 +492,7 @@ const Workspace = React.memo(function Workspace({ relay, multi, updater, prefs, 
 const defaults = { pins: [], theme: '', glass: true, motion: true, hideDeviceName: false };
 const prefKey = 'relay.appearance.v1';
 const computersKey = 'relay.computers.v1';
+const chatsKey = 'relay.chats.v1';
 
 function pairingIdentity(pairing) {
   if (!pairing) return '';
@@ -564,6 +550,9 @@ export default function App() {
   const [computers, setComputers] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [relays, setRelays] = useState({});
+  const [cached, setCached] = useState({});
+  const [attempt, setAttempt] = useState({});
+  const [loaded, setLoaded] = useState(false);
   const [adding, setAdding] = useState(false);
   const [prefs, setPrefs] = useState(defaults);
   const updater = useUpdater();
@@ -579,6 +568,9 @@ export default function App() {
         if (value) setPrefs({ ...defaults, ...JSON.parse(value) });
       })
       .catch(() => {});
+    AsyncStorage.getItem(chatsKey)
+      .then((value) => { if (value) setCached((now) => ({ ...JSON.parse(value), ...now })); })
+      .catch(() => {});
     AsyncStorage.getItem(computersKey)
       .then((value) => {
         if (!value) return;
@@ -592,7 +584,8 @@ export default function App() {
           setActiveId(normalized[0].id);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoaded(true));
     AccessibilityInfo.isReduceMotionEnabled().then(reduce);
     const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', reduce);
     return () => sub.remove();
@@ -647,6 +640,11 @@ export default function App() {
   const removeComputer = useCallback(
     (id) => {
       relays[id]?.act?.({ type: 'leave' });
+      setCached((prev) => {
+        const { [id]: _gone, ...next } = prev;
+        AsyncStorage.setItem(chatsKey, JSON.stringify(next)).catch(() => {});
+        return next;
+      });
       setComputers((prev) => {
         const next = prev.filter((c) => c.id !== id);
         persistComputers(next);
@@ -686,6 +684,14 @@ export default function App() {
 
   const onState = useCallback((id, relay) => {
     setRelays((prev) => ({ ...prev, [id]: relay }));
+    if (!relay.sessions) return;
+    setCached((prev) => {
+      const list = relay.sessions.slice(0, 200);
+      if (JSON.stringify(prev[id]) === JSON.stringify(list)) return prev;
+      const next = { ...prev, [id]: list };
+      AsyncStorage.setItem(chatsKey, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
   }, []);
 
   const onUnmount = useCallback((id) => {
@@ -706,8 +712,8 @@ export default function App() {
             fonts,
             // Terracotta copies the flat Claude app, as on the computer: no glass, an input box that does not change when tapped,
             // and white text under it.
-            glass: prefs.glass && key !== 'terracotta',
-            ...(key === 'terracotta' ? { focus: palette.border, underInput: '#ffffff' } : {}),
+            glass: prefs.glass && !key.startsWith('terracotta'),
+            ...(key.startsWith('terracotta') ? { focus: palette.border, underInput: '#ffffff' } : {}),
             motion: prefs.motion && !reduced,
           },
         ]),
@@ -717,7 +723,7 @@ export default function App() {
 
   const activeComputer = computers.find((c) => c.id === activeId) || computers[0] || null;
   const activeRelay = activeComputer ? relays[activeComputer.id] : null;
-  const theme = styles[prefs.theme || activeRelay?.chat?.theme] || styles.carbon;
+  const theme = styles[prefs.theme || activeRelay?.chat?.theme] || styles.terracotta;
 
   const activeComputerId = activeComputer?.id || null;
   const openAdd = useCallback(() => setAdding(true), []);
@@ -728,6 +734,8 @@ export default function App() {
       activeId: activeComputerId,
       select: setActiveId,
       add: openAdd,
+      // A fresh connection with the same pairing.
+      reconnect: (id) => setAttempt((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 })),
       remove: removeComputer,
       rename: renameComputer,
     }),
@@ -738,7 +746,7 @@ export default function App() {
     <SafeAreaProvider>
       {computers.map((c) => (
         <ComputerLink
-          key={c.id}
+          key={c.id + ':' + (attempt[c.id] || 0)}
           computer={c}
           onState={onState}
           onSessionKey={onSessionKey}
@@ -748,20 +756,15 @@ export default function App() {
       <Theme.Provider value={theme}>
         <SafeAreaView style={[fill, { backgroundColor: theme.bg }]}>
           <StatusBar barStyle={theme.light ? 'dark-content' : 'light-content'} />
-          {activeComputer ? (
+          {loaded && (
             <Workspace
               relay={activeRelay}
+              cached={activeComputer ? cached[activeComputer.id] || null : []}
               multi={multi}
               updater={updater}
               prefs={prefs}
               change={change}
-              leave={() => removeComputer(activeComputer.id)}
-            />
-          ) : (
-            <Pair
-              connect={addComputer}
-              hideDeviceName={prefs.hideDeviceName}
-              setHideDeviceName={(v) => change('hideDeviceName', v)}
+              leave={() => activeComputer && removeComputer(activeComputer.id)}
             />
           )}
           <Modal visible={adding} animationType={theme.motion ? 'slide' : 'none'} onRequestClose={() => setAdding(false)}>

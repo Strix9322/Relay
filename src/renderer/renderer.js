@@ -8,7 +8,8 @@ syncBackgroundMotion();
 const attachButton = document.getElementById('attach');
 const filePicker = document.getElementById('file-picker');
 const attachments = document.getElementById('attachments');
-const attachmentsTray = document.querySelector('.attachments-tray');
+const attachmentsTray = document.querySelector('.prompt-files');
+const imagePreviews = document.getElementById('image-previews'); // attached pictures, small, above the text
 const attachedFiles = new Set();
 const maxTextAttachment = 5 * 1024 * 1024;   // text goes into the prompt, so it is the one kind with a ceiling (the model's own context is the real limit)
 const sidebar = document.getElementById('sidebar');
@@ -19,21 +20,53 @@ const defaultTitle = chatTitle.defaultValue;
 function clearAttachments() {
   attachedFiles.clear();
   attachments.replaceChildren();
+  imagePreviews.replaceChildren();
   attachments.hidden = true;
-  updateTrayArrows();
+  layoutAttachments();
 }
 
-// Arrows at both ends of the attachment tray (they show when the pointer comes close to an edge).
-function updateTrayArrows() {
-  const [left, right] = document.querySelectorAll('.tray-arrow');
-  if (!left || !right) return;
-  left.hidden = attachments.hidden || attachments.scrollLeft < 2;
-  right.hidden = attachments.hidden || attachments.scrollLeft + attachments.clientWidth >= attachments.scrollWidth - 2;
+// The attached files stand at the start of the prompt, like words of its first line: a layer over the text box holds them,
+// and the text begins where the last one ends (on the same line, or on a new one when there is no room left).
+function layoutAttachments() {
+  const prompt = document.getElementById('prompt');
+  const box = attachmentsTray;
+  const shown = !attachments.hidden && attachments.childElementCount > 0;
+  prompt.toggleAttribute('data-files', shown);
+  box.hidden = !shown || !prompt.getClientRects().length;
+  if (!shown) {
+    prompt.style.removeProperty('--files-top');
+    prompt.style.textIndent = '';
+  } else if (!box.hidden) {
+    const style = getComputedStyle(prompt);
+    const area = prompt.getBoundingClientRect();
+    const origin = box.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const line = parseFloat(style.lineHeight);
+    const pad = parseFloat(style.paddingTop) - (parseFloat(prompt.style.getPropertyValue('--files-top')) || 0);
+    Object.assign(box.style, { left: area.left - origin.left - (box.offsetParent?.clientLeft ?? 0) + 'px', top: area.top - origin.top - (box.offsetParent?.clientTop ?? 0) + 'px',
+      width: area.width + 'px', height: area.height + 'px', fontSize: style.fontSize, lineHeight: style.lineHeight });
+    attachments.style.padding = `${pad}px ${style.paddingRight} 0 ${style.paddingLeft}`;
+    const last = attachments.lastElementChild;
+    const left = parseFloat(style.paddingLeft);
+    let rows = Math.round((last.offsetTop - attachments.firstElementChild.offsetTop) / line);
+    let indent = last.offsetLeft + last.offsetWidth - left + 5;
+    if (indent > area.width - left - parseFloat(style.paddingRight) - 48) { rows++; indent = 0; }
+    prompt.style.setProperty('--files-top', rows * line + 'px');
+    prompt.style.textIndent = indent + 'px';
+    attachments.style.transform = `translateY(${-prompt.scrollTop}px)`;
+  }
+  if (typeof syncPromptGrowth === 'function') syncPromptGrowth();
 }
-attachments.addEventListener('scroll', updateTrayArrows, { passive: true });
-new ResizeObserver(updateTrayArrows).observe(attachments);
-for (const arrow of document.querySelectorAll('.tray-arrow')) {
-  arrow.addEventListener('click', () => attachments.scrollBy({ left: Number(arrow.dataset.direction) * Math.max(160, attachments.clientWidth * 0.7), behavior: 'smooth' }));
+{
+  const prompt = document.getElementById('prompt');
+  new ResizeObserver(layoutAttachments).observe(prompt);
+  prompt.addEventListener('scroll', () => { attachments.style.transform = `translateY(${-prompt.scrollTop}px)`; }, { passive: true });
+  attachments.addEventListener('wheel', (event) => { prompt.scrollTop += event.deltaY; }, { passive: true });
+  // Backspace at the very start of the text takes the last file away, as if it were a word before it.
+  prompt.addEventListener('keydown', (event) => {
+    if (event.key !== 'Backspace' || event.isComposing || prompt.selectionStart || prompt.selectionEnd || attachments.hidden) return;
+    event.preventDefault();
+    attachments.lastElementChild?.querySelector('.remove-file')?.click();
+  });
 }
 
 function setChatTitle(title) {
@@ -177,35 +210,39 @@ function addAttachment(file) {
   const item = document.createElement('li');
   item.title = file.name;
   const image = /^image\/(?:png|jpeg|webp|gif)$/.test(file.type);
+  const tile = document.createElement('span');
+  tile.className = 'file-tile';
+  const name = document.createElement('strong');
+  name.textContent = displayFileName(file.name);
+  const meta = document.createElement('small');
+  meta.textContent = fileSize(file.size);
   let preview = null;
+  let large = null;
   if (image) {
     item.className = 'attachment-image';
     preview = document.createElement('img');
     preview.alt = file.name;
     preview.src = URL.createObjectURL(file);
     if (typeof makeImageInspectable === 'function') makeImageInspectable(preview, file.name); // a click opens the full preview
-    item.append(preview);
+    tile.append(preview);
+    large = document.createElement('li');
+    const picture = document.createElement('img');
+    picture.alt = file.name;
+    picture.src = preview.src;
+    if (typeof makeImageInspectable === 'function') makeImageInspectable(picture, file.name);
+    large.append(picture);
+    item.addEventListener('click', (event) => { if (event.target !== preview) preview.click(); });
   } else {
     const info = describeFile(file);
     item.className = 'attachment-file';
     item.dataset.kind = info.kind;
-    if (!info.readable) { item.dataset.unsupported = 'true'; item.title = file.name + ' (the AI cannot read this type of file yet)'; }
-    const tile = document.createElement('span');
-    tile.className = 'file-tile';
+    if (!info.readable) { item.dataset.unsupported = 'true'; item.title = file.name + ' (the AI cannot read this type of file yet)'; meta.textContent += ' \u00b7 not readable'; }
+    if (file.pasted) meta.textContent = file.pasted.lines + ' lines';
     const symbol = document.createElement('i');
     symbol.className = 'ph-fill ph-' + info.icon;
     symbol.setAttribute('aria-hidden', 'true');
     tile.append(symbol);
     paintFileTile(tile, file.name);
-    const text = document.createElement('span');
-    text.className = 'file-text';
-    const name = document.createElement('strong');
-    name.textContent = displayFileName(file.name);
-    const meta = document.createElement('small');
-    meta.textContent = file.pasted ? `${info.label} \u00b7 ${file.pasted.lines} lines \u00b7 ${fileSize(file.size)}` : info.label + ' \u00b7 ' + fileSize(file.size) + (info.readable ? '' : ' \u00b7 not readable');
-    text.append(name, meta);
-    item.append(tile, text);
-    item.style.cursor = 'pointer';
     item.addEventListener('click', async () => {
       try {
         const read = typeof window.relayReadAttachment === 'function' ? await window.relayReadAttachment(file) : null;
@@ -216,6 +253,7 @@ function addAttachment(file) {
       }
     });
   }
+  item.append(tile, name, meta);
   const remove = document.createElement('button');
   remove.type = 'button';
   remove.className = 'icon-button remove-file';
@@ -224,21 +262,28 @@ function addAttachment(file) {
   icon.className = 'ph ph-x';
   icon.setAttribute('aria-hidden', 'true');
   remove.append(icon);
-  remove.addEventListener('click', (event) => {
+  const takeAway = (event) => {
     event.stopPropagation();
     attachedFiles.delete(file);
     item.remove();
+    large?.remove();
     if (preview) URL.revokeObjectURL(preview.src);
     attachments.hidden = attachedFiles.size === 0;
-    updateTrayArrows();
+    layoutAttachments();
     if (typeof updateComposer === 'function') updateComposer();
-    attachButton.focus();
-  });
+    document.getElementById('prompt').focus();
+  };
+  remove.addEventListener('click', takeAway);
   item.append(remove);
+  if (large) {
+    const removeLarge = remove.cloneNode(true);
+    removeLarge.addEventListener('click', takeAway);
+    large.append(removeLarge);
+    imagePreviews.append(large);
+  }
   attachments.append(item);
   attachments.hidden = false;
-  updateTrayArrows();
-  attachments.scrollTo({ left: attachments.scrollWidth, behavior: 'smooth' });
+  layoutAttachments();
   if (typeof updateComposer === 'function') updateComposer();
 }
 

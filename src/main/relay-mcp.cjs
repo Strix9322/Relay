@@ -20,12 +20,27 @@ const { design3dToolDefinitions } = require('./design3d-tools.cjs');
 const { computerTool } = require('./computer-tools.cjs');
 const { delegationTool, messageTool, waitTool, workerBuild, workerFiles, workerWeb } = require('./subagents.cjs');
 const workerMode = Boolean(process.env.RELAY_WORKER_TOOLS);
-const workerTools = workerMode ? JSON.parse(process.env.RELAY_WORKER_TOOLS).filter(name => [...workerFiles, ...workerWeb, ...workerBuild].includes(name)) : [];
+const lazyTools = process.env.RELAY_MCP_LAZY === '1' && !workerMode;
+const loadedGroups = new Set();
+const LAZY_GROUPS = ['browser', 'office', 'design3d', 'vm', 'whiteboard', 'computer', 'delegation'];
+function toolGroup(name) {
+  if (typeof name !== 'string') return null;
+  if (name.startsWith('browser_')) return 'browser';
+  if (/^(?:sheet|doc|slide|office)_/.test(name)) return 'office';
+  if (name.startsWith('design3d_')) return 'design3d';
+  if (name.startsWith('vm_')) return 'vm';
+  if (name === whiteboardTool.name || name === whiteboardDrawTool.name) return 'whiteboard';
+  if (name === computerTool[0]) return 'computer';
+  if ([delegationTool.function.name, waitTool.function.name, messageTool.function.name].includes(name)) return 'delegation';
+  return null;
+}
+const workerTools = workerMode ? JSON.parse(process.env.RELAY_WORKER_TOOLS).filter(name => [...workerFiles, ...workerWeb, ...workerBuild].includes(name) || name.startsWith('browser_')) : [];
 const available = (name) => workerMode ? name === 'permission' || workerTools.includes(name)
   : name === delegationTool.function.name || name === waitTool.function.name || name === messageTool.function.name ? process.env.RELAY_DELEGATES === '1'
   : externalTools.some(tool => tool.name === name) ? Boolean(mcpTurnId) : ['search_web', 'fetch_url'].includes(name) ? Boolean(searchTurnId)
   : name === 'show_visual' || name === 'show_image' || name === 'share_file' || name === 'ask_user' ? true
   : name === 'show_video' ? process.env.RELAY_VIDEO === '1'
+  : name === 'request_github_token' ? !limited
   : name === 'update_tasks' ? process.env.RELAY_TASKS === '1'
   : ['schedule_wakeup', 'wait_for_command', 'wait_for_process', 'cancel_wakeup'].includes(name) ? Boolean(process.env.RELAY_TURN)
   : name === 'suggest_code_mode' ? process.env.RELAY_CODE_SUGGEST === '1'
@@ -70,6 +85,7 @@ const tools = [
   ...(process.env.RELAY_TASKS === '1' ? require('./agent-tools.cjs').toolsFor('auto').filter(tool => tool.function.name === 'update_tasks').map(tool => definition(tool.function)) : []),
   // Wake-ups: start this agent again in the same chat later (a timer, or when a background process ends).
   ...(process.env.RELAY_TURN ? require('./agent-tools.cjs').toolsFor('auto').filter(tool => ['schedule_wakeup', 'wait_for_command', 'wait_for_process', 'cancel_wakeup'].includes(tool.function.name)).map(tool => definition(tool.function)) : []),
+  definition(require('./agent-tools.cjs').githubTokenTool),
   ['ask_user', 'Ask the user 1 to 5 short clarifying questions (2 to 4 choices each) above the input box only when the request is truly ambiguous and a wrong guess would waste real work or cannot be undone. Never use for greetings, typos, short or vague messages or anything you can reasonably assume: just reply or proceed. The user can skip all questions; if skipped, proceed with sensible defaults.', { questions: { type: 'array', items: { type: 'object', properties: { question: string, options: { type: 'array', items: { type: 'object', properties: { label: string, description: string }, required: ['label'] } }, multi_select: { type: 'boolean' } }, required: ['question', 'options'] } } }, ['questions']],
   ['show_visual', 'Interactive in-chat visual: chart, slides, quiz (scored, ONLY when asked for a quiz/test), html (static HTML+CSS+SVG), interactive (live HTML+CSS+JS+SVG/Canvas simulation with sliders/controls), layers, flow, tree, timeline, or table.', visualParameters.properties, visualParameters.required],
   ['show_image', 'Display an existing PNG, JPEG or WebP file from the selected workspace directly in the reply. Use a relative path.', { path: string }, ['path']],
@@ -153,22 +169,60 @@ function callRelay(name, args) {
   });
 }
 
+function visibleTools() {
+  const all = [...tools, ...externalTools.filter(tool => available(tool.name)).map(({ name, description, parameters }) => ({ name, description, inputSchema: parameters }))];
+  if (!lazyTools) return all;
+  const groups = [...new Set(all.map(t => toolGroup(t.name)).filter(Boolean))];
+  const shown = all.filter(t => {
+    const group = toolGroup(t.name);
+    return !group || loadedGroups.has(group);
+  });
+  if (groups.length) {
+    shown.push({
+      name: 'load_tools',
+      description: 'Load Relay specialist tool schemas on demand (available groups: ' + groups.join(', ') + ', or "all"). Returns their schemas and refreshes the tool list.',
+      inputSchema: { type: 'object', properties: { group: { type: 'string', enum: [...groups, 'all'] } }, required: ['group'] },
+    });
+    shown.push({
+      name: 'run_tool',
+      description: 'Invoke any enabled Relay tool by name and arguments (useful when your client does not refresh tools after load_tools).',
+      inputSchema: { type: 'object', properties: { name: string, arguments: { type: 'object' } }, required: ['name'] },
+    });
+  }
+  return shown;
+}
+
+function notifyToolsChanged() {
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }) + '\n');
+}
+
 async function handle(message) {
   const { id, method, params } = message;
   if (method === 'initialize') {
     return reply(id, {
       protocolVersion: params?.protocolVersion ?? '2025-06-18',
-      capabilities: { tools: {} },
+      capabilities: { tools: lazyTools ? { listChanged: true } : {} },
       serverInfo: { name: 'relay', version: '1.0.0' },
       instructions: 'Web research and workspace tools for the Relay desktop app, where the user is chatting with you.',
     });
   }
-  if (method === 'tools/list') return reply(id, { tools: [...tools, ...externalTools.filter(tool => available(tool.name)).map(({name, description, parameters}) => ({name, description, inputSchema: parameters}))] });
+  if (method === 'tools/list') return reply(id, { tools: visibleTools() });
   if (method === 'tools/call') {
-    if (!available(params?.name)) return fail(id, 'Tool unavailable.');
+    if (lazyTools && params?.name === 'load_tools') {
+      const requested = params?.arguments?.group;
+      const toLoad = requested === 'all' ? LAZY_GROUPS : LAZY_GROUPS.includes(requested) ? [requested] : [];
+      if (!toLoad.length) return reply(id, { content: [{ type: 'text', text: JSON.stringify({ error: 'Unknown tool group.' }) }], isError: true });
+      for (const group of toLoad) loadedGroups.add(group);
+      const schemas = tools.filter(t => toLoad.includes(toolGroup(t.name)));
+      notifyToolsChanged();
+      return reply(id, { content: [{ type: 'text', text: JSON.stringify({ loaded: toLoad, count: schemas.length, tools: schemas }) }] });
+    }
+    const targetName = lazyTools && params?.name === 'run_tool' ? params?.arguments?.name : params?.name;
+    const targetArgs = lazyTools && params?.name === 'run_tool' ? params?.arguments?.arguments : params?.arguments;
+    if (!available(targetName)) return fail(id, 'Tool unavailable.');
     try {
-      const result = await callRelay(params?.name, params?.arguments);
-      if (params?.name === 'permission') {
+      const result = await callRelay(targetName, targetArgs);
+      if (targetName === 'permission') {
         const decision = result?.behavior ? result : { behavior: 'deny', message: result?.error ?? 'Relay could not decide.' };
         return reply(id, { content: [{ type: 'text', text: JSON.stringify(decision) }] });
       }

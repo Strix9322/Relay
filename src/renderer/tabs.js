@@ -506,15 +506,16 @@
   function confirmCloseIncognito(list) {
     const count = list.filter(incognitoHasMessages).length;
     if (!count) return true;
-    return window.confirm(count === 1 ? 'Close this incognito chat? Its messages will be discarded.' : `Close ${count} incognito chats? Their messages will be discarded.`);
+    return window.relayConfirm(count === 1 ? 'Its messages will be discarded.' : 'Their messages will be discarded.',
+      { title: count === 1 ? 'Close this incognito chat?' : `Close ${count} incognito chats?`, ok: 'Close', danger: true });
   }
-  function closeSide(id, side) {
+  async function closeSide(id, side) {
     const tab = model.get(id);
     if (!tab) return;
     const index = model.tabs.indexOf(tab);
     const mates = model.membersOf(tab);
     const targets = model.tabs.filter((entry, position) => !mates.includes(entry) && !entry.pinned && (side === 'left' ? position < index : position > index));
-    if (!confirmCloseIncognito(targets)) return;
+    if (targets.some(incognitoHasMessages) && !await confirmCloseIncognito(targets)) return;
     for (const other of targets) {
       rememberClosed(other);
       model.remove(other.id);
@@ -760,12 +761,15 @@
   };
   document.addEventListener('relay:conversation', renderChatToolsBar);
 
-  function closeTab(id) {
+  async function closeTab(id) {
     if (!model.get(id)) return;
     const closing = model.get(id);
-    if (incognitoHasMessages(closing) && !window.confirm('Close this incognito chat? Its messages will be discarded.')) return;
+    // Without a question to ask, the tab is closed before this function returns.
+    if (incognitoHasMessages(closing) && !await confirmCloseIncognito([closing])) return;
     const hostMain = model.membersOf(closing).find((entry) => entry !== closing && model.isMain(entry));
-    if (!hostMain && closing.kind === 'office' && window.relayOffice?.doc(closing.docId)?.dirty && !window.confirm('Close "' + labelOf(closing) + '" without saving? Its unsaved changes are kept on this computer, but not in a file.')) return;
+    if (!hostMain && closing.kind === 'office' && window.relayOffice?.doc(closing.docId)?.dirty
+      && !await window.relayConfirm('Its unsaved changes are kept on this computer, but not in a file.', { title: 'Close "' + labelOf(closing) + '" without saving?', ok: 'Close', danger: true })) return;
+    if (!model.get(id)) return;
     setHome(false);
     rememberClosed(model.get(id));
     if (hostMain?.conv && isPanelTabUsed(closing)) recordChatTool(hostMain.conv, toolEntryFromTab(closing));
@@ -783,9 +787,9 @@
     setTimeout(() => window.forgetClosedIncognito?.(), 0);
   }
 
-  function closeOthers(id) {
+  async function closeOthers(id) {
     const targets = model.tabs.filter((tab) => tab.id !== id);
-    if (!confirmCloseIncognito(targets)) return;
+    if (targets.some(incognitoHasMessages) && !await confirmCloseIncognito(targets)) return;
     for (const tab of targets) model.remove(tab.id);
     if (model.get(id)) model.setActive(id);
     apply();

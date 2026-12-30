@@ -84,7 +84,7 @@ function applyTheme(theme) {
     window.dispatchEvent(new Event('relay:theme'));
     return;
   }
-  document.documentElement.dataset.theme = ['graphite', 'violet', 'carbon', 'slate', 'whiteout', 'dune', 'mocha', 'latte', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula', 'terracotta'].includes(theme) ? theme : 'relay';
+  document.documentElement.dataset.theme = ['graphite', 'violet', 'carbon', 'slate', 'whiteout', 'dune', 'mocha', 'latte', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula', 'terracotta', 'terracotta-white'].includes(theme) ? theme : 'relay';
   document.documentElement.toggleAttribute('data-light', ['whiteout', 'dune', 'latte'].includes(theme));
   document.documentElement.toggleAttribute('data-palette', ['mocha', 'tokyo', 'rosepine', 'nord', 'gruvbox', 'everforest', 'dracula'].includes(theme));
   window.relayApp?.setTheme(document.documentElement.dataset.theme);
@@ -96,7 +96,7 @@ settingsControls['app-theme'].addEventListener('change', () => applyTheme(settin
 
 // Terracotta copies the flat look of the Claude app, so it never has the glass.
 function applyTransparent(enabled) {
-  document.documentElement.toggleAttribute('data-flat', !enabled || document.documentElement.dataset.theme === 'terracotta');
+  document.documentElement.toggleAttribute('data-flat', !enabled || document.documentElement.dataset.theme?.startsWith('terracotta'));
 }
 applyTransparent(settingsControls['app-transparent'].checked);
 settingsControls['app-transparent'].addEventListener('change', () => applyTransparent(settingsControls['app-transparent'].checked));
@@ -321,7 +321,26 @@ function renderBrowserSection() {
   browserEngine.value = ['google', 'bing', 'duckduckgo'].includes(engine) ? engine : 'google';
   browserHistory.checked = localStorage.getItem('relay-browser-history-enabled') !== 'false';
   if (searchKeysCard) void renderSearchKeys();
+  void saveGithubToken();
 }
+// The GitHub token git and gh use: saved or removed here, never shown again.
+const githubForm = document.getElementById('settings-github');
+const githubInput = document.getElementById('settings-github-token');
+async function saveGithubToken(value) {
+  const note = document.getElementById('settings-github-note');
+  try {
+    const { configured } = await aiService.githubToken(value === undefined ? {} : { set: value });
+    githubInput.value = '';
+    githubInput.placeholder = configured ? 'Replace the token' : 'Paste a token';
+    note.textContent = configured ? 'Saved, encrypted · git and gh in Relay use it' : 'No token · git and gh use your own sign-in';
+    document.getElementById('settings-github-remove').hidden = !configured;
+  } catch (error) { note.textContent = aiError(error); }
+}
+githubForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (githubInput.value.trim()) void saveGithubToken(githubInput.value.trim());
+});
+document.getElementById('settings-github-remove').addEventListener('click', () => void saveGithubToken(''));
 browserEngine.addEventListener('change', () => localStorage.setItem('relay-browser-search-engine', browserEngine.value));
 browserHistory.addEventListener('change', () => localStorage.setItem('relay-browser-history-enabled', String(browserHistory.checked)));
 async function renderSearchKeys() {
@@ -438,6 +457,8 @@ function filterSettings() {
     if (!section.hidden) { any = true; void sectionRenderers[section.dataset.section]?.(); }
   }
   for (const card of settingsDialog.querySelectorAll('.settings-card')) card.hidden = Boolean(query) && ![...card.children].some((row) => !row.hidden);
+  // A group's title goes with its card.
+  for (const title of settingsDialog.querySelectorAll('.settings-section > .subsection-title')) title.hidden = Boolean(query) && Boolean(title.nextElementSibling?.hidden);
   document.getElementById('settings-search-empty').hidden = !query || any;
   settingsDialog.dataset.searching = query ? '1' : '';
   settingsCrumb.textContent = query ? 'Search' : sectionButtons.find((button) => button.dataset.section === currentSettingsSection)?.textContent.trim() ?? '';
@@ -509,35 +530,71 @@ function currentReasoningLabel() {
   return [effort, fastEnabled() ? 'Fast' : '', ultracodeEnabled() ? '· Ultracode' : ''].filter(Boolean).join(' ');
 }
 
-function renderReasoningPanel() {
-  const modelName = document.getElementById('reasoning-model');
-  modelName.textContent = selectedModel ? modelDisplay(selectedModel, selectedProvider).label : '';
-  reasoningList.replaceChildren(...reasoningLevels.map((level) => {
+function drawReasoning({ provider, model }, levels, current, pick) {
+  document.getElementById('reasoning-model').textContent = model ? modelDisplay(model, provider).label : '';
+  // One button that shows the chosen level; pressing it moves to the next. The others wait, hidden, to be shown in their turn.
+  reasoningList.replaceChildren(...levels.map((level, index) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.role = 'radio';
     button.dataset.level = level;
-    button.setAttribute('aria-checked', String(thinkingLevel.value === level));
-    const check = document.createElement('i');
-    check.className = 'ph ph-check';
-    check.setAttribute('aria-hidden', 'true');
+    button.title = 'Reasoning effort. Press to change.';
+    button.setAttribute('aria-checked', String(current === level));
+    const icon = document.createElement('i');
+    icon.className = 'ph ph-brain';
+    icon.setAttribute('aria-hidden', 'true');
     const name = document.createElement('span');
     name.className = 'effort-' + level;   // the same colour as on the picker button
     name.textContent = thinkingLabels[level] ?? level;
-    button.append(name, check);
-    button.addEventListener('click', () => saveThinkingChoice(level));
+    button.append(icon, name);
+    button.addEventListener('click', async (event) => {
+      const chosen = button.getAttribute('aria-checked') === 'true';
+      const next = chosen ? (index + 1) % levels.length : index;
+      await pick(levels[next]);
+      // The pressed button is hidden now: keep the keyboard on the one that took its place.
+      if (event.detail === 0) reasoningList.querySelector('[aria-checked="true"]')?.focus();
+    });
     return button;
   }));
-  reasoningNote.textContent = !selectedModel ? 'Choose a model first.'
-    : reasoningLevels.length ? (selectedProvider === 'local' ? 'Levels reported by Ollama.' : 'Higher levels think longer and cost more tokens.')
+  reasoningNote.textContent = !model ? 'Choose a model first.'
+    : levels.length ? (provider === 'local' ? 'Levels reported by Ollama.' : 'Higher levels think longer and cost more tokens.')
       : 'This model has no reasoning controls.';
+}
+
+function renderReasoningPanel() {
+  if (typeof menuChoice !== 'undefined' && menuChoice) { void renderChoiceReasoning(menuChoice); return; }
+  drawReasoning({ provider: selectedProvider, model: selectedModel }, reasoningLevels, thinkingLevel.value, saveThinkingChoice);
   document.getElementById('thinking-note').textContent = reasoningNote.textContent;
+}
+
+// The menu is open for a window with a model of its own: its levels, and a choice that stays with that window.
+async function renderChoiceReasoning(choice) {
+  const { provider, model } = choice;
+  const levels = model ? await levelsOf(provider, model).catch(() => []) : [];
+  if (menuChoice !== choice || choice.model !== model || choice.provider !== provider) return;
+  drawReasoning(choice, levels, levels.length ? startLevel(levels, model, choice.level ?? effortFor(provider, model, shownChat())) : '', (level) => {
+    choice.level = level;
+    choice.set(choice);
+    void renderChoiceReasoning(choice);
+  });
 }
 
 function renderThinkingChoice(value) {
   thinkingLevel.value = value;
   for (const button of reasoningList.querySelectorAll('button')) button.setAttribute('aria-checked', String(button.dataset.level === value));
   updatePickerLabel();
+}
+
+// The reasoning levels a model offers, and the one it starts with.
+async function levelsOf(provider, model) {
+  if (provider !== 'local') return isCliAgent(provider) ? agentsApi.reasoning(provider, model) : providersApi.reasoning(provider, model);
+  const supported = (await aiService.thinking(model)).map((value) => value === true ? 'on' : value === false ? 'off' : value);
+  const levels = Object.keys(thinkingLabels).filter((level) => supported.includes(level));
+  return levels.some((level) => level !== 'off') ? levels : [];
+}
+function startLevel(levels, model, prior) {
+  if (levels.includes(prior)) return prior;
+  if (/^qwen3\.5(?::|$)/i.test(model) && levels.includes('off')) return 'off';
+  return ['medium', 'high', 'off'].find((level) => levels.includes(level)) ?? levels[0];
 }
 
 async function refreshThinking() {
@@ -547,16 +604,11 @@ async function refreshThinking() {
   reasoningLevels = [];
   thinkingLevel.replaceChildren();
   thinkingLevel.disabled = true;
-  renderReasoningPanel();
-  if (!model) return;
+  // The row in the model menu keeps what it shows until the new model's levels are known: emptying it first made it flicker.
+  reasoningList.inert = Boolean(model);
+  if (!model) { renderReasoningPanel(); return; }
   try {
-    let levels;
-    if (provider === 'local') {
-      const values = await aiService.thinking(model);
-      const supported = values.map((value) => value === true ? 'on' : value === false ? 'off' : value);
-      levels = Object.keys(thinkingLabels).filter((level) => supported.includes(level));
-      if (!levels.some((level) => level !== 'off')) levels = [];
-    } else levels = isCliAgent(provider) ? await agentsApi.reasoning(provider, model) : await providersApi.reasoning(provider, model);
+    const levels = await levelsOf(provider, model);
     if (version !== thinkingRequest) return;
     reasoningLevels = levels;
     if (levels.length) {
@@ -572,8 +624,7 @@ async function refreshThinking() {
         ultracodeSetting.checked = true;
         ultracodeSetting.dispatchEvent(new Event('change'));
       }
-      const fallback = /^qwen3\.5(?::|$)/i.test(model) ? 'off' : levels.includes('medium') ? 'medium' : levels.includes('high') ? 'high' : levels.includes('off') ? 'off' : levels[0];
-      thinkingLevel.value = levels.includes(prior) ? prior : levels.includes(fallback) ? fallback : levels[0];
+      thinkingLevel.value = startLevel(levels, model, prior);
       thinkingLevel.disabled = false;
       keepEffort(chat, provider, model, thinkingLevel.value);
     }
@@ -581,6 +632,7 @@ async function refreshThinking() {
     if (version === thinkingRequest) reasoningNote.textContent = 'Could not read this model’s capabilities.';
   }
   if (version !== thinkingRequest) return;
+  reasoningList.inert = false;
   renderReasoningPanel();
   updatePickerLabel();
 }
@@ -763,7 +815,7 @@ async function renderProviderCards(refresh = true) {
     rows.push(providerRow({
       // Removing an API provider deletes its saved key.
       onRemove: async () => {
-        if (!window.confirm('Remove ' + entry.name + ' and delete its saved API key?')) return;
+        if (!await window.relayConfirm('Its saved API key will be deleted.', { title: 'Remove ' + entry.name + '?', ok: 'Remove', danger: true })) return;
         await providersApi.configure(entry.id, '', {}).catch(() => {});
         catalogs.delete(entry.id);
         if (selectedProvider === entry.id) chooseModel('', 'local');
@@ -840,6 +892,119 @@ function detailRow(label, help, control) {
   return row;
 }
 
+// Which of a provider's models the picker shows. CLI agents also take model IDs the program does not list yet.
+let modelListFilter = '';
+function providerModels(provider, models, agent) {
+  const heading = element('h5', 'detail-subheading', 'Models');
+  const card = element('div', 'settings-card provider-models');
+  const bar = element('div', 'provider-models-bar');
+  const search = element('input', 'resource-input');
+  search.type = 'search';
+  search.placeholder = 'Filter models';
+  search.value = modelListFilter;
+  search.setAttribute('aria-label', 'Filter models');
+  const all = element('button', 'action-button');
+  all.type = 'button';
+  bar.append(search, all);
+  const list = element('div', 'provider-model-list');
+  const named = models.map((model) => ({ ...model, label: modelDisplay(model.id, provider).label }));
+  const matches = () => named.filter((model) => `${model.label} ${model.id}`.toLowerCase().includes(modelListFilter.trim().toLowerCase()));
+  const draw = () => {
+    const shown = matches();
+    all.textContent = shown.every((model) => isModelHidden(provider, model.id)) ? 'Show all' : 'Hide all';
+    all.disabled = !shown.length;
+    list.replaceChildren(...shown.map((model) => {
+      const row = element('div', 'provider-model');
+      const text = element('span');
+      text.append(element('strong', '', model.label), element('code', '', model.id));
+      const entry = { provider, model: model.id };
+      const star = element('button', 'favorite-toggle');
+      star.type = 'button';
+      star.setAttribute('aria-pressed', String(isFavorite(entry)));
+      star.setAttribute('aria-label', (isFavorite(entry) ? 'Remove from favorites: ' : 'Add to favorites: ') + model.label);
+      star.innerHTML = `<i class="${isFavorite(entry) ? 'ph-fill' : 'ph'} ph-star" aria-hidden="true"></i>`;
+      star.addEventListener('click', () => { toggleFavorite(entry); draw(); });
+      row.append(text);
+      if (model.custom) {
+        const remove = element('button', 'icon-button danger-icon');
+        remove.type = 'button';
+        remove.title = 'Remove this model ID';
+        remove.setAttribute('aria-label', 'Remove ' + model.id);
+        remove.innerHTML = '<i class="ph ph-trash" aria-hidden="true"></i>';
+        remove.addEventListener('click', async () => {
+          await agentsApi.configure(provider, { customModels: agent.customModels.filter((item) => item !== model.id) });
+          await renderProviderCards(true);
+        });
+        row.append(remove);
+      }
+      row.append(star, toggleSwitch(!isModelHidden(provider, model.id), 'Show ' + model.label + ' in the model picker', (on) => { setModelsHidden(provider, [model.id], !on); draw(); }));
+      return row;
+    }));
+    if (!shown.length) list.append(element('p', 'modal-note', named.length ? 'No models match.' : 'No models yet. They appear once this provider is set up.'));
+  };
+  search.addEventListener('input', () => { modelListFilter = search.value; draw(); });
+  all.addEventListener('click', () => { const shown = matches(); setModelsHidden(provider, shown.map((model) => model.id), all.textContent === 'Hide all'); draw(); });
+  draw();
+  card.append(bar, list);
+  if (agent) {
+    const form = element('form', 'provider-inline-form');
+    const input = element('input', 'resource-input');
+    input.placeholder = 'Add a model ID';
+    input.spellcheck = false;
+    input.maxLength = 100;
+    input.setAttribute('aria-label', 'Model ID to add');
+    const add = element('button', 'action-button', 'Add');
+    add.type = 'submit';
+    form.append(input, add);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!input.value.trim()) return;
+      await agentsApi.configure(provider, { customModels: [...(agent.customModels ?? []), input.value.trim()] });
+      await renderProviderCards(true);
+    });
+    card.append(form);
+  }
+  return [heading, card];
+}
+
+// Variables the agent's program starts with. A saved value is never shown again.
+function providerVariables(id, agent) {
+  const heading = element('h5', 'detail-subheading', 'Environment variables');
+  const card = element('div', 'settings-card');
+  for (const name of agent.envNames ?? []) {
+    const remove = element('button', 'action-button', 'Remove');
+    remove.type = 'button';
+    remove.addEventListener('click', async () => { await agentsApi.configure(id, { unsetEnv: name }); await renderProviderCards(true); });
+    card.append(detailRow(name, 'Saved, encrypted on this computer.', remove));
+  }
+  const form = element('form', 'provider-inline-form');
+  const name = element('input', 'resource-input');
+  name.placeholder = 'NAME';
+  name.spellcheck = false;
+  name.maxLength = 100;
+  name.setAttribute('aria-label', 'Variable name');
+  const value = element('input', 'resource-input');
+  value.type = 'password';
+  value.placeholder = 'Value';
+  value.autocomplete = 'off';
+  value.setAttribute('aria-label', 'Variable value');
+  const add = element('button', 'action-button', 'Add variable');
+  add.type = 'submit';
+  form.append(name, value, add);
+  const note = element('p', 'modal-note');
+  note.role = 'status';
+  note.textContent = `Set each time ${agent.name} starts, for example an API key or a base URL.`;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await agentsApi.configure(id, { setEnv: { name: name.value, value: value.value } });
+      await renderProviderCards(true);
+    } catch (error) { note.textContent = aiError(error); }
+  });
+  card.append(form);
+  return [heading, card, note];
+}
+
 function renderProviderDetail() {
   const id = providerSelection;
   const agent = agentStatuses.find((item) => item.id === id);
@@ -875,7 +1040,6 @@ function renderProviderDetail() {
       await renderProviderCards(true);
     });
     card.append(detailRow('Display name', 'Shown in the model picker.', nameInput));
-    if (agent.models?.length) card.append(detailRow('Models', agent.models.filter((model) => !model.locked).map((model) => model.displayName).join(', ')));
     providerDetail.append(element('h5', 'detail-subheading', 'Runtime'));
     const runtime = element('form', 'settings-card');
     const binary = element('input', 'resource-input');
@@ -908,6 +1072,8 @@ function renderProviderDetail() {
       }
     });
     providerDetail.append(runtime, note);
+    providerDetail.append(...providerModels(id, agent.models?.filter((model) => !model.locked) ?? [], agent));
+    providerDetail.append(...providerVariables(id, agent));
     const help = element('p', 'section-intro', id === 'antigravity'
       ? 'Relay runs the Antigravity CLI with your Google sign-in, without opening the app. Relay asks for approval by the rules of the current mode. Google’s terms restrict use with other software, so check that your account allows it.'
       : id === 'codex'
@@ -971,6 +1137,11 @@ function renderProviderDetail() {
   const note = element('p', 'modal-note');
   note.role = 'status';
   providerDetail.append(getKey, note);
+  if (api.configured) {
+    const slot = element('div', 'provider-models-slot');
+    providerDetail.append(slot);
+    void loadCatalog(api.id).then((list) => { if (slot.isConnected) slot.replaceChildren(...providerModels(api.id, list.map((model) => ({ id: model })))); }).catch(() => {});
+  }
 
   async function configure(key, { removeAll = false } = {}) {
     if (providerBusy) return;
@@ -1001,6 +1172,23 @@ function renderProviderDetail() {
   remove.addEventListener('click', () => void configure('', { removeAll: true }));
 }
 document.getElementById('providers-refresh').addEventListener('click', () => void renderProviderCards(true));
+document.getElementById('providers-update').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  if (!await window.relayConfirm('Each installed CLI runs its own update command. A reply being written by one of them may be interrupted.', { title: 'Update all providers?', ok: 'Update' })) return;
+  button.disabled = true;
+  providersChecked.textContent = 'Updating…';
+  try {
+    const results = await agentsApi.updateAll();
+    for (const result of results) {
+      const text = !result.ok ? `${result.name}: update failed. ${result.detail}`
+        : result.after && result.after !== result.before ? `${result.name} updated: ${result.before} → ${result.after}` : `${result.name} is up to date${result.after ? ` (${result.after})` : ''}.`;
+      window.showToast?.(text, { key: 'update-' + result.id });
+    }
+    if (!results.length) window.showToast?.('No installed CLI to update.');
+  } catch (error) { window.showToast?.(aiError(error)); }
+  button.disabled = false;
+  await renderProviderCards(true);
+});
 document.getElementById('add-provider-toggle').addEventListener('click', () => { showAddList = true; void renderProviderCards(false); });
 settingsDialog.addEventListener('close', () => {
   for (const input of providerDetail.querySelectorAll('input[type=password]')) input.value = '';

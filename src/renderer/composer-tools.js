@@ -182,13 +182,13 @@ const localCommands = {
   }],
   exit: ['Quit Relay completely (closing the window only hides it to the tray)', async () => {
     const running = typeof turns !== 'undefined' ? turns.size : (activeTurn ? 1 : 0);
-    if (running && !window.confirm('A reply is still being written. Quit Relay anyway?')) return;
+    if (running && !await window.relayConfirm('A reply is still being written.', { title: 'Quit Relay anyway?', ok: 'Quit' })) return;
     await saveConversations();
     window.relayApp.quit();
   }],
   restart: ['Restart Relay', async () => {
     const running = typeof turns !== 'undefined' ? turns.size : (activeTurn ? 1 : 0);
-    if (running && !window.confirm('A reply is still being written. Restart Relay anyway?')) return;
+    if (running && !await window.relayConfirm('A reply is still being written.', { title: 'Restart Relay anyway?', ok: 'Restart' })) return;
     await saveConversations();
     window.relayApp.restart();
   }],

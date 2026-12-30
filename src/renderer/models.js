@@ -9,6 +9,8 @@ const modelPicker = document.getElementById('model-picker');
 const modelMenu = document.getElementById('model-menu');
 const activeModel = document.getElementById('active-model');
 const modelRail = document.getElementById('model-rail');
+// The sources are one row, so the mouse wheel moves along it.
+modelRail.addEventListener('wheel', (event) => { if (modelRail.scrollWidth <= modelRail.clientWidth || !event.deltaY) return; event.preventDefault(); modelRail.scrollLeft += event.deltaY; }, { passive: false });
 const modelSearch = document.getElementById('model-search');
 const modelList = document.getElementById('model-list');
 const modelStatus = document.getElementById('model-status');
@@ -107,6 +109,17 @@ for (const entry of readStore('relay.favorites.v1', [])) {
   if (!favorites.some(item => sameModel(item, favorite))) favorites.push(favorite);
 }
 const isFavorite = (entry) => favorites.some((item) => sameModel(item, entry));
+function toggleFavorite(entry) {
+  favorites = isFavorite(entry) ? favorites.filter((other) => !sameModel(other, entry)) : [...favorites, entry].slice(0, 30);
+  writeStore('relay.favorites.v1', favorites);
+}
+// Models turned off under Settings → Providers: they stay usable where already chosen, but the picker leaves them out.
+const hiddenModels = new Set(readStore('relay.hiddenModels.v1', []));
+const isModelHidden = (provider, model) => hiddenModels.has(provider + ':' + model);
+function setModelsHidden(provider, models, hidden) {
+  for (const model of models) hiddenModels[hidden ? 'add' : 'delete'](provider + ':' + model);
+  writeStore('relay.hiddenModels.v1', [...hiddenModels]);
+}
 
 const acronyms = { gpt: 'GPT', ai: 'AI', oss: 'OSS', vl: 'VL', moe: 'MoE', it: 'IT', r1: 'R1', v3: 'V3', qwq: 'QwQ' };
 function titleWord(word) {
@@ -413,7 +426,7 @@ function promptTextWidth(prompt) {
   if (value.includes('\n')) return Infinity;
   const style = getComputedStyle(prompt);
   measureContext.font = style.font;
-  return measureContext.measureText(value).width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2;
+  return measureContext.measureText(value).width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + (parseFloat(style.textIndent) || 0) + 2;
 }
 // The label's resting margin, read while the name is fully shown.
 let unfoldedMargin = null;
@@ -726,6 +739,20 @@ function modelLock(provider, id) {
   const model = agentStatuses.find(agent => agent.id === provider)?.models?.find(entry => entry.id === id);
   return model?.locked ? model.reason || 'Unavailable' : '';
 }
+// A small window with a model of its own (the quick question): while the menu is open for it, the menu shows and changes
+// that choice and not the chat's. { provider, model, level, set({ provider, model, level }) }
+let menuChoice = null;
+const menuModel = () => menuChoice ?? { provider: selectedProvider, model: selectedModel };
+function pickModel(name, provider) {
+  if (!menuChoice) { chooseModel(name, provider); return; }
+  const refused = modelLock(provider, name) || (provider === 'openrouter' && openrouterInfo[name]?.kind === 'image' ? 'This model only makes images.' : '');
+  if (refused) { modelStatus.textContent = refused; return; }
+  Object.assign(menuChoice, { provider, model: name, level: undefined });
+  menuChoice.set(menuChoice);
+  void renderModelList();
+  renderReasoningPanel();
+}
+
 function chooseModel(name, provider = selectedProvider) {
   if (provider === 'claude' && name === 'default') return;
   // An image model does not replace the chat model: it switches the composer to image mode, and the
@@ -806,18 +833,6 @@ function renderRail() {
   const star = document.createElement('i');
   star.className = 'ph-fill ph-star';
   star.setAttribute('aria-hidden', 'true');
-  const add = document.createElement('i');
-  add.className = 'ph ph-plus';
-  add.setAttribute('aria-hidden', 'true');
-  const addButton = document.createElement('button');
-  addButton.type = 'button';
-  addButton.className = 'rail-button rail-add';
-  addButton.title = addButton.ariaLabel = 'Add a provider';
-  addButton.append(add);
-  addButton.addEventListener('click', () => {
-    modelMenu.hidePopover();
-    openSettings('providers');
-  });
   modelRail.replaceChildren(
     railButton('favorites', 'Favorites', star),
     ...(localModelsHidden() ? [] : [railButton('local', providerInfo.local.name, providerMark('local', 18))]),
@@ -830,7 +845,6 @@ function renderRail() {
       button.append(lock);
       return button;
     }),
-    addButton,
   );
 }
 
@@ -854,7 +868,7 @@ function modelRow(entry, index, shortcut, showSource, reorderable = false) {
   item.className = 'model-option';
   item.dataset.provider = entry.provider;
   item.dataset.model = entry.model;
-  const selected = entry.provider === selectedProvider && entry.model === selectedModel;
+  const selected = sameModel(entry, menuModel());
   item.setAttribute('aria-selected', String(selected));
   const { label, vendor } = modelDisplay(entry.model, entry.provider);
   const name = document.createElement('span');
@@ -884,8 +898,7 @@ function modelRow(entry, index, shortcut, showSource, reorderable = false) {
   favorite.innerHTML = `<i class="${isFavorite(entry) ? 'ph-fill' : 'ph'} ph-star" aria-hidden="true"></i>`;
   favorite.addEventListener('click', (event) => {
     event.stopPropagation();
-    favorites = isFavorite(entry) ? favorites.filter((other) => !sameModel(other, entry)) : [...favorites, entry].slice(0, 30);
-    writeStore('relay.favorites.v1', favorites);
+    toggleFavorite(entry);
     void renderModelList();
   });
   let grip = null;
@@ -956,7 +969,7 @@ function modelRow(entry, index, shortcut, showSource, reorderable = false) {
   }
   item.append(favorite);
   item.addEventListener('click', () => {
-    chooseModel(entry.model, entry.provider);
+    pickModel(entry.model, entry.provider);
   });
   item.addEventListener('dblclick', () => modelMenu.hidePopover());
   return item;
@@ -967,7 +980,7 @@ const modelFilters = document.createElement('div');
 modelFilters.id = 'model-filters';
 modelFilters.className = 'model-filters';
 modelFilters.hidden = true;
-modelList.after(modelFilters); // one compact line under the list
+modelList.parentElement.prepend(modelFilters); // right under the row of sources
 function renderModelFilters(tab, entries) {
   modelFilters.hidden = tab !== 'openrouter';
   if (tab !== 'openrouter') return;
@@ -991,15 +1004,15 @@ function renderModelFilters(tab, entries) {
     return element;
   };
   modelFilters.replaceChildren(...chips,
-    select('Price', 'price', [['all', 'Any price'], ['free', 'Free'], ['low', 'Up to $1 / 1M out'], ['mid', '$1–5'], ['high', '$5–15'], ['premium', 'Over $15']]),
-    select('Sort', 'sort', [['popular', 'Most popular'], ['name', 'A–Z'], ['cheap', 'Cheapest first'], ['expensive', 'Most expensive first']]));
+    select('Price', 'price', [['all', 'Price'], ['free', 'Free'], ['low', 'Under $1'], ['mid', '$1–5'], ['high', '$5–15'], ['premium', 'Over $15']]),
+    select('Sort', 'sort', [['popular', 'Popular'], ['name', 'A–Z'], ['cheap', 'Cheapest'], ['expensive', 'Priciest']]));
 }
 
 let renderVersion = 0;
 async function renderModelList() {
   const version = ++renderVersion;
   const query = modelSearch.value.trim().toLowerCase();
-  const tab = query && menuTab === 'favorites' ? 'search' : menuTab;
+  const tab = menuTab; // the search looks only through the source chosen above
   let entries = [];
   modelStatus.textContent = '';
   if (lockedProviders.includes(tab)) {
@@ -1010,10 +1023,10 @@ async function renderModelList() {
     entries = favorites.filter(entry => !(entry.provider === 'claude' && entry.model === 'default') && !(localModelsHidden() && entry.provider === 'local')).map((entry) => lockedProviders.includes(entry.provider) ? { ...entry, locked: true } : entry);
     if (!entries.length) modelStatus.textContent = 'Star models to pin them here. Ctrl+1…9 selects them.';
   } else {
-    const sources = tab === 'search' ? withLocal(connectedProviders) : [tab];
+    const sources = [tab];
     if (sources.some((source) => !catalogs.has(source))) {
       modelStatus.textContent = 'Loading models…';
-      if (!modelOptionNodes().length || tab !== 'search') modelList.replaceChildren();
+      modelList.replaceChildren();
     }
     const errors = [];
     await Promise.all(sources.map((source) => loadCatalog(source).catch((error) => { errors.push([source, error]); return []; })));
@@ -1023,11 +1036,10 @@ async function renderModelList() {
     for (const source of sources) for (const model of agentStatuses.find((agent) => agent.id === source)?.models ?? []) {
       if (model.locked && !(catalogs.get(source) ?? []).includes(model.id)) entries.push({ provider: source, model: model.id });
     }
-    // Searching across providers should not bury chat models under image and video ones.
-    if (tab === 'search') entries = entries.filter((entry) => entry.provider !== 'openrouter' || (openrouterInfo[entry.model]?.kind ?? 'text') === 'text');
-    modelStatus.textContent = errors.length && tab !== 'search' ? aiError(errors[0][1])
+    modelStatus.textContent = errors.length ? aiError(errors[0][1])
       : !entries.length ? (tab === 'local' ? 'No local models yet. Use Download to get one.' : 'This provider returned no chat models.') : '';
   }
+  entries = entries.filter((entry) => !isModelHidden(entry.provider, entry.model));
   renderModelFilters(tab, entries);
   const loadedCount = entries.length;
   if (tab === 'openrouter') {
@@ -1053,15 +1065,15 @@ async function renderModelList() {
   }
   if (query) {
     entries = entries.filter(({ provider, model }) => `${model} ${modelDisplay(model, provider).label} ${providerInfo[provider]?.name}`.toLowerCase().includes(query));
-    if (!entries.length) modelStatus.textContent = 'No models match your search.';
+    if (!entries.length) modelStatus.textContent = tab === 'favorites' ? 'No favorite matches. Choose a source above to search all of its models.' : 'No models match your search.';
   }
   const shown = entries.slice(0, 1500);
   const reorderable = tab === 'favorites' && !query && shown.length > 1;
   modelList.replaceChildren(...shown.map((entry, index) => {
     const favoriteIndex = favorites.findIndex((item) => sameModel(item, entry));
-    return modelRow(entry, index, favoriteIndex >= 0 && favoriteIndex < 9 ? favoriteIndex + 1 : 0, tab === 'favorites' || tab === 'search', reorderable);
+    return modelRow(entry, index, favoriteIndex >= 0 && favoriteIndex < 9 ? favoriteIndex + 1 : 0, tab === 'favorites', reorderable);
   }));
-  activeIndex = shown.findIndex((entry) => entry.provider === selectedProvider && entry.model === selectedModel);
+  activeIndex = shown.findIndex((entry) => sameModel(entry, menuModel()));
   highlight(activeIndex, false);
 }
 
@@ -1105,7 +1117,7 @@ modelSearch.addEventListener('keydown', (event) => {
     if (option?.classList.contains('locked')) {
       modelStatus.textContent = modelLock(option.dataset.provider, option.dataset.model) || lockReason(option.dataset.provider);
     } else if (option) {
-      chooseModel(option.dataset.model, option.dataset.provider);
+      pickModel(option.dataset.model, option.dataset.provider);
       modelMenu.hidePopover();
       if (menuAnchor === modelPicker) document.getElementById('prompt').focus();
       else menuAnchor?.focus?.();
@@ -1159,7 +1171,7 @@ function visibleMenuAnchor(preferred) {
 
 function positionMenu(anchor = menuAnchor) {
   const target = visibleMenuAnchor(anchor);
-  const width = Math.min(720, innerWidth - 16);
+  const width = Math.min(380, innerWidth - 16);
   modelMenu.style.width = width + 'px';
   const safeTop = document.querySelector('.titlebar').getBoundingClientRect().bottom + 8;
   if (!target) {
@@ -1180,14 +1192,16 @@ function positionMenu(anchor = menuAnchor) {
   modelMenu.style.maxHeight = (above ? spaceAbove : spaceBelow) + 'px';
 }
 
-async function openModelMenu(tab, anchor = modelPicker) {
+async function openModelMenu(tab, anchor = modelPicker, choice = null) {
   const target = visibleMenuAnchor(anchor);
   if (target === modelPicker && modelPicker.disabled) return;
   if (target?.disabled) return;
   const nextAnchor = target ?? modelPicker;
   if (menuAnchor && menuAnchor !== nextAnchor && menuAnchor.isConnected) menuAnchor.setAttribute('aria-expanded', 'false');
   menuAnchor = nextAnchor;
-  menuTab = tab ?? (favorites.length ? 'favorites' : selectedProvider);
+  menuChoice = choice;
+  modelMenu.toggleAttribute('data-own-choice', Boolean(choice));
+  menuTab = tab ?? (favorites.length ? 'favorites' : menuModel().provider);
   if (menuTab === 'local' && localModelsHidden()) menuTab = 'favorites';
   positionMenu(menuAnchor);
   renderRail();
@@ -1213,7 +1227,10 @@ modelMenu.addEventListener('toggle', () => {
   const open = modelMenu.matches(':popover-open');
   if (menuAnchor?.isConnected) menuAnchor.setAttribute('aria-expanded', String(open));
   if (menuAnchor !== modelPicker) modelPicker.setAttribute('aria-expanded', 'false');
-  if (!open) menuAnchor = modelPicker;
+  if (!open) {
+    menuAnchor = modelPicker;
+    if (menuChoice) { menuChoice = null; renderReasoningPanel(); }
+  }
 });
 addEventListener('resize', () => { if (modelMenu.matches(':popover-open')) positionMenu(); });
 

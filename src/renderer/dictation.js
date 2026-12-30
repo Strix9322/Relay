@@ -27,7 +27,8 @@
   // While words are coming in, the preview stands in for the message box: what was already typed, with the spoken words
   // continuing it where the caret is. Same place and same size as typed text, so nothing moves when dictation starts or ends.
   function showPreview(text) {
-    const clean = typeof text === 'string' ? text.trim() : '';
+    // Words for another field (a quick question) are not shown in the message box.
+    const clean = typeof text === 'string' && !insertResult ? text.trim() : '';
     if (!clean && preview.hidden) return;
     const toolbar = preview.parentElement;
     const before = toolbar?.getBoundingClientRect?.().height;

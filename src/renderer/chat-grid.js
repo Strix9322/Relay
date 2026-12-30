@@ -58,7 +58,7 @@
     // Typed text is not part of a copy.
     const typed = [...pane.querySelectorAll('textarea')];
     root.querySelectorAll('textarea').forEach((field, index) => { field.value = typed[index]?.value ?? ''; field.readOnly = true; });
-    root.querySelectorAll('iframe, webview, video').forEach((node) => node.remove());
+    root.querySelectorAll('.side-ask, iframe, webview, video').forEach((node) => node.remove());
     const column = { tab, root, view: viewOnScreen(), scrollTop, atBottom };
     root.addEventListener('click', (event) => {
       if (event.target.closest('a')) return;

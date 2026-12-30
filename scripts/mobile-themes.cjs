@@ -1,5 +1,5 @@
 const {app,BrowserWindow}=require('electron'),fs=require('fs');
-app.setPath('userData',fs.mkdtempSync('/tmp/relay-colors-'));
+app.setPath('userData',fs.mkdtempSync(require('os').tmpdir()+require('path').sep+'relay-colors-'));
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({show:false,webPreferences:{javascript:true}});
  const base=process.cwd()+'/src/renderer/';

@@ -346,13 +346,14 @@
     if (focus) editorView.focus();
   }
 
-  function closeTabs(candidates) {
+  async function closeTabs(candidates) {
     candidates = candidates.filter(tab => tabs.includes(tab));
     if (!candidates.length) return;
     const discarded = candidates.filter(dirty);
     if (discarded.length) {
       const files = discarded.length === 1 ? discarded[0].path : discarded.length + ' files';
-      if (!window.confirm('Discard unsaved changes to ' + files + '?')) return;
+      if (!await window.relayConfirm('Unsaved changes to ' + files + ' will be lost.', { title: 'Discard unsaved changes?', ok: 'Discard', danger: true })) return;
+      candidates = candidates.filter(tab => tabs.includes(tab));
     }
     const index = mainTabs().indexOf(active);
     const closesActive = candidates.includes(active);
@@ -369,7 +370,7 @@
 
   const closeTab = (tab) => closeTabs([tab]);
 
-  const canDiscardAll = () => !tabs.some(dirty) || window.confirm('Discard your unsaved file edits?');
+  const canDiscardAll = () => !tabs.some(dirty) || window.relayConfirm('Your unsaved file edits will be lost.', { title: 'Discard unsaved changes?', ok: 'Discard', danger: true });
   function closeAll() {
     const previous = tabs;
     closeSplit(false);
@@ -659,7 +660,7 @@
   }
 
   byId('choose-workspace').addEventListener('click', () => void operate(async () => {
-    if (!canDiscardAll()) return;
+    if (!await canDiscardAll()) return;
     const selected = await workspace.choose();
     if (!selected) return;
     useWorkspace(selected);
@@ -1205,7 +1206,7 @@
   async function trashEntry(path) {
     const affected = tabs.filter((tab) => !tab.untitled && within(tab.path, path));
     const warning = affected.some(dirty) ? ' Unsaved edits will be discarded.' : '';
-    if (!window.confirm('Move ' + path + ' to the Recycle Bin?' + warning)) return;
+    if (!await window.relayConfirm(path + warning, { title: 'Move to the Recycle Bin?', ok: 'Move', danger: true })) return;
     await workspace.trash(path);
     for (const tab of affected) {
       tab.original = tab.text;

@@ -502,7 +502,7 @@ document.addEventListener('toggle', syncBrowserBounds, true);
         const locked = /\[relay-locked:([^\]]+)\]/.exec(String(error?.message ?? error));
         if (!locked) throw error;
         const name = locked[1];
-        if (!window.confirm(`${name} is running and keeps its cookie file locked.\n\nRelay can close ${name}, copy the cookies, and open ${name} again with your tabs restored. Continue?`)) {
+        if (!await window.relayConfirm(`Relay can close ${name}, copy the cookies, and open ${name} again with your tabs restored.`, { title: `${name} keeps its cookie file locked`, ok: 'Continue' })) {
           say(`Cancelled. Close ${name} yourself and try again, or import from a browser that is not running.`, 'error');
           importButton.disabled = false;
           return;
@@ -880,7 +880,7 @@ document.addEventListener('toggle', syncBrowserBounds, true);
         ...(profiles.length ? ['-'] : []),
         { label: 'Create a new profile…', icon: 'user-plus', run: () => profilePop.showPopover() },
         '-',
-        { label: 'Clear cookies of this profile…', icon: 'broom', run: () => { if (window.confirm('Remove all cookies and sign-ins of this browser profile?')) void bridge.clearCookies().then(() => showBrowserError('Cookies cleared.'), showBrowserError); } },
+        { label: 'Clear cookies of this profile…', run: async () => { if (await window.relayConfirm('All cookies and sign-ins of this browser profile will be removed.', { title: 'Clear cookies?', ok: 'Clear', danger: true })) void bridge.clearCookies().then(() => showBrowserError('Cookies cleared.'), showBrowserError); } },
       ] },
       '-',
       { label: 'New tab', icon: 'plus', run: () => $('browser-new-tab').click() },

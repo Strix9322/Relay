@@ -16,7 +16,8 @@ export const row = { flexDirection: 'row', alignItems: 'center', gap: 10 };
 export const fill = { flex: 1 };
 export function shortModelName(label) {
   const text = String(label ?? '').replace(/^(?:OpenAI|Google|Anthropic)\s+/i, '');
-  const stripped = text.replace(/^(?:GPT|Gemini|DeepSeek|Claude|Muse)[\s-]+(?=\S)/i, '');
+  // The family name stays when only a number would be left ("GPT-6").
+  const stripped = text.replace(/^(?:GPT|Gemini|DeepSeek|Claude|Muse)[\s-]+(?!\d+(?:\.\d+)?$)(?=\S)/i, '');
   return (stripped === text ? text : stripped.replace(/([\d.])-(?=[A-Za-z])/g, '$1 ')).trim();
 }
 export function Label({ size = 15, strong, muted, color, style, ...props }) {
@@ -51,21 +52,43 @@ export function haptic(kind = 'light') {
   }
 }
 
-export function Tap({ onPress, label, style, disabled, haptic: hapticKind = 'light', children, ...props }) {
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+// What a finger gets back: the thing gives way a little and springs back.
+export function usePress(to = 0.95) {
+  const t = useTheme();
+  const value = useRef(new Animated.Value(0)).current;
+  const run = (toValue) => {
+    if (!t?.motion) return value.setValue(toValue);
+    Animated.spring(value, { toValue, stiffness: toValue ? 600 : 320, damping: toValue ? 40 : 18, mass: 0.6, useNativeDriver: true }).start();
+  };
+  return {
+    scale: value.interpolate({ inputRange: [0, 1], outputRange: [1, t?.motion ? to : 1] }),
+    opacity: value.interpolate({ inputRange: [0, 1], outputRange: [1, 0.66], extrapolate: 'clamp' }),
+    pressIn: () => run(1),
+    pressOut: () => run(0),
+  };
+}
+
+export function Tap({ onPress, onPressIn, onPressOut, label, style, disabled, haptic: hapticKind = 'light', children, ...props }) {
+  const press = usePress();
+  const flat = StyleSheet.flatten(style) || {};
   return (
-    <Pressable
+    <AnimatedPressable
       {...props}
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
+      onPressIn={(e) => { press.pressIn(); onPressIn?.(e); }}
+      onPressOut={(e) => { press.pressOut(); onPressOut?.(e); }}
       onPress={(e) => {
         if (hapticKind) haptic(hapticKind);
         onPress?.(e);
       }}
-      style={({ pressed }) => [style, { opacity: disabled ? 0.4 : pressed ? 0.56 : 1 }]}
+      style={[flat, { opacity: disabled ? 0.4 : press.opacity, transform: [...(Array.isArray(flat.transform) ? flat.transform : []), { scale: press.scale }] }]}
     >
       {children}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 const LIQUID_GLASS = isLiquidGlassAvailable();

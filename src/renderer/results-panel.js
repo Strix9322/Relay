@@ -135,6 +135,9 @@ function syncSideCardsVisibility() {
   chatPane.toggleAttribute('data-side-cards-hidden', allHidden);
   const shown = !allHidden && visibleSideCardCount() > 0;
   resultsToggle.setAttribute('aria-expanded', String(shown));
+  // The button is there whenever there is something beside the chat to hide or bring back: any card, or files of this chat.
+  resultsToggle.hidden = !visibleSideCardCount() && !currentConversation.sideCardsHidden && !currentConversation.changedFiles?.length
+    && !(currentConversation.artifacts ?? []).some((item) => ['image', 'file', 'video', 'design3d'].includes(item.kind) && (!item.row || (item.row.isConnected && !item.row.hidden)));
 }
 
 function checkSideCardsSpace() {
@@ -166,8 +169,6 @@ function renderResultsPanel() {
   renderSection(resultsList, results, 'results');
   renderSection(sourcesList, sources, 'sources');
   const any = items.length > 0;
-  // The icon appears once the chat has made or edited a file (or when its side cards were hidden and must come back).
-  resultsToggle.hidden = !results.length && !currentConversation.changedFiles?.length && !currentConversation.sideCardsHidden;
   let empty = resultsPanel.querySelector('.results-empty');
   if (!empty) { empty = document.createElement('p'); empty.className = 'results-empty'; empty.textContent = 'Nothing here yet. Files, pictures and sources of this chat will show up here.'; resultsPanel.append(empty); }
   empty.hidden = any;

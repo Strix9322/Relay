@@ -144,6 +144,7 @@ function toolsFor(mode, { light = false, web = true, codeSuggest = false, whiteb
   if (whiteboard) extra.push({ type: 'function', function: whiteboardTool }, { type: 'function', function: whiteboardDrawTool });
   else if (whiteboardDraw) extra.push({ type: 'function', function: whiteboardDrawTool });
   extra.push(visualTool, askUserTool());
+  if (!['ask', 'plan'].includes(commandMode)) extra.push({ type: 'function', function: githubTokenTool });
   if (vm) extra.push(...vmToolsFor(mode));
   if (ui) extra.push(...uiToolsFor());
   if (office) extra.push(...officeToolsFor());
@@ -157,6 +158,13 @@ function toolsFor(mode, { light = false, web = true, codeSuggest = false, whiteb
     tool('forget_fact', 'Remove something from the user\'s long-term memory when they ask you to forget it or say it is no longer true. Pass the topic or the wording of the fact.', { text: string }, ['text']));
   return [...baseToolsFor(mode), ...extra].filter(tool => (tool !== commandTool && !processTools.includes(tool)) || !['ask', 'plan'].includes(commandMode));
 }
+
+// The token travels from the card straight to Relay's encrypted store; the model only learns whether one is there.
+const githubTokenTool = {
+  name: 'request_github_token',
+  description: 'Ask the user for a GitHub token in a private card when git or gh cannot sign in to github.com. You never see the value: git and gh get it from their environment. Never ask for a token in chat.',
+  parameters: { type: 'object', properties: { reason: { type: 'string', description: 'One short sentence: what you need it for.' }, replace: { type: 'boolean', description: 'true when the saved token was rejected.' } }, required: ['reason'] },
+};
 
 function askUserTool() {
   return tool('ask_user', 'Ask the user 1 to 5 short clarifying questions (2 to 4 concise options each) above the input box only when the request is truly ambiguous and a wrong guess would waste real work or cannot be undone. The user may answer, type a custom reply, or skip all questions (if skipped, proceed with sensible defaults). Never use for greetings, typos, short or vague messages or anything you can reasonably assume: just reply or proceed.', {
@@ -445,6 +453,16 @@ async function runTool(call, context) {
       return accepted
         ? { accepted: true, note: 'The user accepted. End your reply now with at most one short sentence: Relay moves this conversation to Code mode and asks you to carry out the request there.' }
         : { accepted: false, note: 'The user chose to stay in Chat mode. Go on here: answer or help as well as Chat mode allows, and do not ask again.' };
+    }
+    if (name === githubTokenTool.name) {
+      const github = require('./github-token.cjs');
+      if (github.configured() && args.replace !== true) return { saved: true, note: 'A token is already saved: git and gh use it. If GitHub rejected it, call again with replace: true.' };
+      if (typeof context.askUser !== 'function') return { saved: false, note: 'The card cannot be shown here. The user can add the token in Settings, Browser & web.' };
+      report({ label: 'Asking for a GitHub Token' });
+      const response = await context.askUser({ questions: [], secret: { kind: 'github', reason: String(args.reason ?? '').trim().slice(0, 300) } });
+      return response?.saved === true
+        ? { saved: true, note: 'Saved. Commands Relay runs have it now; your own shell gets it from the next message.' }
+        : { saved: false, note: 'The user did not add a token. Go on without it and say what could not be done.' };
     }
     if (name === 'ask_user') {
       if (typeof context.askUser !== 'function') return { skipped: true, answers: {}, note: 'Interactive questions are unavailable here; proceed with sensible defaults.' };
@@ -1345,4 +1363,4 @@ async function runTool(call, context) {
   }
 }
 
-module.exports = { codeSuggestTool, codeSuggestRule, instructions, runTool, toolsFor, imageToolFor, vmGuidance };
+module.exports = { githubTokenTool, codeSuggestTool, codeSuggestRule, instructions, runTool, toolsFor, imageToolFor, vmGuidance };

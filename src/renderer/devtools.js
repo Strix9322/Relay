@@ -134,7 +134,7 @@
 
   async function undo(paths) {
     const names = paths.length === 1 ? paths[0] : `${paths.length} files`;
-    if (!window.confirm(`Restore ${names} to the checkpoint version? Edits made after the checkpoint will be lost (removed files go to the Recycle Bin).`)) return;
+    if (!await window.relayConfirm('Edits made after the checkpoint will be lost (removed files go to the Recycle Bin).', { title: `Restore ${names} to the checkpoint?`, ok: 'Restore', danger: true })) return;
     const result = await changes.revert(chosen, paths);
     message(`Restored ${result.restored}, removed ${result.removed}${result.skipped.length ? `, skipped ${result.skipped.length} (too large)` : ''}.`);
     await loadChanges();
@@ -235,7 +235,8 @@
         staged ? el('button', { type: 'button', class: 'action-button small', onclick: guard(async () => { await git.unstage([file.path]); await loadGit(); }) }, 'Unstage')
           : el('button', { type: 'button', class: 'action-button small', onclick: guard(async () => { await git.stage([file.path]); await loadGit(); }) }, 'Stage'),
         el('button', { type: 'button', class: 'action-button small', title: file.untracked ? 'Move to the Recycle Bin' : 'Discard all changes to this file', onclick: guard(async () => {
-          if (!window.confirm(file.untracked ? `Move ${file.path} to the Recycle Bin?` : `Discard all changes to ${file.path}? This cannot be undone.`)) return;
+          if (!await window.relayConfirm(file.untracked ? file.path : `${file.path}\nThis cannot be undone.`, file.untracked
+            ? { title: 'Move to the Recycle Bin?', ok: 'Move', danger: true } : { title: 'Discard all changes?', ok: 'Discard', danger: true })) return;
           await git.discard(file.path, file.untracked);
           await loadGit();
         }) }, 'Discard')));
@@ -247,7 +248,7 @@
       el('span', { class: 'dev-row-main static' }, el('span', { class: 'dev-path' }, item.branch || '(bare)'), el('small', {}, item.path + (item.current ? ' · current' : ''))),
       item.current ? null : el('button', { type: 'button', class: 'action-button small', onclick: guard(async () => { await git.worktreeOpen(item.path); message('Opened ' + item.path); await loadGit(); }) }, 'Open'),
       worktrees.indexOf(item) === 0 || item.current ? null : el('button', { type: 'button', class: 'action-button small', onclick: guard(async () => {
-        if (!window.confirm(`Remove the worktree ${item.path}? Its branch is kept.`)) return;
+        if (!await window.relayConfirm(`${item.path}\nIts branch is kept.`, { title: 'Remove this worktree?', ok: 'Remove', danger: true })) return;
         await git.worktreeRemove(item.path);
         await loadGit();
       }) }, 'Remove'))));

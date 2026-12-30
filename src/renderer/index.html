@@ -26,6 +26,7 @@
     <link rel="stylesheet" href="glass.css">
     <link rel="stylesheet" href="motion.css">
     <link rel="stylesheet" href="glide.css">
+    <link rel="stylesheet" href="fade-edges.css">
     <link rel="stylesheet" href="browser-settings.css">
     <script src="../../node_modules/@xterm/xterm/lib/xterm.js" defer></script>
     <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js" defer></script>
@@ -33,6 +34,7 @@
     <script src="panel-motion.js" defer></script>
     <script src="renderer.js" defer></script>
     <script src="models.js" defer></script>
+    <script src="confirm.js" defer></script>
     <script src="resources.js" defer></script>
     <script src="editor-completion.js" defer></script>
     <script src="editor.js" defer></script>
@@ -53,6 +55,7 @@
     <script src="file-reader.js" defer></script>
     <script src="media-input.js" defer></script>
     <script src="earlier-turns.js" defer></script>
+    <script src="secret-card.js" defer></script>
     <script src="chat.js" defer></script>
     <script src="composer-tools.js" defer></script>
     <script src="terminal-view.js" defer></script>
@@ -86,6 +89,7 @@
     <script src="composer-docks.js" defer></script>
     <script src="agents-dock.js" defer></script>
     <script src="agent-chat.js" defer></script>
+    <script src="side-ask.js" defer></script>
     <script src="spoken.js" defer></script>
     <script src="dictation.js" defer></script>
     <script src="ui-control.js" defer></script>
@@ -112,6 +116,7 @@
     <script src="setup.js" defer></script>
     <script src="updater.js" defer></script>
     <script src="motion.js" defer></script>
+    <script src="tooltips.js" defer></script>
   </head>
   <body>
     <header class="titlebar">
@@ -247,12 +252,9 @@
             <i class="ph ph-arrow-bend-up-left" aria-hidden="true"></i><strong>Replying to</strong><span id="reply-preview"></span>
             <button type="button" id="clear-reply" class="icon-button" aria-label="Cancel reply" title="Cancel reply"><i class="ph ph-x" aria-hidden="true"></i></button>
           </div>
-          <div class="attachments-tray">
-            <button type="button" class="tray-arrow" data-direction="-1" aria-label="Scroll attachments left" tabindex="-1" hidden><i class="ph ph-caret-left" aria-hidden="true"></i></button>
-            <ul id="attachments" class="attachments" aria-label="Attached files" hidden></ul>
-            <button type="button" class="tray-arrow" data-direction="1" aria-label="Scroll attachments right" tabindex="-1" hidden><i class="ph ph-caret-right" aria-hidden="true"></i></button>
-          </div>
+          <ul id="image-previews" class="image-previews" aria-label="Attached pictures"></ul>
           <textarea id="prompt" aria-label="Prompt" placeholder="Ask anything…" rows="1"></textarea>
+          <div class="prompt-files"><ul id="attachments" class="attachments" aria-label="Attached files" hidden></ul></div>
           <p id="chat-status" class="composer-status" role="status" hidden></p>
           <div class="toolbar">
             <input id="file-picker" type="file" multiple hidden>
@@ -770,7 +772,6 @@
     <div id="model-menu" class="model-menu" popover="auto" role="dialog" aria-label="Choose a model">
       <nav id="model-rail" class="model-rail" aria-label="Model sources"></nav>
       <div class="model-main">
-        <label class="model-search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><input id="model-search" type="search" placeholder="Search models…" autocomplete="off" spellcheck="false" aria-label="Search models" aria-controls="model-list"></label>
         <p id="model-status" class="model-status" role="status"></p>
         <ul id="model-list" class="model-list" role="listbox" aria-label="Models"></ul>
       </div>
@@ -787,11 +788,11 @@
           <input id="reasoning-ultracode" type="checkbox" class="switch">
         </label>
       </aside>
-      <footer class="model-footer">
-        <button type="button" id="refresh-models" class="chip-button" title="Refresh models"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i>Refresh</button>
-        <span class="footer-spacer"></span>
-        <button type="button" id="manage-providers" class="chip-button" title="Add API keys"><i class="ph ph-plugs-connected" aria-hidden="true"></i>Providers</button>
+      <footer class="model-footer" aria-label="Model sources">
+        <button type="button" id="refresh-models" class="chip-button" title="Refresh models" aria-label="Refresh models"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
+        <button type="button" id="manage-providers" class="chip-button" title="Providers and API keys" aria-label="Providers and API keys"><i class="ph ph-plugs-connected" aria-hidden="true"></i></button>
       </footer>
+      <label class="model-search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><input id="model-search" type="search" placeholder="Search models…" autocomplete="off" spellcheck="false" aria-label="Search models" aria-controls="model-list"></label>
     </div>
 
     <dialog id="settings-dialog" class="modal settings-dialog" aria-labelledby="settings-heading" closedby="any">
@@ -819,32 +820,43 @@
         <button type="button" data-section="vm"><i class="ph ph-desktop" aria-hidden="true"></i>Virtual machine</button>
         <button type="button" data-section="data"><i class="ph ph-shield-check" aria-hidden="true"></i>Data &amp; privacy</button>
       </nav>
-      <div class="settings-content">
+      <div class="settings-content" tabindex="-1" autofocus>
         <header class="settings-top">
           <p class="settings-crumbs"><span>Settings</span><i class="ph ph-caret-right" aria-hidden="true"></i><strong id="settings-crumb">General</strong></p>
-          <button type="button" class="icon-button settings-close" aria-label="Close settings" data-close-dialog autofocus><i class="ph ph-x" aria-hidden="true"></i></button>
+          <button type="button" class="icon-button settings-close" aria-label="Close settings" data-close-dialog><i class="ph ph-x" aria-hidden="true"></i></button>
         </header>
         <p id="settings-search-empty" class="section-intro" hidden>No settings match your search.</p>
 
         <section class="settings-section" data-section="general">
           <h3>General</h3>
+          <h4 class="subsection-title">Profile</h4>
           <div class="settings-card">
             <label class="setting-row"><span>Your name<small>Used in the greeting on an empty chat.</small></span><input id="display-name" class="resource-input setting-input" maxlength="40" autocomplete="off" spellcheck="false" placeholder="From your Windows account"></label>
+          </div>
+          <h4 class="subsection-title">Setup</h4>
+          <div class="settings-card">
             <div class="setting-row"><span>Setup<small>Programs, accounts, folder and theme, step by step.</small></span><button type="button" id="run-setup" class="action-button">Run setup again</button></div>
           </div>
         </section>
 
         <section class="settings-section" data-section="appearance" hidden>
           <h3>Appearance</h3>
+          <h4 class="subsection-title">Theme</h4>
           <div class="settings-card">
             <label class="setting-row"><span>Theme<small>Colors for the whole app.</small></span>
-              <select id="app-theme"><option value="relay">Relay · black and lime</option><option value="graphite">Graphite · gray and blue</option><option value="violet">Violet · black and neon purple</option><option value="carbon">Carbon · black and gray, soft blue</option><option value="slate">Slate · dark gray, rounded frame</option><option value="whiteout">Whiteout · white and blue</option><option value="dune">Dune · sand and terracotta</option><option value="mocha">Catppuccin Mocha · soft navy and mauve</option><option value="latte">Catppuccin Latte · cool white and purple</option><option value="tokyo">Tokyo Night · deep blue</option><option value="rosepine">Rosé Pine · plum and rose</option><option value="nord">Nord · arctic gray-blue</option><option value="gruvbox">Gruvbox · warm brown and yellow</option><option value="everforest">Everforest · muted green</option><option value="dracula">Dracula · dark violet and pink</option><option value="terracotta" selected>Terracotta · neutral gray and clay orange</option></select>
+              <select id="app-theme"><option value="relay">Relay · black and lime</option><option value="graphite">Graphite · gray and blue</option><option value="violet">Violet · black and neon purple</option><option value="carbon">Carbon · black and gray, soft blue</option><option value="slate">Slate · dark gray, rounded frame</option><option value="whiteout">Whiteout · white and blue</option><option value="dune">Dune · sand and terracotta</option><option value="mocha">Catppuccin Mocha · soft navy and mauve</option><option value="latte">Catppuccin Latte · cool white and purple</option><option value="tokyo">Tokyo Night · deep blue</option><option value="rosepine">Rosé Pine · plum and rose</option><option value="nord">Nord · arctic gray-blue</option><option value="gruvbox">Gruvbox · warm brown and yellow</option><option value="everforest">Everforest · muted green</option><option value="dracula">Dracula · dark violet and pink</option><option value="terracotta-white">Terracotta White · neutral gray and white</option><option value="terracotta" selected>Terracotta · neutral gray and clay orange</option></select>
             </label>
+            <label class="setting-row"><span>Transparent<small>Glass surfaces and subtle gradients. Turn off for flat solid colors.</small></span><input id="app-transparent" type="checkbox" class="switch" checked></label>
+          </div>
+          <h4 class="subsection-title">Chat</h4>
+          <div class="settings-card">
             <label class="setting-row"><span>Input box style<small>Spacious two-row box, or compact single bar.</small></span>
               <select id="app-composer-style"><option value="spacious" selected>Spacious</option><option value="normal">Normal</option></select>
             </label>
-            <label class="setting-row"><span>Transparent<small>Glass surfaces and subtle gradients. Turn off for flat solid colors.</small></span><input id="app-transparent" type="checkbox" class="switch" checked></label>
             <label class="setting-row"><span>Statistics under the input box<small>Turns, steps, speed, tokens, cache and the context left.</small></span><input id="show-chat-stats" type="checkbox" class="switch" checked></label>
+          </div>
+          <h4 class="subsection-title">Layout</h4>
+          <div class="settings-card">
             <div class="setting-row"><span>Panel layout<small>Restore the default sidebar, terminal and browser widths.</small></span><button type="button" id="reset-layout" class="action-button">Reset</button></div>
           </div>
         </section>
@@ -907,7 +919,7 @@
         </section>
 
         <section class="settings-section" data-section="providers" hidden>
-          <div class="section-head"><h3>Providers</h3><button type="button" id="add-provider-toggle" class="icon-button" title="Add provider" aria-label="Add provider"><i class="ph ph-plus" aria-hidden="true"></i></button><span class="footer-spacer"></span><span id="providers-checked" class="checked-note"></span><button type="button" id="providers-refresh" class="chip-button"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i>Check again</button></div>
+          <div class="section-head"><h3>Providers</h3><button type="button" id="add-provider-toggle" class="icon-button" title="Add provider" aria-label="Add provider"><i class="ph ph-plus" aria-hidden="true"></i></button><span class="footer-spacer"></span><span id="providers-checked" class="checked-note"></span><button type="button" id="providers-update" class="chip-button" title="Run the update command of every installed CLI"><i class="ph ph-download-simple" aria-hidden="true"></i>Update all</button><button type="button" id="providers-refresh" class="chip-button"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i>Check again</button></div>
           <p class="section-intro">Codex and Claude Code connect through their own CLI sign-in, so a ChatGPT or Claude subscription works without an API key. Other providers use an API key stored encrypted on this device.</p>
           <div id="provider-list" class="provider-list" role="list" aria-label="Providers"></div>
           <div id="provider-detail" class="provider-detail"></div>
@@ -1022,9 +1034,14 @@
 
         <section class="settings-section" data-section="browser" hidden>
           <h3>Browser &amp; web</h3>
+          <h4 class="subsection-title">Browser</h4>
           <div class="settings-card">
             <label class="setting-row"><span>Address bar search engine<small>What the Relay browser opens when you type words instead of an address.</small></span><select id="settings-browser-engine"><option value="google">Google</option><option value="bing">Bing</option><option value="duckduckgo">DuckDuckGo</option></select></label>
             <label class="setting-row"><span>Save browsing history<small>Pages you open in the Relay browser.</small></span><input id="settings-browser-history" type="checkbox" class="switch"></label>
+          </div>
+          <h4 class="subsection-title">GitHub</h4>
+          <div class="settings-card">
+            <form id="settings-github" class="setting-row"><span>GitHub token<small id="settings-github-note">No token</small></span><span class="inline-controls"><input id="settings-github-token" class="resource-input setting-input" type="password" autocomplete="off" aria-label="GitHub token" placeholder="Paste a token"><button type="submit" class="action-button">Save</button><button type="button" id="settings-github-remove" class="icon-button" title="Remove the token" aria-label="Remove the GitHub token" hidden><i class="ph ph-trash" aria-hidden="true"></i></button></span></form>
           </div>
         </section>
 
@@ -1046,9 +1063,13 @@
 
         <section class="settings-section" data-section="agent" hidden>
           <h3>Agent</h3>
+          <h4 class="subsection-title">Sessions</h4>
           <div class="settings-card">
             <label class="setting-row"><span>Default session mode<small>The mode a new session starts in.</small></span><select id="default-code-mode"><option value="plan">Plan</option><option value="ask">Ask</option><option value="review">Review</option><option value="auto" selected>Auto</option></select></label>
             <label class="setting-row"><span>Web and browser access<small>Whether the agent may search the web and use the browser.</small></span><select id="code-web"><option value="mode">Automatic</option><option value="ask">Always ask</option><option value="off">Off</option></select></label>
+          </div>
+          <h4 class="subsection-title">Speed and usage</h4>
+          <div class="settings-card">
             <label class="setting-row"><span>Codex Fast mode<small>Codex models that offer it answer about twice as fast, for more usage. Applies to the next message.</small></span><input id="codex-fast" type="checkbox" class="switch"></label>
             <label class="setting-row"><span>Claude Ultracode<small>Claude models that offer it run larger tasks as workflows of several agents, for much more usage. Applies to the next message.</small></span><input id="claude-ultracode" type="checkbox" class="switch"></label>
             <label class="setting-row"><span>Load tools on demand<small>Start each request with the basic tools and load the web, browser, charts, whiteboard or machine tools only when the task needs them. Saves tokens; turn off if a model does not call them.</small></span><input id="lazy-tools" type="checkbox" class="switch" checked></label>

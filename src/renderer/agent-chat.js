@@ -1,4 +1,4 @@
-// A small chat with one subagent, beside the conversation (double-click its row in the dock). It shows what the helper
+// A small chat with one subagent, beside the conversation (the chat button of its row in the dock). It shows what the helper
 // was asked and what it answered, and the user can write to it directly; written to from here it only reads and searches.
 (() => {
   const host = document.querySelector('.workspace > main') ?? document.querySelector('main');
@@ -17,6 +17,16 @@
     return node;
   };
   const agent = () => owner?.agents?.get(openId);
+  // What was said with a helper so far. Relay goes on from this when it does not have the helper's own conversation: one that
+  // the provider's agent started by itself, or one from before a restart.
+  window.subagentRecord = (current) => {
+    const thread = [...(current.history ?? []), current].flatMap((turn) => [
+      turn.brief && { role: 'user', content: turn.brief },
+      (turn.findings || turn.note) && { role: 'assistant', content: turn.findings || turn.note },
+    ].filter(Boolean));
+    const known = current.model && current.provider;
+    return { title: current.title, provider: known ? current.provider : selectedProvider, model: known ? current.model : selectedModel, effort: current.effort || undefined, thread };
+  };
 
   function bubble(side, label, text) {
     const body = el('div', { class: 'agent-chat-text' });
@@ -47,7 +57,7 @@
     ]).filter(Boolean));
     if (running(current)) parts.log.append(el('div', { class: 'agent-chat-busy' }, el('i', { class: 'ph ph-circle-notch', 'aria-hidden': 'true' }), el('span', { text: current.activity || 'Working' })));
     if (stuck) parts.log.scrollTop = parts.log.scrollHeight;
-    const blocked = current.native ? 'This helper belongs to the provider’s own agent and cannot be written to.' : running(current) ? 'Working… you can write when it is done.' : '';
+    const blocked = running(current) ? 'Working… you can write when it is done.' : '';
     parts.input.disabled = parts.send.disabled = Boolean(blocked) || sending;
     parts.input.placeholder = blocked || 'Message this subagent';
   }
@@ -64,7 +74,7 @@
     render();
     let result;
     const mode = conversation.mode ?? 'chat';
-    try { result = await window.relayAI.messageSubagent({ id, message: text, mode, webPolicy: mode === 'code' ? document.getElementById('code-web')?.value : undefined }); }
+    try { result = await window.relayAI.messageSubagent({ id, message: text, record: window.subagentRecord(current), mode, webPolicy: mode === 'code' ? document.getElementById('code-web')?.value : undefined }); }
     catch (error) { result = { error: String(error?.message ?? error) }; }
     sending = false;
     window.expectSubagent?.(id, null);

@@ -969,9 +969,9 @@
     save();
     redraw();
   });
-  byId('board-clear').addEventListener('click', () => {
+  byId('board-clear').addEventListener('click', async () => {
     if (!state.objects.length) return;
-    if (window.confirm('Clear the whole board? You can undo this.')) { finishText(); state.selection = []; commit([]); syncToolbar(); }
+    if (await window.relayConfirm('You can undo this.', { title: 'Clear the whole board?', ok: 'Clear' })) { finishText(); state.selection = []; commit([]); syncToolbar(); }
   });
 
   // ----- Selected objects: copy, paste, duplicate, order, delete -----

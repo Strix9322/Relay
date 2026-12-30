@@ -369,10 +369,11 @@ function namedHelperModel(said, candidates, base) {
   return hits[0].provider === base.provider && hits[0].model === base.model ? null : hits[0];
 }
 
-async function runToolWorker({ model, think, task, signal, stream, tools, invoke, cleanAnswer, local = false }) {
+// onPart: the words as they come, for a caller that shows them.
+async function runToolWorker({ model, think, task, signal, stream, tools, invoke, cleanAnswer, onPart, local = false }) {
   // A follow-up carries on the helper's own conversation, tool calls and results included.
   const messages = [...(task.thread?.[0]?.role === 'system' ? task.thread : [{ role: 'system', content: workerInstructions(task.role) }, ...(task.thread ?? [])]),
-    { role: 'user', content: task.brief }];
+    { role: 'user', content: task.brief, ...(task.images?.length && { images: task.images }) }];
   const usage = Object.fromEntries(usageFields.map(name => [name, 0]));
   const cache = new Map();
   // No time or round limit: a helper works until it reports, or until the user stops it.
@@ -390,6 +391,7 @@ async function runToolWorker({ model, think, task, signal, stream, tools, invoke
       if (entry.error) throw new Error(entry.error);
       text += entry.message?.content ?? '';
       thinking += entry.message?.thinking ?? '';
+      if (entry.message?.content) onPart?.({ text: entry.message.content });
       calls.push(...(entry.message?.tool_calls ?? []));
       providerBlocks.push(...(entry.message?.provider_blocks ?? []));
       if (!entry.done) continue;

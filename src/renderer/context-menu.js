@@ -89,7 +89,7 @@
     }
 
     const image = target.closest('img');
-    if (image && image.src && !image.closest('#browser-panel') && (image.closest('.chat-message, #image-workspace, .attachments, #attachments'))) {
+    if (image && image.src && !image.closest('#browser-panel') && (image.closest('.chat-message, #image-workspace, .attachments, .image-previews'))) {
       // The page may not fetch() blob: addresses (strict CSP), so the picture is redrawn onto a canvas.
       const blobOf = () => new Promise((resolve, reject) => {
         const canvas = document.createElement('canvas');

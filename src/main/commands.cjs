@@ -1,6 +1,7 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 
+const github = require('./github-token.cjs');
 const windows = process.platform === 'win32';
 const shell = windows
   ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -33,7 +34,7 @@ function runCommand(command, cwd, { signal, timeout = 120000 } = {}) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     const child = spawn(shell, windows ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command] : ['-c', command], {
-      cwd, windowsHide: true, env: { ...process.env, CI: '1', NO_COLOR: '1', TERM: 'dumb' },
+      cwd, windowsHide: true, env: { ...process.env, ...github.env(), CI: '1', NO_COLOR: '1', TERM: 'dumb' },
     });
     let output = '';
     const append = (chunk) => {
@@ -62,7 +63,7 @@ function runCommand(command, cwd, { signal, timeout = 120000 } = {}) {
       resolve({
         exit_code: code, timed_out: timedOut || undefined,
         duration_ms: Date.now() - started,
-        output: clip(output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trimEnd()),
+        output: clip(github.redact(output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')).trimEnd()),
       });
     });
   });

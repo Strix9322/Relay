@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
+const github = require('./github-token.cjs');
 const windows = process.platform === 'win32';
 const shell = windows
   ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -41,13 +42,13 @@ function start({ command, name, cwd, cleanup }) {
   }
   const id = 'p' + (++counter);
   const child = spawn(shell, windows ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command] : ['-c', command], {
-    cwd, windowsHide: true, detached: !windows, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', TERM: 'dumb' },
+    cwd, windowsHide: true, detached: !windows, env: { ...process.env, ...github.env(), NO_COLOR: '1', FORCE_COLOR: '0', TERM: 'dumb' },
   });
   const item = { id, name: String(name || command).slice(0, 60), command, cwd, child, status: 'running', exitCode: null,
     started: Date.now(), output: '', total: 0, urls: new Set() };
   table.set(id, item);
   const append = (chunk) => {
-    const text = chunk.toString('utf8').replace(ansi, '').replace(/\r(?!\n)/g, '\n');
+    const text = github.redact(chunk.toString('utf8')).replace(ansi, '').replace(/\r(?!\n)/g, '\n');
     item.total += text.length;
     item.output += text;
     if (item.output.length > keep) item.output = item.output.slice(-keep);

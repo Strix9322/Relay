@@ -204,7 +204,11 @@ function decorate(row) {
     closeComposerTools();
     promptField.focus();
   }));
-  if (row.classList.contains('assistant')) bar.append(actionButton('ph-git-branch', 'Branch into a new conversation', () => branchFromRow(row)));
+  if (row.classList.contains('assistant')) bar.append(actionButton('ph-git-branch', 'Branch into a new conversation', () => branchFromRow(row)),
+    actionButton('ph-chats-circle', 'Ask in side chat', () => {
+      const text = (rawMessages.get(body) ?? body.innerText).trim();
+      if (text) window.relaySideAsk?.open(text, messagesBeforeRow(row));
+    }));
   // The "Run interrupted" line, if the reply has one, stays below the strip of buttons and numbers.
   const interrupted = row.querySelector(':scope > .run-interrupted');
   if (interrupted) interrupted.before(bar); else row.append(bar);

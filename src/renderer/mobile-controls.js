@@ -101,7 +101,7 @@ const mobileControls = (() => {
   }
   async function folder(key,owner){
     const target=(await window.relayWorkspace.known()).find(f=>rootId(f.path)===key);
-    if(!target||owner!==currentConversation||activeTurn||window.relayEditor?.confirmWorkspaceChange?.()===false)throw Error();
+    if(!target||owner!==currentConversation||activeTurn||await window.relayEditor?.confirmWorkspaceChange?.()===false)throw Error();
     await window.relayWorkspace.use(target.path);
     if(owner===currentConversation&&composer.dataset.mode!=='code')window.relaySwitchMode?.('code');
   }

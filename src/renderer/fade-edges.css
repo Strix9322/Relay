@@ -1,0 +1,24 @@
+/* Scrolling lists fade out where more is hidden above or below, instead of cutting a line in half. The fade follows the
+   scroll position by itself: at an end of the list, and in a list that does not scroll, there is none. */
+@property --edge-top { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --edge-bottom { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes edge-top { from { --edge-top: 0px; } to { --edge-top: 24px; } }
+@keyframes edge-bottom { from { --edge-bottom: 28px; } to { --edge-bottom: 0px; } }
+
+:where(.side-ask-log, .agent-chat-log, .agents-list, .agent-report, .thinking-text, .trajectory-view, .traj-detail-body, .chat-list,
+  .model-list, .model-rail, .model-reasoning, .settings-nav, .settings-content, .provider-add-list, #installed-skills, .claude-notes,
+  .usage-dashboard-scroll, .editor-results, .project-results, .dev-list, .vm-file-list, .downloads-list, .update-pop-list, #home-view) {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--edge-top), #000 calc(100% - var(--edge-bottom)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--edge-top), #000 calc(100% - var(--edge-bottom)), transparent);
+  animation: edge-top linear both, edge-bottom linear both;
+  animation-timeline: scroll(self), scroll(self);
+  animation-range: 0px 24px, calc(100% - 28px) 100%;
+}
+
+/* The side cards keep their frame, so only what is inside them fades, into the card's own colour. */
+@keyframes edge-veil { from { opacity: 1; } to { opacity: 0; } }
+:is(#results-panel, .context-panel)::after {
+  content: ''; position: sticky; bottom: -12px; display: block; flex: none; height: 28px; margin-top: -28px; margin-inline: -8px;
+  background: linear-gradient(transparent, var(--surface-1)); pointer-events: none; opacity: 0;
+  animation: edge-veil linear both; animation-timeline: scroll(nearest); animation-range: calc(100% - 28px) 100%;
+}

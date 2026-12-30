@@ -21,6 +21,7 @@ import Sliders from 'lucide-react-native/icons/sliders-horizontal';
 import Sparkles from 'lucide-react-native/icons/sparkles';
 import Terminal from 'lucide-react-native/icons/terminal';
 import Zap from 'lucide-react-native/icons/zap';
+import { Group, SettingRow } from './SettingsUI';
 import { AnimatedChevron, Enter, Glass, Label, Mark, Tap, fill, haptic, row, shortModelName, useTheme } from './ui';
 
 function disclosure(t, fn) {
@@ -694,32 +695,12 @@ export function SectionDetail({ section, relay, back }) {
             ))}
           </Glass>
         ) : (
-          <Glass radius={18} style={{ padding: 16 }}>
-            <Label muted size={13.5}>
-              Manage this section directly on your computer.
+          !section.info?.length && (
+            <Label muted size={13.5} style={{ paddingHorizontal: 4 }}>
+              This section has no options on the phone yet.
             </Label>
-          </Glass>
+          )
         )}
-        <Tap
-          onPress={() => relay.act({ type: 'openSettings', key: section.key })}
-          style={[
-            row,
-            {
-              justifyContent: 'center',
-              gap: 8,
-              paddingVertical: 13,
-              borderRadius: 14,
-              backgroundColor: t.card,
-              borderWidth: 1,
-              borderColor: t.line,
-            },
-          ]}
-        >
-          <Monitor color={t.accent} size={16} />
-          <Label strong color={t.accent} size={14}>
-            Open {section.title} on computer
-          </Label>
-        </Tap>
       </ScrollView>
     </Enter>
   );
@@ -762,59 +743,13 @@ export function DesktopSettings({ relay, query, onOpen }) {
   }
 
   return (
-    <View style={{ gap: 18 }}>
+    <View style={{ gap: 20 }}>
       {GROUP_ORDER.filter((g) => grouped.has(g)).map((group) => (
-        <View key={group} style={{ gap: 8 }}>
-          {group !== 'GENERAL' && (
-            <Label muted strong size={11.5} style={{ letterSpacing: 1.1, paddingHorizontal: 6 }}>
-              {group}
-            </Label>
-          )}
-          <Glass radius={17} style={{ paddingHorizontal: 6, paddingVertical: 4 }}>
-            {grouped.get(group).map((s, idx) => {
-              const Icon = SECTION_META[s.key]?.icon || Sliders;
-              const count = s.items?.length || 0;
-              return (
-                <Tap
-                  key={s.key}
-                  onPress={() => onOpen(s.key)}
-                  style={[
-                    row,
-                    {
-                      gap: 12,
-                      paddingVertical: 13,
-                      paddingHorizontal: 10,
-                      borderTopWidth: idx > 0 ? 0.6 : 0,
-                      borderTopColor: t.line,
-                    },
-                  ]}
-                >
-                  <View
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 8,
-                      backgroundColor: t.bubble,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Icon size={16} color={t.text} strokeWidth={1.7} />
-                  </View>
-                  <Label size={15} style={fill}>
-                    {s.title}
-                  </Label>
-                  {count > 0 && (
-                    <Label muted size={12}>
-                      {count}
-                    </Label>
-                  )}
-                  <ChevronRight size={16} color={t.muted} />
-                </Tap>
-              );
-            })}
-          </Glass>
-        </View>
+        <Group key={group} title={group === 'GENERAL' ? 'On the computer' : group.charAt(0) + group.slice(1).toLowerCase()}>
+          {grouped.get(group).map((s) => (
+            <SettingRow key={s.key} icon={SECTION_META[s.key]?.icon || Sliders} title={s.title} value={s.items?.length || undefined} chevron onPress={() => onOpen(s.key)} />
+          ))}
+        </Group>
       ))}
     </View>
   );

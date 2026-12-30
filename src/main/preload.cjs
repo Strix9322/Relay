@@ -49,6 +49,9 @@ contextBridge.exposeInMainWorld('relayAI', {
   onUsage: (callback) => ipcRenderer.on('ai:usage', (_event, usage) => callback(usage)),
   officeAsk: (request) => ipcRenderer.invoke('ai:officeAsk', request),
   cancelOfficeAsk: (id) => ipcRenderer.send('ai:officeAsk:cancel', id),
+  sideAsk: (request) => ipcRenderer.invoke('ai:sideAsk', request),
+  cancelSideAsk: (id) => ipcRenderer.send('ai:sideAsk:cancel', id),
+  onSideAskProgress: (callback) => ipcRenderer.on('ai:sideAsk:progress', (_event, id, event) => callback(id, event)),
   design3dAsk: (request) => ipcRenderer.invoke('ai:design3dAsk', request),
   cancelDesign3dAsk: (id) => ipcRenderer.send('ai:design3dAsk:cancel', id),
   onDesign3dProgress: (callback) => ipcRenderer.on('ai:design3dAsk:progress', (_event, id, event) => callback(id, event)),
@@ -77,6 +80,7 @@ contextBridge.exposeInMainWorld('relayAI', {
   cancelPull: (id) => ipcRenderer.send('ai:pull:cancel', id),
   approve: (id, allowed) => ipcRenderer.send('ai:approval', id, allowed),
   answerQuestion: (id, response) => ipcRenderer.send('ai:question', id, response),
+  githubToken: (request) => ipcRenderer.invoke('github:token', request),
   onChatProgress(callback) {
     ipcRenderer.on('ai:chat:progress', (_event, id, content) => callback(id, content));
   },
@@ -122,6 +126,7 @@ contextBridge.exposeInMainWorld('relayAgents', {
   statuses: (force) => ipcRenderer.invoke('agents:statuses', force),
   limits: (id) => ipcRenderer.invoke('agents:limits', id),
   configure: (id, patch) => ipcRenderer.invoke('agents:configure', { id, patch }),
+  updateAll: () => ipcRenderer.invoke('agents:update'),
   models: (id) => ipcRenderer.invoke('agents:models', id),
   reasoning: (provider, model) => ipcRenderer.invoke('agents:reasoning', { provider, model }),
 });
