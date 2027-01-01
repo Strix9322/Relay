@@ -233,3 +233,14 @@ test('local light mode exposes only minimal coding tools with compact descriptio
     assert.ok(t.function.description.length <= 90, `light tool description too long: ${t.function.name}`);
   }
 });
+test('interactive visuals need a current request and do not replace browser work', async () => {
+  const call = { function: { name: 'show_visual', arguments: { kind: 'interactive', html: '<button>Start simulation</button>' } } };
+  const reports = [];
+  const draw = userPrompt => runTool(call, { mode: 'chat', userPrompt, report: event => reports.push(event) });
+  for (const prompt of ['Explain a parabola', 'Explain interactive simulations', 'Co to jest symulacja?', 'Narysuj wykres funkcji', 'Zrob gre w HTML i testuj w browser', 'Bez interaktywnej symulacji']) {
+    assert.match((await draw(prompt)).error, /No interactive visual/);
+  }
+  assert.equal(reports.length, 0);
+  assert.equal((await draw('Zrob interaktywna symulacje')).shown, true);
+  assert.equal((await draw('Plot with sliders')).shown, true);
+});

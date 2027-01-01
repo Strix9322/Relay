@@ -952,7 +952,7 @@ body[data-solo] .d3-when-joined {
 .d3-chat-body .chat-message.assistant.d3-turn { width: 100%; }
 .d3-chat-body .d3-turn .message-body { overflow-wrap: anywhere; }
 .d3-chat-body .d3-turn .message-images img { max-width: 100%; max-height: 120px; border-radius: 8px; }
-.d3-chat-body .d3-turn:hover .message-actions, .d3-chat-body .d3-turn:last-child .message-actions { opacity: 1; }
+.d3-chat-body .d3-turn:hover .message-actions { opacity: 1; }
 .d3-chat-body .d3-turn .message-usage, .d3-chat-body .d3-turn .message-date { font-size: 11px; }
 .d3-chat-body { display: flex; flex-direction: column; }
 /* The user's bubble stands out from the side panel in every theme (some themes give the bubble the panel's own colour). */

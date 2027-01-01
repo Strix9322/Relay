@@ -1,0 +1,71 @@
+module.exports = async ({ js, win, until, assert, shot }) => {
+  const id = 'progress-test';
+  await js(`{
+    const response = appendMessage('assistant', '');
+    const workStatus = document.createElement('div');
+    workStatus.className = 'work-status chat-progress';
+    response.body.before(workStatus);
+    const turn = { response, workStatus, workDots: document.createElement('span'), reply: '', startedAt: performance.now() };
+    turns.set('progress-test', turn);
+    updateWorkStatus(turn);
+  }`);
+  const summary = "document.querySelector('.chat-progress-live summary')";
+  assert.equal(await js(summary + '.textContent'), 'Thinking');
+  assert.equal(await js(summary + '.childElementCount'), 1);
+  assert.equal(await js("getComputedStyle(document.querySelector('.chat-progress')).display"), 'none');
+  for (let i = 0; i < 100; i++) {
+    win.webContents.send('ai:tool', id, { resetReply: true });
+    win.webContents.send('ai:chat:progress', id, 'Update ' + i);
+  }
+  await js("window.progressLine = document.querySelector('.chat-progress-live summary')");
+  win.webContents.send('ai:tool', id, { runningCommand: { text: 'test' } });
+  await until("turns.get('progress-test').response.body.textContent.trim() === 'Update 99'", 'latest update');
+  assert.match(await js(summary + '.textContent'), /Running Command/);
+  win.webContents.send('ai:chat:progress', id, '...');
+  await until("turns.get('progress-test').reply.endsWith('...')");
+  assert.match(await js(summary + '.textContent'), /Running Command/);
+  assert.equal(await js("getComputedStyle(document.querySelector('.chat-progress-live summary')).fontSize"), '13.5px');
+  assert.ok(await js("document.querySelector('.chat-progress-live').getBoundingClientRect().top >= turns.get('progress-test').response.body.getBoundingClientRect().bottom"));
+  await shot('progress');
+  win.webContents.send('ai:tool', id, { command: { text: 'test', output: 'ok', exit: 0 } });
+  await until(summary + ".textContent === 'Thinking'", 'return to Thinking');
+  win.webContents.send('ai:tool', id, { resetReply: true });
+  win.webContents.send('ai:chat:progress', id, 'First paragraph.\n\n');
+  win.webContents.send('ai:chat:progress', id, 'Second paragraph.');
+  await until("turns.get('progress-test').reply.endsWith('Second paragraph.')");
+  assert.equal(await js("turns.get('progress-test').reply"), 'First paragraph.\n\nSecond paragraph.');
+  assert.ok(await js(summary + " === window.progressLine && window.progressLine.checkVisibility()"));
+  assert.equal(await js(summary + '.textContent'), 'Thinking');
+  await js(`{
+    const turn = turns.get('progress-test');
+    updateWorkStatus(turn, true);
+    finishActivity(turn);
+    foldActivity(turn);
+    renderTurnReply(turn);
+    turns.delete('progress-test');
+  }`);
+  assert.match(await js("document.querySelector('.chat-progress summary').textContent"), /^Worked for \d+s$/);
+  assert.equal(await js("getComputedStyle(document.querySelector('.chat-progress')).borderBottomWidth"), '0px');
+  assert.ok(await js("document.querySelector('.chat-progress').nextElementSibling.matches('.message-body')"));
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 });
+  const actions = "document.querySelector('.chat-message.assistant:last-child .message-actions')";
+  await until(`getComputedStyle(${actions}).opacity === '0'`, 'hidden message actions');
+  await shot('progress-complete');
+  await js(actions + ".querySelector('button').focus()");
+  await until(`getComputedStyle(${actions}).opacity === '1'`, 'visible keyboard actions');
+  assert.equal(await js("document.querySelector('.chat-progress details').open"), false);
+  await js("document.querySelector('.chat-progress summary').click()");
+  assert.equal(await js("document.querySelector('.chat-progress details').open"), true);
+  await js(`{
+    const response = appendMessage('assistant', 'A saved reply');
+    restoreWorkSummary(response, { trajectory: { start: 0, end: 9000, steps: [{ label: 'Using Web' }] } });
+  }`);
+  const saved = "document.querySelector('.chat-message:last-child .work-summary')";
+  assert.equal(await js(saved + '.open'), false);
+  await js(saved + ".querySelector('summary').click()");
+  assert.equal(await js(saved + '.open'), true);
+  await js("applyTheme('slate'); window.relaySideAsk.open('A quick question')");
+  await until("getComputedStyle(document.querySelector('.side-ask')).backgroundColor === getComputedStyle(document.querySelector('.composer')).backgroundColor", 'matching Slate surfaces');
+  await until("getComputedStyle(document.querySelector('.side-ask')).opacity === '1'", 'visible quick question');
+  await shot('slate-quick-question');
+};

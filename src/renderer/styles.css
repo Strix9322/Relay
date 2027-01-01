@@ -898,7 +898,6 @@ kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 .chat-message.assistant > .message-actions { margin-left: -6px; }
 .chat-message.user + .chat-message { margin-top: 34px; }
 .chat-message:hover .message-actions, .message-actions:focus-within { opacity: 1; }
-.chat-message.assistant:last-child .message-actions { opacity: .8; }
 .message-action { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 14px; }
 .message-action:hover { background: var(--surface-hover); color: #fff; }
 .chat-message.assistant:has(.work-status[data-working]) .message-actions { display: none; }
@@ -2107,6 +2106,10 @@ main:has(.chat-log:not([hidden])) { padding-bottom: 0; }
 @media (prefers-reduced-motion: reduce) { .chat-state[data-state='working'] i { animation: none; opacity: .8; } }
 
 /* Finished reply: "Worked for …" unfolds the steps */
+.work-status.chat-progress[data-working] { display: none; }
+.work-status.chat-progress { border-bottom: 0; padding-bottom: 0; color: var(--text-muted); }
+.chat-progress-live .activity-steps > summary, .chat-progress .work-summary > summary { width: fit-content; max-width: 100%; padding: 4px 0; font-size: 13.5px; line-height: 18px; }
+.chat-progress-live .activity-current { font-weight: 500; }
 .work-status .work-summary { flex: 1; min-width: 0; }
 .work-summary > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
 .work-summary > summary::-webkit-details-marker { display: none; }
@@ -2461,7 +2464,7 @@ main.compact-sources .results-panel:not(.context-panel) { max-height: min(30vh, 
 .visual-gallery figcaption small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
 /* Waiting message: only the small actions under the bubble, no frames */
-.chat-message.queued .message-actions { opacity: 1; align-items: center; }
+.chat-message.queued .message-actions { align-items: center; }
 .queued-actions .queued-send { padding: 0 8px; border: 0; background: none; color: var(--accent, #6ea8fe); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .queued-actions .queued-send:hover { text-decoration: underline; }
 .chat-message.queued .message-actions { width: max-content; white-space: nowrap; }

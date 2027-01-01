@@ -20,14 +20,20 @@ function showActivity(turn) {
   const caret = document.createElement('i');
   caret.className = 'ph ph-caret-down activity-caret';
   caret.setAttribute('aria-hidden', 'true');
-  summary.append(state, current, count, caret);
+  const compact = turn.workStatus?.classList.contains('chat-progress');
+  if (compact) {
+    activity.classList.add('chat-progress-live');
+    current.classList.add('side-ask-shine');
+    summary.append(current);
+  } else summary.append(state, current, count, caret);
   const list = document.createElement('div');
   list.className = 'activity-list';
   details.append(summary, list);
   activity.append(details);
   // Under the reply's text, and under the task list when the agent has one there.
   const card = document.getElementById('task-list');
-  (card && !card.hidden && card.parentNode === turn.response.row ? card : turn.response.body).after(activity);
+  if (compact) turn.response.row.append(activity);
+  else (card && !card.hidden && card.parentNode === turn.response.row ? card : turn.response.body).after(activity);
   Object.assign(turn, { activity, activityList: list, activityState: state, activityCurrent: current, activityCount: count, activitySteps: 0 });
   return list;
 }
@@ -200,7 +206,7 @@ function activityIconFor(text) {
 }
 function applyActivityIcon(turn, text) {
   const state = turn.activityState;
-  if (!state) return;
+  if (!state?.parentNode) return;
   const { glyph, logo, connector } = activityIconFor(text);
   if (connector) state.dataset.connector = connector; else delete state.dataset.connector;
   let image = state.parentNode.querySelector(':scope > .activity-state-logo');
@@ -216,16 +222,19 @@ function applyActivityIcon(turn, text) {
   }
 }
 
-// Nothing reports that a quick tool (reading the whiteboard, a file) has ended: shortly after it the line goes back to
-// "Thinking…", unless something that takes long is still on screen.
+function hasRunningActivity(turn) {
+  return turn.runningCommandCard || turn.searchStatus || turn.question
+    || [...turn.connectorCards?.values() ?? []].some((card) => card.dataset.status === 'Running')
+    || turn.response.row.querySelector('.image-progress:not([data-done])');
+}
+
+// Quick tools may have no completion event. Restore Thinking after a short pause.
 function thinkAgainLater(turn, text) {
   clearTimeout(turn.thinkTimer);
   if (!text || /^(?:Thinking|Writing|Compacting|Waiting|Working|Done)/.test(text)) return;
   turn.thinkTimer = setTimeout(() => {
     const busy = !turn.activity || 'done' in turn.activity.dataset || turn.workDots?.dataset.phase === 'writing'
-      || turn.runningCommandCard || turn.searchStatus || turn.question
-      || [...turn.connectorCards?.values() ?? []].some((card) => card.dataset.status === 'Running')
-      || turn.response.row.querySelector('.image-progress:not([data-done])');
+      || hasRunningActivity(turn);
     if (busy) return;
     if (turn.workDots) turn.workDots.dataset.phase = 'thinking';
     setActivityLine(turn, 'Thinking…', false);
@@ -235,7 +244,8 @@ function thinkAgainLater(turn, text) {
 function setActivityLine(turn, text, step = true) {
   if (!turn.activityCurrent) return;
   thinkAgainLater(turn, text);
-  applyActivityIcon(turn, text);
+  if (turn.activity.classList.contains('chat-progress-live')) text = text?.replace(/(?:\u2026|\.\.\.)$/, '');
+  else applyActivityIcon(turn, text);
   if (text) turn.activityCurrent.textContent = shortenPaths(text);
   if (step) turn.activitySteps++;
   turn.activityCount.textContent = turn.activitySteps ? `${turn.activitySteps} ${turn.activitySteps === 1 ? 'step' : 'steps'}` : '';
@@ -378,16 +388,21 @@ function restoreWorkSummary(response, message) {
   const savedSteps = Array.isArray(trajectory?.steps) ? trajectory.steps.filter(step => step?.label || step?.command) : [];
   const main = Array.isArray(trajectory?.main) ? trajectory.main : [];
   const steps = savedSteps.length ? savedSteps : main.filter(entry => entry?.kind === 'tool' && entry.title).map(entry => ({ label: entry.title }));
-  if (ms === null && !steps.length) return;
+  if (ms === null && !steps.length && !trajectory?.thinking) return;
   const workStatus = document.createElement('div');
-  workStatus.className = 'work-status';
+  workStatus.className = 'work-status chat-progress';
   const time = document.createElement('span');
   time.textContent = ms === null ? 'Activity' : 'Worked for ' + formatWorkDuration(ms);
   workStatus.append(time);
   response.body.before(workStatus);
-  if (!steps.length) return;
+  if (!steps.length && !trajectory?.thinking) return;
   const turn = { response, workStatus };
   const list = showActivity(turn);
+  if (trajectory?.thinking && typeof thinkingBlock === 'function') {
+    const block = thinkingBlock(turn);
+    block.querySelector('.thinking-text').textContent = trajectory.thinking;
+    block.dataset.hasText = 'true';
+  }
   const savedImages = Array.isArray(message.generatedImages) && message.generatedImages.length
     ? message.generatedImages
     : (Array.isArray(message.images) ? message.images : []);
@@ -434,8 +449,7 @@ function finishActivity(turn) {
 
 const NO_REASONING_TEXT = 'This model did not share its reasoning.';
 
-// A finished reply loses the activity block under it: "Worked for 12s" above the message becomes the button
-// that unfolds the steps. A reply without steps just keeps the plain line.
+// Keep the step list accessible from the finished status.
 function foldActivity(turn) {
   if (!turn.activity) return;
   const status = turn.workStatus;
@@ -451,7 +465,7 @@ function foldActivity(turn) {
     }
     block.dataset.hasText = 'true';
   }
-  // The model's reasoning alone is worth keeping behind the "Worked for" button, but it is not a step.
+  // Reasoning alone can be expanded even when no tools ran.
   const reasoning = list?.querySelector('.thinking-block[data-has-text="true"]');
   if (!status || !list || (!turn.activitySteps && !reasoning)) { turn.activity.remove(); return; }
   const details = document.createElement('details');
@@ -463,7 +477,8 @@ function foldActivity(turn) {
   const caret = document.createElement('i');
   caret.className = 'ph ph-caret-down work-caret';
   caret.setAttribute('aria-hidden', 'true');
-  summary.append(...status.childNodes, count, caret);
+  summary.append(...status.childNodes);
+  if (!status.classList.contains('chat-progress')) summary.append(count, caret);
   details.append(summary, list);
   status.replaceChildren(details);
   turn.activity.remove();

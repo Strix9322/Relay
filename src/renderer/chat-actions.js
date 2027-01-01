@@ -771,8 +771,7 @@ function seedResumedTurn(turn, message) {
   turn.generatedImageCount = message.generatedImages?.length ?? 0;
 }
 
-// The folded "Worked for ..." line of the interrupted message becomes the live one again (dots, running clock) and its
-// steps and Thinking block go back into the live activity under the text.
+// Restore the saved steps under the live status when resuming an interrupted reply.
 function reopenWork(turn) {
   const { row, body } = turn.response;
   row.querySelector(':scope > .run-interrupted')?.remove();
@@ -787,10 +786,8 @@ function reopenWork(turn) {
   turn.workDots = document.createElement('span');
   turn.workDots.className = 'work-dots';
   turn.workDots.dataset.phase = 'thinking';
-  turn.workDots.setAttribute('aria-hidden', 'true');
-  turn.workDots.append(...Array.from({ length: 3 }, () => document.createElement('i')));
-  turn.workTime = document.createElement('span');
-  status.replaceChildren(turn.workDots, turn.workTime);
+  status.classList.add('chat-progress');
+  status.replaceChildren();
   const list = showActivity(turn);
   if (earlier) list.replaceChildren(...earlier.childNodes);
   for (const block of list.querySelectorAll('.thinking-block')) {

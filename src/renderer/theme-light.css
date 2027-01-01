@@ -676,6 +676,7 @@
 :root[data-light] .compact-divider .handoff-label i { color: var(--accent); }
 :root[data-light] .chat-state[data-state='working'] i { background: var(--accent); }
 :root[data-light] .chat-state[data-state='done']::before { background: hsl(218 85% 43%); box-shadow: 0 0 0 3px color-mix(in srgb, hsl(218 85% 43%) 20%, transparent); }
+:root[data-light] .work-status.chat-progress { border-bottom: 0; color: var(--text-muted); }
 :root[data-light] .work-summary-count { color: var(--text-muted); }
 :root[data-light] .work-caret { color: var(--text-muted); }
 :root[data-light] .sidebar-nav { border-bottom: 1px solid var(--line-strong); }
@@ -2494,6 +2495,7 @@
 :root[data-palette] .compact-divider .handoff-label i { color: var(--accent); }
 :root[data-palette] .chat-state[data-state='working'] i { background: var(--accent); }
 :root[data-palette] .chat-state[data-state='done']::before { background: rgb(77 141 255); box-shadow: 0 0 0 3px color-mix(in srgb, rgb(77 141 255) 20%, transparent); }
+:root[data-palette] .work-status.chat-progress { border-bottom: 0; color: var(--text-muted); }
 :root[data-palette] .work-summary-count { color: var(--text-muted); }
 :root[data-palette] .work-caret { color: var(--text-muted); }
 :root[data-palette] .sidebar-nav { border-bottom: 1px solid var(--line-strong); }

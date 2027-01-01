@@ -1477,8 +1477,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     // Incognito also means: no saved memory, no CLI session files and no model output in logs.
     const autoMemory = mode !== 'chat' && !incognito && settings?.autoMemory === true;
     const delegationRequest = /sub-?agent|deleg|\bagen(t|c)|helper|pomocnik|równolegl|parallel|(ask|zapytaj|spytaj|poproś|skonsultuj)\b.*\b(claude|gpt|codex|gemini|deepseek|model)/iu;
-    const visualRequest = /quiz|\btest|przetestuj|odpytaj|egzamin|flashcard|fiszk|chart|wykres|slide|slajd|prezentac|diagram|visual|wizualn|graficzn|narysuj|infograf|mapę|mapa|tabel/iu;
-    const visualGuidance = 'Make a quiz with the show_visual tool (kind quiz) only when the user explicitly asks for a quiz, a test or interactive questions with scoring (for example "make a quiz" or "test me", in any language). Examples, exercises, practice problems, "another example" and explanations are written as ordinary text, with LaTeX for formulas, and are never turned into a quiz. Use show_visual for charts, diagrams, presentations and tables only when the user asks for such a graphic or a comparison, or when it is clearly clearer than text. For interactive simulations, live math/parabola/function plotters, games, physics demos, calculators or interactive widgets, use show_visual with kind interactive (self-contained HTML, CSS, SVG/Canvas and JavaScript in html, rendered straight in the chat with NO outer frame). NEVER put a background color, min-height, or 100vh on body, and NEVER put nested outer borders around already-bordered subpanels; never clip sidebars/controls with overflow:hidden. Match Relay’s clean neutral aesthetic (no AI-slop dark-navy/slate #0f172a/#0b1426 palettes, no flashy gradients or neon box-shadow glows): style UI cards, panels, segmented tabs, inputs and plot backdrops strictly with Relay CSS tokens (--v-workspace, --v-surface, --v-surface-2, --v-surface-3, --v-hover, --v-line, --v-line-strong, --v-fg, --v-muted, --v-accent, --v-accent-ink), and in <canvas> JS read window.RELAY_THEME (e.g. workspace, surface, line, fg, muted, accent) so canvas backgrounds, grids and active controls match Relay natively; use alternate colors only where genuinely needed (distinct curve/series strokes, special points, game entities, semantic status). Prevent all element collisions: use clean spacing/wrapping in HTML toolbars/legends and smart offset positioning inside <canvas> plots so point/curve labels NEVER overlap axis tick numbers, curves, dots or neighboring labels. Always render a live visible scene immediately on load, ensure all buttons/sliders/keyboard controls work cleanly without scrolling the page, and size naturally. For static custom visuals (a periodic table, map, illustration, infographic, mockup, calendar, custom layout) use show_visual with kind html (HTML, CSS and inline SVG, no scripts). When the user asks for something "visually" or interactively ("visually", "draw it", "interactive simulation", "game", "show it as a picture", in any language), you MUST call show_visual; a text answer is wrong. Never stand in for a graphic with ASCII art, a monospace grid, emoji squares, a markdown table or a code block, and do not offer to build the visual version later: build it now.';
+    const visualRequest = /interactiv|interaktywn|symulac|simulat|quiz|\btest|przetestuj|odpytaj|egzamin|flashcard|fiszk|chart|wykres|slide|slajd|prezentac|diagram|visual|wizualn|graficzn|narysuj|infograf|mapę|mapa|tabel/iu;
+    const visualGuidance = 'Make a quiz with the show_visual tool (kind quiz) only when the user explicitly asks for a quiz, a test or interactive questions with scoring (for example "make a quiz" or "test me", in any language). Examples, exercises, practice problems, "another example" and explanations are written as ordinary text, with LaTeX for formulas, and are never turned into a quiz. Use show_visual for charts, diagrams, presentations and tables only when the user asks for such a graphic or a comparison, or when it is clearly clearer than text. Only when the current user explicitly requests an interactive experience in chat, use show_visual with kind interactive (self-contained HTML, CSS, SVG/Canvas and JavaScript in html, rendered straight in the chat with NO outer frame). NEVER put a background color, min-height, or 100vh on body, and NEVER put nested outer borders around already-bordered subpanels; never clip sidebars/controls with overflow:hidden. Match Relay’s clean neutral aesthetic (no AI-slop dark-navy/slate #0f172a/#0b1426 palettes, no flashy gradients or neon box-shadow glows): style UI cards, panels, segmented tabs, inputs and plot backdrops strictly with Relay CSS tokens (--v-workspace, --v-surface, --v-surface-2, --v-surface-3, --v-hover, --v-line, --v-line-strong, --v-fg, --v-muted, --v-accent, --v-accent-ink), and in <canvas> JS read window.RELAY_THEME (e.g. workspace, surface, line, fg, muted, accent) so canvas backgrounds, grids and active controls match Relay natively; use alternate colors only where genuinely needed (distinct curve/series strokes, special points, game entities, semantic status). Prevent all element collisions: use clean spacing/wrapping in HTML toolbars/legends and smart offset positioning inside <canvas> plots so point/curve labels NEVER overlap axis tick numbers, curves, dots or neighboring labels. Always render a live visible scene immediately on load, ensure all buttons/sliders/keyboard controls work cleanly without scrolling the page, and size naturally. For static custom visuals (a periodic table, map, illustration, infographic, mockup, calendar, custom layout) use show_visual with kind html (HTML, CSS and inline SVG, no scripts). For a drawing or plot, use a static visual by default. Never substitute an inline simulation for a requested file, program, or browser test. Never stand in for a graphic with ASCII art, a monospace grid, emoji squares, a markdown table or a code block, and do not offer to build the visual version later: build it now.';
     const memoryGuidance = 'You have long-term memory shared across chats. Call remember_fact when the user asks you to remember something or states a lasting preference or fact about themselves or their work (one short sentence, never secrets). Call forget_fact when they ask you to forget something or correct it. Use saved notes naturally when relevant, and answer questions about what you remember from them. Do not announce memory use unless asked.';
     const memory = mode !== 'chat' && !incognito && Array.isArray(settings?.memory) ? settings.memory.filter((entry) => typeof entry === 'string').slice(0, 16).map((entry) => entry.slice(0, 600)) : [];
     // Each app's model keeps to its own memory; Relay's notes are only for the other (API and local) models. Claude Code
@@ -2042,7 +2042,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         hasRelayMcp && (() => {
           const mcpVisualName = provider === 'antigravity' ? 'mcp_relay_show_visual' : 'mcp__relay__show_visual';
           const mcpHint = ` The Relay Canvas tool IS available in this session on the relay MCP server as show_visual (${mcpVisualName}); if it is deferred, find it with tool search and call it directly — never claim Relay Canvas is unavailable or substitute a standalone HTML file when an in-chat quiz or visual was asked.`;
-          return (visualRequest.test(asked) ? visualGuidance : 'Use show_visual for a chart, diagram or slides when asked or clearly useful; make a quiz only when asked.') + mcpHint;
+          return (visualRequest.test(asked) ? visualGuidance : 'Use show_visual for a chart, diagram or slides when asked or clearly useful; make a quiz only when asked. Never create an interactive widget or simulation without an explicit request for it in this message.') + mcpHint;
         })(),
         hasRelayMcp && webPolicy !== 'off' && 'When the user wants to see how something looks (for example four kinds of clouds, compared): find direct image links (JPEG, PNG or WebP files, at least 600 px wide, not small thumbnails) with your own web search and fetch tools, then call the Relay MCP tool show_web_images once with a url, the page it is on and a short caption per picture (a click on a picture opens that page, so give the page of the shown thing itself). Relay downloads them and shows them in the chat in a row of the same size. Do not draw the things yourself, and do not mention the sources or captions in your reply.',
         hasRelayMcp && 'Use show_image when the user asks to see an existing workspace image in the reply. Files you create or edit are not shown in the chat by themselves: always call share_file for any finished PDF, document, report, export or deliverable the user would want to open (never just a link or path), and for a finished PDF also render its pages to PNG and call show_image so the pages appear in the chat alongside the file card.',
@@ -2057,6 +2057,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           rebindMcp: (old) => { if (old?.env?.RELAY_TURN && turnMcp?.env) mcpAliases.set(old.env.RELAY_TURN, turnMcp.env); },
           mcp: turnMcp = hasRelayMcp ? await bridge.spec({ vm: Boolean(cliVm), ui: Boolean(cliUi), office: cliOffice, design3d: cliDesign3d, computer: Boolean(cliComputer), autoMemory: memoryTools, images: imageConfig, video: Boolean(workspace), commands, boardTurnId: context.boardTurnId, browserSearch: webPolicy === 'ask', mcpTurnId: context.mcpTurnId, turnId: id, delegates: Boolean(delegation), tasks: provider === 'antigravity', codeSuggest: suggestCode }) : undefined,
           systemNote: [...noteBlocks, !nativeSearch && editorNote, !nativeSearch && answerGuidance, momentNote(), query && ('The user asked for a web search. Use your built-in web search tool for: ' + JSON.stringify(query) + ' and cite the sources.')].filter(Boolean),
+          resetReply: () => { content = ''; report({ resetReply: true }); },
           progress: (text) => { reportImageInput(); content += text; progress(text); },
           report: trackReport, steering,
           openTasks: () => (liveTodos ?? []).map((item, idx) => ({ ...item, number: idx + 1 })).filter((item) => item.status !== 'completed'),
@@ -2462,6 +2463,14 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         let text = '';
         let reasoning = '';
         let streamed = 0;
+        // Keep the previous update visible until the next round actually writes text.
+        const writeReply = (delta) => {
+          if (!streamed && content && !tasksCheck) {
+            content = '';
+            report({ resetReply: true });
+          }
+          progress(delta);
+        };
         let tagged = false;
         let rawToolText = false;
         let thinkingReported = false;
@@ -2539,7 +2548,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           if (!tasksCheck && !tagged && !rawToolText && !holdHeading && text.length > streamed) {
             const end = Math.max(streamed, text.length - 48);
             if (end > streamed) {
-              progress((!streamed && content ? '\n\n' : '') + text.slice(streamed, end));
+              writeReply(text.slice(streamed, end));
               streamed = end;
             }
           }
@@ -2598,13 +2607,12 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           calls.length = 0;
         }
         if (text) {
-          const separator = content ? '\n\n' : '';
-          if (!streamed) progress(separator + text);
+          if (!streamed) writeReply(text);
           // The last characters of a round are held back while streaming (to spot tags). Also flush them when the
           // model printed raw tool markup: that markup is already removed from `text`, and the sentence before
           // it must not stay cut off.
           else if (!tagged && text.length > streamed) progress(text.slice(streamed));
-          content += separator + text;
+          content = text;
         }
         if (!calls.length && steerQueue.length && round < roundLimit - 2) {
           // About to finish, but the user wrote something meanwhile: carry on with it in the same turn.

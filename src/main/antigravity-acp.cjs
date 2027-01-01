@@ -196,7 +196,7 @@ function liveKey(binary, cwd, env, mcp) {
   return JSON.stringify([binary, cwd, Object.keys(env ?? {}).sort().map((name) => [name, env[name]]), tools]);
 }
 
-async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks, helpers, incognito, noFiles, worker, rebindMcp, dictation = false }) {
+async function run({ resetReply, binary, env, cwd, modelId, mode, prompt, images = [], audio = [], resumeId, instructions, mcp, signal, progress, report, decide, toolLabel, webSearch, onSession, record, openTasks, helpers, incognito, noFiles, worker, rebindMcp, dictation = false }) {
   signal.throwIfAborted();
   // A chat that goes on uses its open session. Incognito chats, turns without file access and helpers get their own.
   // Dictation uses a dedicated warm connection slot so it never occupies or evicts chat sessions in liveSessions.
@@ -248,6 +248,7 @@ async function run({ binary, env, cwd, modelId, mode, prompt, images = [], audio
       // A failed model request ("INVALID_ARGUMENT (code 400): ...") arrives as reply text; it is retried below instead of shown.
       if ((newMessage || !content || content.endsWith('\n')) && /^\W*[A-Z][A-Z_]{4,} \(code \d{3}\):/.test(part)) { providerError = part.replace(/^\W+/, '').trim(); return; }
       firstOutput ??= Date.now();
+      if (newMessage && content && resetReply) { resetReply(); content = ''; }
       const text = (newMessage && content ? '\n\n' : '') + part;
       newMessage = false;
       content += text;

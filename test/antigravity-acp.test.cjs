@@ -74,3 +74,34 @@ test('Antigravity sends no audio block for a text turn and one block per recordi
   ]);
   closeLive();
 });
+
+test('chat replaces progress after tools but keeps all chunks of the final message', async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'relay-acp-progress-'));
+  const server = join(cwd, 'acp');
+  t.after(() => { unlinkSync(server); rmdirSync(cwd); });
+  writeFileSync(server, String.raw`
+    process.chdir(require('node:os').tmpdir());
+    const send = data => console.log(JSON.stringify({ jsonrpc: '2.0', ...data }));
+    const update = update => send({ method: 'session/update', params: { update } });
+    const text = text => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method } = JSON.parse(line);
+      if (method === 'session/prompt') {
+        for (let i = 0; i < 100; i++) {
+          text('Progress ' + i);
+          update({ sessionUpdate: 'tool_call', toolCallId: String(i), kind: 'read', title: 'Read' });
+        }
+        text('First.\n\n');
+        text('Second.');
+      }
+      send({ id, result: method === 'session/new' ? { sessionId: 'progress' } : {} });
+    });
+  `);
+  let visible = '', resets = 0;
+  const result = await run({ binary: process.execPath, cwd, mode: 'chat', prompt: 'Test', incognito: true,
+    signal: AbortSignal.timeout(5000), report() {}, toolLabel: () => 'Read',
+    progress: text => { visible += text; }, resetReply: () => { visible = ''; resets++; } });
+  assert.equal(resets, 100);
+  assert.equal(visible, 'First.\n\nSecond.');
+  assert.equal(result.content, visible);
+});

@@ -1835,6 +1835,15 @@ function thinkingBlock(turn, title) {
 
 function updateWorkStatus(turn, finished = false) {
   turn.workStatus.toggleAttribute('data-working', !finished);
+  if (turn.workStatus.classList.contains('chat-progress')) {
+    if (finished) {
+      turn.workStatus.textContent = 'Worked for ' + formatWorkDuration(performance.now() - turn.startedAt);
+    } else {
+      showActivity(turn);
+      setActivityLine(turn, turn.workLabel || 'Thinking', false);
+    }
+    return;
+  }
   const elapsed = formatWorkDuration(performance.now() - turn.startedAt);
   turn.workDots.hidden = finished;
   const label = (finished ? 'Worked for ' : `${turn.workLabel || 'Working'} for `) + elapsed;
@@ -1896,6 +1905,41 @@ function showGeneratedImages(row, images) {
   }
   row.querySelector('.message-body').after(gallery);
   syncChatScrollPosition();
+}
+
+// Animate the finished Markdown once, without reparsing it on each frame.
+function revealReply(body) {
+  if (!body.isConnected || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const runs = [];
+  let count = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!node.data.trim() || node.parentElement.closest('pre, code, button, svg, math, .katex, [contenteditable]')) continue;
+    const words = node.data.match(/\s*\S+\s*/g);
+    runs.push({ node, words });
+    count += words.length;
+    if (runs.length > 200 || count > 5000) {
+      body.animate([{ opacity: 0 }, { opacity: 1 }], 200);
+      return;
+    }
+  }
+  const stride = Math.max(1, Math.ceil(count / 160));
+  let index = 0;
+  for (const { node, words } of runs) {
+    const run = document.createElement('span');
+    node.replaceWith(run);
+    for (let i = 0; i < words.length; i += stride) {
+      const span = document.createElement('span');
+      span.textContent = words.slice(i, i + stride).join('');
+      run.append(span);
+      const animation = span.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 180, delay: index * Math.min(24, 2300 / count), fill: 'backwards', easing: 'ease-out',
+      });
+      index += Math.min(stride, words.length - i);
+      if (i + stride >= words.length) animation.onfinish = () => run.replaceWith(node);
+    }
+  }
 }
 
 function renderTurnReply(turn) {
@@ -1960,7 +2004,10 @@ aiService.onChatProgress((id, delta) => {
     turn.workLabel = null;
     updateWorkStatus(turn);
   }
-  if (turn.activityCurrent?.textContent === 'Thinking…') setActivityLine(turn, 'Writing…', false);
+  // A progress message can arrive while a command is still running.
+  if (turn.workDots.dataset.phase !== 'writing' && turn.activityCurrent && !hasRunningActivity(turn)) {
+    setActivityLine(turn, 'Thinking', false);
+  }
   turn.hideCompactingBanner?.();
   turn.hideCompactingBanner = null;
   turn.workDots.dataset.phase = 'writing';
@@ -2442,6 +2489,11 @@ function showImageFailure(card, row, error, retry) {
 aiService.onTool((id, action) => {
   const turn = turns.get(id);
   if (!turn?.response) return;
+  if (action.resetReply) {
+    turn.reply = turn.resumeBase ?? '';
+    turn.renderCost = 0;
+    return;
+  }
   if (action.workspaceEdit) {
     const edited = window.relayEditor?.fileEdited(action.workspaceEdit, id);
     if (edited) action = { ...action, label: 'Using Code Editor · ' + action.workspaceEdit.verb + ' ' + edited };
@@ -2575,8 +2627,7 @@ aiService.onTool((id, action) => {
   if (reasoning) {
     const block = thinkingBlock(turn, action.title);
     // Also when it thinks again after a tool or a question: the line must not keep the older action.
-    const phaseLabel = alreadyWriting ? 'Writing…' : 'Thinking…';
-    if (turn.activityCurrent?.textContent !== phaseLabel) setActivityLine(turn, phaseLabel, false);
+    if (!alreadyWriting && turn.activityCurrent.textContent !== 'Thinking' && !hasRunningActivity(turn)) setActivityLine(turn, 'Thinking', false);
     if (action.thinkingText) {
       const text = block.querySelector('.thinking-text');
       const prevTop = text.scrollTop;
@@ -3317,14 +3368,10 @@ async function submitPrompt(options) {
     if (resume) reopenWork(turn);
     else {
       turn.workStatus = document.createElement('div');
-      turn.workStatus.className = 'work-status';
+      turn.workStatus.className = 'work-status chat-progress';
       turn.workDots = document.createElement('span');
       turn.workDots.className = 'work-dots';
       turn.workDots.dataset.phase = 'thinking';
-      turn.workDots.setAttribute('aria-hidden', 'true');
-      turn.workDots.append(...Array.from({ length: 3 }, () => document.createElement('i')));
-      turn.workTime = document.createElement('span');
-      turn.workStatus.append(turn.workDots, turn.workTime);
       turn.response.body.before(turn.workStatus);
     }
     const settings = { ...settingsForTurn(model, mode, parsed.text, provider, owner), commandMode: remote ? remote.codeMode : agentMode.value };
@@ -3341,7 +3388,6 @@ async function submitPrompt(options) {
     turn.workLabel = pending ? 'Compacting' : null;
     updateWorkStatus(turn);
     if (!pending) showThinking();
-    turn.workTimer = setInterval(() => updateWorkStatus(turn), 250);
     if (!resume && !silent && shown()) scrollChatToLatest();
     if (pending) {
       const cancelWait = new AbortController();
@@ -3424,6 +3470,10 @@ async function submitPrompt(options) {
       ? joinResumed(turn.resumeBase, result.cancelled ? (result.content || turn.reply.slice(turn.resumeBase.length)) : result.content ?? turn.reply.slice(turn.resumeBase.length))
       : result.cancelled ? (result.content || turn.reply || '') : result.content ?? turn.reply;
     renderTurnReply(turn);
+    if (shown() && !resume && !result.cancelled && !result.error && reply.trim()) {
+      if (turn.activity) turn.activity.hidden = true;
+      revealReply(turn.response.body);
+    }
     for (const card of turn.response.row.querySelectorAll('.image-progress')) {
       clearInterval(card.timer);
       if (card.dataset.done !== 'failed') card.remove();
@@ -3572,7 +3622,6 @@ async function submitPrompt(options) {
     window.relayBoard?.finishTurn(turn.id);
     clearTimeout(turn.renderTimer);
     for (const card of turn.response?.row.querySelectorAll('.image-progress') || []) clearInterval(card.timer);
-    clearInterval(turn.workTimer);
     turn.question?.card?.remove();
     turn.hideCompactingBanner?.();
     turn.hideCompactingBanner = null;

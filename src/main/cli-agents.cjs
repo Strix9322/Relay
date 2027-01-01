@@ -608,7 +608,7 @@ function createCliAgents({ describeWidget } = {}) {
 
   // Runs one turn. `messages` is the Relay transcript; the CLI keeps its own session, so a
   // follow-up only sends the newest prompt when the earlier transcript matches the session.
-  async function runTurn({ id, model, messages, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, ultracode = false, noFiles = false, rebindMcp, fork = false }) {
+  async function runTurn({ id, model, messages, resetReply, mode, cwd, think, signal, progress, report, systemNote, relayInstructions, mcp, webPolicy, incognito = false, steering, decide, worker = false, openTasks, fast = false, ultracode = false, noFiles = false, rebindMcp, fork = false }) {
     const value = await status(id);
     if (!value.available || (!value.authenticated && !value.launchable)) throw new Error(value.detail);
     if (!value.enabled) throw new Error(`${agents[id].name} is turned off in Settings → Providers.`);
@@ -660,6 +660,8 @@ function createCliAgents({ describeWidget } = {}) {
     let nativeStarted = false;
     const helpers = nativeSubagents(id, (event) => { nativeStarted = true; report(event); });
     const options = { decide, model, mode, cwd, think, signal, report, resumeId, relayInstructions, mcp, images, audio, fast, ultracode, incognito, noFiles, webPolicy, steering, record, worker, openTasks, helpers, rebindMcp,
+      // Only interactive chat replaces progress. Workers and other callers keep their transcript.
+      resetReply: resetReply && (() => { written = ''; resetReply(); }),
       progress: (text) => { written += text; progress(text); },
       fork: Boolean(fork && resumeId),
       onSession: (sessionId) => { if (sessionId && sessionId !== liveSession) { liveSession = sessionId; remember(sessionId, '', false); } } };
@@ -734,7 +736,7 @@ function createCliAgents({ describeWidget } = {}) {
     return null;
   }
 
-  async function runGrok({ binary, model, think, mode, cwd, prompt, resumeId, signal, progress, report, webPolicy, images = [], helpers, delegate }) {
+  async function runGrok({ resetReply, binary, model, think, mode, cwd, prompt, resumeId, signal, progress, report, webPolicy, images = [], helpers, delegate }) {
     signal.throwIfAborted();
     // Relay's mode decides what Grok may do: Auto lets it edit files and run commands (all built-in tools,
     // approved up front); Plan, Ask and Review are read-only, because a headless Grok cannot ask Relay
@@ -777,6 +779,7 @@ function createCliAgents({ describeWidget } = {}) {
     let content = '';
     let final;
     let partial = false;
+    let afterTool = false;
     const todos = new Map();
     const { code, stderr } = await stream(binary, args, {
       env: environment('xai'), cwd, input: stdin, signal,
@@ -784,6 +787,11 @@ function createCliAgents({ describeWidget } = {}) {
         helpers?.toolEvent(event, cliToolLabel);
         if (event.parent_tool_use_id) return;
         const delta = event.type === 'stream_event' ? event.event?.delta : null;
+        if (afterTool && resetReply && (delta?.text || event.type === 'assistant' && event.message?.content?.some(block => block.type === 'text' && block.text))) {
+          resetReply();
+          content = '';
+          afterTool = false;
+        }
         if (delta?.type === 'text_delta' && delta.text) {
           partial = true;
           content += delta.text;
@@ -791,6 +799,7 @@ function createCliAgents({ describeWidget } = {}) {
         }
         if (event.type === 'assistant') {
           for (const block of event.message?.content ?? []) {
+            if (block.type === 'tool_use' && content) afterTool = true;
             if (block.type === 'tool_use' && block.name === 'web_search') reportWebSearch(report, block.input?.query, false);
             if (block.type === 'tool_use' && block.name === 'todo_write' && Array.isArray(block.input?.todos)) {
               // With merge only the changed items are sent, found by their id.
@@ -954,7 +963,7 @@ function createCliAgents({ describeWidget } = {}) {
     return conn;
   }
 
-  async function runCodexAppServer({ decide, model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession, helpers, worker, rebindMcp, binary: knownBinary, dictation = false }) {
+  async function runCodexAppServer({ resetReply, decide, model, mode, cwd, think, signal, progress, report, prompt, freshPrompt, resumeId, relayInstructions, mcp, images: inputImages, audio: inputAudio = [], fast = false, incognito, noFiles, webPolicy, steering, record, onSession, helpers, worker, rebindMcp, binary: knownBinary, dictation = false }) {
     const attached = imageFiles(inputImages);
     const binary = knownBinary ?? (await status('codex')).binaryPath;
     const info = (!model || model === 'default' ? [...codexModelInfo.values()].find(entry => entry.isDefault) : codexModelInfo.get(model)) ?? {};
@@ -1034,6 +1043,7 @@ function createCliAgents({ describeWidget } = {}) {
         else {
           // Without streamed deltas, fall back to the completed text.
           if (messageOpen !== 'streaming' && item.text) {
+            if (content && resetReply) { resetReply(); content = ''; }
             const text = (content ? '\n\n' : '') + item.text;
             content += text;
             progress(text);
@@ -1129,6 +1139,7 @@ function createCliAgents({ describeWidget } = {}) {
         const params = message.params ?? {};
         if (params.threadId && threadId && params.threadId !== threadId) continue;
         if (message.method === 'item/agentMessage/delta' && typeof params.delta === 'string' && params.delta) {
+          if (messageOpen === 'new' && content && resetReply) { resetReply(); content = ''; }
           const text = (messageOpen === 'new' && content ? '\n\n' : '') + params.delta;
           messageOpen = 'streaming';
           content += text;
@@ -1451,7 +1462,7 @@ function createCliAgents({ describeWidget } = {}) {
     return images.sort((a, b) => a.mtime - b.mtime).slice(-8).map(({ mtime, ...image }) => image);
   }
 
-  async function runCodex({ model, mode, cwd, think, signal, progress, report, prompt, resumeId, mcp, images: inputImages, incognito, noFiles, webPolicy, record, onSession, helpers }) {
+  async function runCodex({ resetReply, model, mode, cwd, think, signal, progress, report, prompt, resumeId, mcp, images: inputImages, incognito, noFiles, webPolicy, record, onSession, helpers }) {
     const binary = (await status('codex')).binaryPath;
     const started = Date.now();
     // `codex exec` cannot ask: Auto is full access, every other mode read-only.
@@ -1505,6 +1516,7 @@ function createCliAgents({ describeWidget } = {}) {
           return;
         }
         if (item.type === 'agent_message' && item.text) {
+          if (content && resetReply) { resetReply(); content = ''; }
           const text = (content ? '\n\n' : '') + item.text;
           content += text;
           progress(text);
@@ -1580,7 +1592,7 @@ function createCliAgents({ describeWidget } = {}) {
     ? { MCP_CONNECTION_NONBLOCKING: '0', CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '5000' }
     : { MCP_CONNECTION_NONBLOCKING: '1', CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '0' };
 
-  async function runClaude({ request, fork, model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker, webPolicy, ultracode: wantsUltracode, helpers, rebindMcp }) {
+  async function runClaude({ resetReply, request, fork, model, mode, cwd, think, signal, progress, report, prompt, resumeId, relayInstructions, mcp, images, incognito, noFiles, steering, record, onSession, worker, webPolicy, ultracode: wantsUltracode, helpers, rebindMcp }) {
     // Helpers and turns without file access never start workflows of their own.
     const levels = reasoningCache.get('claude:' + model);
     // A choice saved while Ultracode was still a level: it stood for Extra High with Ultracode on.
@@ -1725,6 +1737,7 @@ function createCliAgents({ describeWidget } = {}) {
           }
           if (inner.type === 'message_delta') recordUsage(streamingMessageId, inner.usage);
           if (inner.type === 'content_block_delta' && inner.delta?.type === 'text_delta') {
+            if (newMessage && content && resetReply && inner.delta.text) { resetReply(); content = ''; }
             const text = (newMessage && content ? '\n\n' : '') + inner.delta.text;
             newMessage = false;
             streamedTextThisMsg = true;
@@ -1751,6 +1764,7 @@ function createCliAgents({ describeWidget } = {}) {
           recordUsage(event.message?.id ?? streamingMessageId, event.message?.usage);
           for (const block of Array.isArray(event.message?.content) ? event.message.content : []) {
             if (block.type === 'text' && block.text && !streamedTextThisMsg) {
+              if (newMessage && content && resetReply) { resetReply(); content = ''; }
               const text = (newMessage && content ? '\n\n' : '') + block.text;
               newMessage = false;
               content += text;
