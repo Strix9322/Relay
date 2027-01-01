@@ -56,6 +56,9 @@
 }
 :root:root :is(.modal, .home-attach-preview)::backdrop { backdrop-filter: blur(5px); }
 
+/* The cards beside the chat lie flat on the page: no shadow around them. */
+:root:root:root #chat-side-cards > :is(.agents-dock, .results-panel) { box-shadow: var(--glass-light); }
+
 /* Panes inside the big dialogs let the glass show through. */
 :root:root :is(.settings-nav, .model-rail, .model-footer) { background: color-mix(in srgb, var(--surface-1) 38%, transparent); }
 :root:root .settings-content { background: transparent; }

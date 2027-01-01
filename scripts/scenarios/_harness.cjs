@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { app, BrowserWindow } = require('electron');
 
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); // a covered window still draws every frame
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const fail = (error) => { console.log('SCENARIO failed: ' + (error?.stack ?? error)); app.exit(1); };
 process.on('unhandledRejection', fail);
@@ -15,6 +16,7 @@ app.whenReady().then(async () => {
     win = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().includes('index.html') && !item.webContents.isLoading());
   }
   if (!win) return fail('The window did not open.');
+  win.webContents.setBackgroundThrottling(false); // another window over this one must not hold its animations back
   const errors = [];
   win.webContents.on('console-message', (event) => { if (event.level === 'error') errors.push(event.message); });
   const js = (code) => win.webContents.executeJavaScript(code, true);

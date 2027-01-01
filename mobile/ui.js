@@ -4,7 +4,6 @@ import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'reac
 import { LinearGradient } from 'expo-linear-gradient';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
-import Brain from 'lucide-react-native/icons/brain';
 import ChevronDown from 'lucide-react-native/icons/chevron-down';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import Cpu from 'lucide-react-native/icons/cpu';
@@ -360,45 +359,39 @@ export function Dots({ phase = 'thinking', color, size = 6 }) {
   );
 }
 
-export function PulseBrain({ active, size = 17, color }) {
+// A line of text with a light that passes over it, letter by letter (the quiet "Thinking" and "Writing" under a reply).
+const SHINE = 46; // longer texts (a path, a command) stay still and are cut at the edge
+export function Shine({ text, size = 13.5 }) {
   const t = useTheme();
-  const pulse = useRef(new Animated.Value(0)).current;
+  const pass = useRef(new Animated.Value(0)).current;
+  const still = !t.motion || text.length > SHINE;
   useEffect(() => {
-    if (!active || !t.motion) {
-      pulse.stopAnimation();
-      pulse.setValue(0);
-      return;
-    }
-    const run = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 700,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0,
-          duration: 700,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-      ]),
-    );
+    if (still) return;
+    const run = Animated.loop(Animated.timing(pass, { toValue: 1, duration: 1800, easing: Easing.linear, useNativeDriver: true, isInteraction: false }));
     run.start();
     return () => run.stop();
-  }, [active, t.motion]);
+  }, [still]);
+  if (still) return <Label muted size={size} numberOfLines={1}>{text}</Label>;
+  const letters = [...text];
   return (
-    <Animated.View
-      style={{
-        opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.45] }),
-        transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.9] }) }],
-      }}
-    >
-      <Brain color={color || (active ? t.accent : t.muted)} size={size} />
-    </Animated.View>
+    <View style={{ flexDirection: 'row' }} importantForAccessibility="no-hide-descendants">
+      {letters.map((letter, i) => {
+        const at = 0.1 + 0.7 * (i / Math.max(8, letters.length));
+        return (
+          <Animated.Text
+            key={i}
+            style={{
+              color: t.text,
+              fontSize: size,
+              fontFamily: t.fonts ? 'Inter' : undefined,
+              opacity: pass.interpolate({ inputRange: [0, at - 0.09, at, at + 0.15, 1], outputRange: [0.55, 0.55, 1, 0.55, 0.55] }),
+            }}
+          >
+            {letter === ' ' ? '\u00a0' : letter}
+          </Animated.Text>
+        );
+      })}
+    </View>
   );
 }
 

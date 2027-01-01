@@ -58,10 +58,12 @@ function updateScrollBar() {
   // The bar stands for the whole chat: turns that are not loaded yet count with the height they are likely to take.
   const above = chatLog.hidden ? 0 : window.relayEarlierTurns.height();
   chatScrollPosition.hidden = chatLog.hidden || above + distance < 2;
-  if (!chatScrollPosition.hidden && !scrollBar.dragging && !scrollBar.frame) chatScrollPosition.value = Math.round((above + chatLog.scrollTop) / (above + distance) * 1000);
+  // Following the end of a growing answer, the view is always a little behind it; that is still the end of the chat.
+  const atEnd = followChatBottom && !latestScroll;
+  if (!chatScrollPosition.hidden && !scrollBar.dragging && !scrollBar.frame) chatScrollPosition.value = atEnd ? 1000 : Math.round((above + chatLog.scrollTop) / (above + distance) * 1000);
   // Soft edges: the chat fades out where more of it is hidden above or below.
   chatLog.toggleAttribute("data-fade-top", !chatLog.hidden && chatLog.scrollTop > 6);
-  chatLog.toggleAttribute("data-fade-bottom", !chatLog.hidden && distance - chatLog.scrollTop > 6);
+  chatLog.toggleAttribute("data-fade-bottom", !chatLog.hidden && !atEnd && distance - chatLog.scrollTop > 6);
 }
 window.relayChatBar = updateScrollBar;
 
@@ -1907,43 +1909,9 @@ function showGeneratedImages(row, images) {
   syncChatScrollPosition();
 }
 
-// Animate the finished Markdown once, without reparsing it on each frame.
-function revealReply(body) {
-  if (!body.isConnected || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-  const runs = [];
-  let count = 0;
-  while (walker.nextNode()) {
-    const node = walker.currentNode;
-    if (!node.data.trim() || node.parentElement.closest('pre, code, button, svg, math, .katex, [contenteditable]')) continue;
-    const words = node.data.match(/\s*\S+\s*/g);
-    runs.push({ node, words });
-    count += words.length;
-    if (runs.length > 200 || count > 5000) {
-      body.animate([{ opacity: 0 }, { opacity: 1 }], 200);
-      return;
-    }
-  }
-  const stride = Math.max(1, Math.ceil(count / 160));
-  let index = 0;
-  for (const { node, words } of runs) {
-    const run = document.createElement('span');
-    node.replaceWith(run);
-    for (let i = 0; i < words.length; i += stride) {
-      const span = document.createElement('span');
-      span.textContent = words.slice(i, i + stride).join('');
-      run.append(span);
-      const animation = span.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: 180, delay: index * Math.min(24, 2300 / count), fill: 'backwards', easing: 'ease-out',
-      });
-      index += Math.min(stride, words.length - i);
-      if (i + stride >= words.length) animation.onfinish = () => run.replaceWith(node);
-    }
-  }
-}
-
 function renderTurnReply(turn) {
   const started = performance.now();
+  window.relayHoldHeight?.(turn.response.body);
   renderMessage(turn.response.body, turn.reply, { workspaceLinks: true });
   turn.renderCost = performance.now() - started; // the next streamed update waits longer when this one was slow
   if (turn === activeTurn) syncChatScrollPosition();
@@ -2005,9 +1973,15 @@ aiService.onChatProgress((id, delta) => {
     updateWorkStatus(turn);
   }
   // A progress message can arrive while a command is still running.
-  if (turn.workDots.dataset.phase !== 'writing' && turn.activityCurrent && !hasRunningActivity(turn)) {
-    setActivityLine(turn, 'Thinking', false);
-  }
+  if (turn.activityCurrent && turn.activityCurrent.textContent !== 'Writing' && !hasRunningActivity(turn)) setActivityLine(turn, 'Writing', false);
+  turn.wroteAt = performance.now();
+  // The text stopped but the turn goes on: the model is thinking about what comes next.
+  clearTimeout(turn.writeTimer);
+  turn.writeTimer = setTimeout(() => {
+    if (turns.get(id) !== turn || turn.workDots.dataset.phase !== 'writing') return;
+    turn.workDots.dataset.phase = 'thinking';
+    if (turn.activityCurrent?.textContent === 'Writing') setActivityLine(turn, 'Thinking', false);
+  }, 2000);
   turn.hideCompactingBanner?.();
   turn.hideCompactingBanner = null;
   turn.workDots.dataset.phase = 'writing';
@@ -2492,6 +2466,7 @@ aiService.onTool((id, action) => {
   if (action.resetReply) {
     turn.reply = turn.resumeBase ?? '';
     turn.renderCost = 0;
+    if (!turn.reply) window.relayFadeAnew?.(turn.response.body);
     return;
   }
   if (action.workspaceEdit) {
@@ -2622,7 +2597,7 @@ aiService.onTool((id, action) => {
   turn.hideCompactingBanner?.();
   turn.hideCompactingBanner = null;
   const reasoning = action.thinking || action.thinkingText;
-  const alreadyWriting = reasoning && turn.workDots.dataset.phase === 'writing';
+  const alreadyWriting = reasoning && turn.workDots.dataset.phase === 'writing' && performance.now() - (turn.wroteAt ?? 0) < 600; // a late piece of reasoning, not a new thought
   if (!alreadyWriting) turn.workDots.dataset.phase = reasoning ? 'thinking' : 'tools';
   if (reasoning) {
     const block = thinkingBlock(turn, action.title);
@@ -3470,10 +3445,6 @@ async function submitPrompt(options) {
       ? joinResumed(turn.resumeBase, result.cancelled ? (result.content || turn.reply.slice(turn.resumeBase.length)) : result.content ?? turn.reply.slice(turn.resumeBase.length))
       : result.cancelled ? (result.content || turn.reply || '') : result.content ?? turn.reply;
     renderTurnReply(turn);
-    if (shown() && !resume && !result.cancelled && !result.error && reply.trim()) {
-      if (turn.activity) turn.activity.hidden = true;
-      revealReply(turn.response.body);
-    }
     for (const card of turn.response.row.querySelectorAll('.image-progress')) {
       clearInterval(card.timer);
       if (card.dataset.done !== 'failed') card.remove();

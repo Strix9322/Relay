@@ -9,6 +9,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Text,
   TextInput,
   View,
 } from 'react-native';
@@ -46,6 +47,7 @@ import { AttachmentTray, FileCard, FileOpener, ImageGallery, UserImages, VideoCa
 import { Agents } from './Agents';
 import { LinkContext, MdLink, fileLabels } from './Links';
 import { mathMarkup } from './math';
+import { FADE, numberWords, splitWords, useWords } from './words';
 import { MathAnswer } from './MathAnswer';
 import { Visual } from './Visual';
 import { Widget } from './Widget';
@@ -54,7 +56,6 @@ import { CompactBanner, HandoffDivider, InterruptedDivider, LimitBanner, ScrollL
 import {
   AnimatedChevron,
   BlockFade,
-  Dots,
   Enter,
   Glass,
   Fold,
@@ -62,8 +63,8 @@ import {
   Mark,
   MessageEnter,
   PopScale,
-  PulseBrain,
   PulseDot,
+  Shine,
   SpinnerRing,
   shortModelName,
   Tap,
@@ -94,16 +95,6 @@ function greetingLine(chat, settings) {
 function duration(ms) {
   const s = Math.floor(Math.max(0, ms) / 1000);
   return s >= 60 ? Math.floor(s / 60) + 'm ' + (s % 60) + 's' : s + 's';
-}
-
-function workMode(work, hasText) {
-  if (work?.mode === 'thinking' || work?.mode === 'tools' || work?.mode === 'writing') return work.mode;
-  const p = work?.phase || '';
-  if (hasText || /writing/i.test(p)) return 'writing';
-  if (/think|reason|compact/i.test(p) || (!work?.count && !/run|search|read|edit|fetch|command|tool|browse/i.test(p))) {
-    return 'thinking';
-  }
-  return 'tools';
 }
 
 function groupSteps(steps) {
@@ -439,28 +430,15 @@ function ImageProgressCard({ item }) {
   );
 }
 
+// Under a reply that is being written: one quiet line with what the model does now. Afterwards "Worked for ..." above it. A tap
+// on either opens the steps. The reply keeps its place between them, so it is not drawn anew when it is finished.
 function Work({ work, stats, hasText, live, tasks, children }) {
   const t = useTheme();
   const [expanded, toggle] = useState(false);
   const [thinkingOpen, setThinkingOpen] = useState(false);
-  const [now, tick] = useState(Date.now);
-  useEffect(() => {
-    if (!work.start) return;
-    const timer = setInterval(() => tick(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [work.start]);
   const active = !!work.start;
-  const phase = work.phase || 'Thinking…';
-  const dotPhase = workMode(work, hasText);
-  const title = active
-    ? /^Compacting/.test(phase)
-      ? 'Compacting'
-      : 'Working'
-    : work.stopped
-      ? 'Stopped'
-      : 'Worked';
+  const phase = (work.phase || (hasText ? 'Writing' : 'Thinking')).replace(/(?:\u2026|\.\.\.)$/, '');
   const stepCount = work.count || 0;
-  const stepsLabel = stepCount ? `·  ${stepCount} ${stepCount === 1 ? 'step' : 'steps'}` : '';
   const activityFold = (
     <Fold
       open={expanded}
@@ -516,84 +494,66 @@ function Work({ work, stats, hasText, live, tasks, children }) {
       )}
     </Fold>
   );
-  if (active) {
-    const isUsingTool = /^Using\s+/i.test(phase);
-    const PhaseIcon = isUsingTool ? matchToolStep(phase)?.Icon || Terminal : null;
-    return (
-      <View style={{ gap: 10 }}>
-        <View style={[row, { borderBottomColor: t.line, borderBottomWidth: 1, paddingBottom: 8 }]}>
-          <Dots phase={dotPhase} />
-          <Label muted size={13} style={fill}>
-            {title} for {duration(now - work.start)}
-          </Label>
-        </View>
-        <TaskList tasks={tasks} active />
-        {children}
-        <Tap
-          label="Activity"
-          accessibilityState={{ expanded }}
-          onPress={() => toggle(!expanded)}
-          style={[row, { gap: 8 }]}
-        >
-          {PhaseIcon ? <PhaseIcon size={16} color={t.accent} /> : <PulseBrain active size={17} />}
-          <Label size={14} numberOfLines={1} style={{ flexShrink: 1 }}>
-            {phase}
-          </Label>
-          {!!stepsLabel && (
-            <Label muted size={13}>
-              {stepsLabel}
-            </Label>
-          )}
-          <View style={fill} />
-          <AnimatedChevron open={expanded} size={15} />
-        </Tap>
-        {activityFold}
-        {(work.imageProgress || []).map((item) => (
-          <ImageProgressCard key={item.id} item={item} />
-        ))}
-      </View>
-    );
-  }
+  const done = (
+    <Label muted size={13.5}>
+      {work.stopped ? 'Stopped' : 'Worked'} for {duration(work.duration)}
+    </Label>
+  );
+  const openable = active || stepCount > 0 || !!work.detail || !!work.thinking;
+  const line = (content) => !openable ? content : (
+    <Tap
+      label={active ? phase : 'Activity'}
+      hitSlop={8}
+      accessibilityState={{ expanded }}
+      onPress={() => toggle(!expanded)}
+      style={{ alignSelf: 'flex-start', maxWidth: '100%', paddingVertical: 2 }}
+    >
+      {content}
+    </Tap>
+  );
   return (
     <View style={{ gap: 9 }}>
-      {stepCount > 0 || !!work.detail || !!work.thinking ? (
-        <Tap
-          label="Activity"
-          accessibilityState={{ expanded }}
-          onPress={() => toggle(!expanded)}
-          style={[row, { borderBottomColor: t.line, borderBottomWidth: 1, paddingBottom: 8 }]}
-        >
-          <Label muted size={13} style={fill}>
-            {title} for {duration(work.duration)}
-            {stepsLabel ? '  ' + stepsLabel : ''}
-          </Label>
-          <AnimatedChevron open={expanded} size={16} />
-        </Tap>
-      ) : (
-        <View style={[row, { borderBottomColor: t.line, borderBottomWidth: 1, paddingBottom: 8 }]}>
-          <Label muted size={13} style={fill}>
-            {title} for {duration(work.duration)}
-          </Label>
-        </View>
-      )}
-      {activityFold}
+      {active ? null : line(done)}
+      {active ? null : activityFold}
       {children}
+      {active ? <TaskList tasks={tasks} active /> : null}
+      {active ? line(<Shine text={phase} />) : null}
+      {active ? activityFold : null}
+      {active ? (work.imageProgress || []).map((item) => <ImageProgressCard key={item.id} item={item} />) : null}
     </View>
   );
 }
 
+// A word that has just appeared fades in by its color: text inside text has no opacity of its own.
+const fadeInk = (ink, age) => ink.slice(0, 7) + Math.round(Math.max(0, Math.min(1, age / FADE)) * 255).toString(16).padStart(2, '0');
+function wordsOf(text, first, words, ink) {
+  if (!words || typeof text !== 'string') return text;
+  const parts = splitWords(text);
+  if (!parts.length) return first < words.shown ? text : '';
+  const ready = Math.max(0, words.settled - first);
+  const coming = parts.slice(ready, Math.max(ready, words.shown - first));
+  const settled = parts.slice(0, ready).join('');
+  if (!ink || !/^#[\da-f]{6}/i.test(ink)) return settled + coming.join('');
+  return [settled, ...coming.map((part, i) => (
+    <Text key={first + ready + i} style={{ color: fadeInk(ink, words.now - (words.born[first + ready + i] ?? 0)) }}>{part}</Text>
+  ))];
+}
+const waits = (token, words) => Boolean(words) && token._w >= words.shown;
+
 // Markdown of the answer, drawn block by block: a finished block is not drawn again while the next one is still being written.
-const inlineMd = (t, tokens, fallback, depth = 0) =>
+const inlineMd = (t, tokens, fallback, words, ink = t.text, depth = 0) =>
   !tokens?.length || depth > 6
     ? fallback
     : tokens.map((part, i) => {
-        const value = inlineMd(t, part.tokens, part.text || part.raw, depth + 1);
+        if (waits(part, words)) return null;
+        const own = part.type === 'link' ? null : ink; // a link keeps its color
+        const value = part.tokens?.length ? inlineMd(t, part.tokens, part.text || part.raw, words, own, depth + 1) : wordsOf(part.text || part.raw, part._w, words, own);
         if (part.type === 'br') return '\n';
         if (part.type === 'image') return null;
-        if (part.type === 'text' || part.type === 'escape') return value;
+        if (part.type === 'text' || part.type === 'escape') return Array.isArray(value) ? <React.Fragment key={i}>{value}</React.Fragment> : value;
         if (part.type === 'codespan')
           return (
-            <Label key={i} size={14} style={{ backgroundColor: t.bubble, fontFamily: 'monospace' }}>
+            <Label key={i} size={14} style={{ backgroundColor: words && part._w >= words.settled ? fadeInk(t.bubble, words.now - (words.born[part._w] ?? 0)) : t.bubble, fontFamily: 'monospace' }}>
               {value}
             </Label>
           );
@@ -612,15 +572,15 @@ const inlineMd = (t, tokens, fallback, depth = 0) =>
       });
 
 // The blocks inside a list item or a quote: text, paragraphs, code and lists nested in them (with their own markers, indented).
-function MdInner({ t, blocks, fallback, muted, depth = 0 }) {
+function MdInner({ t, blocks, fallback, muted, depth = 0, words }) {
   const size = muted ? 14.5 : 15;
   const lineHeight = muted ? 20 : 20.5;
   if (!blocks?.length) return <Label selectable muted={muted} size={size} style={{ lineHeight }}>{fallback}</Label>;
   return (
     <View style={{ gap: 3 }}>
       {blocks.map((block, i) => {
-        if (block.type === 'space' || block.type === 'checkbox') return null;
-        if (block.type === 'list') return <MdList key={i} t={t} list={block} depth={depth + 1} muted={muted} />;
+        if (block.type === 'space' || block.type === 'checkbox' || waits(block, words)) return null;
+        if (block.type === 'list') return <MdList key={i} t={t} list={block} depth={depth + 1} muted={muted} words={words} />;
         if (block.type === 'code')
           return (
             <Label key={i} selectable size={13} style={{ fontFamily: 'monospace', padding: 11, backgroundColor: t.card, borderRadius: 10, lineHeight: 19 }}>
@@ -630,12 +590,12 @@ function MdInner({ t, blocks, fallback, muted, depth = 0 }) {
         if (block.type === 'blockquote')
           return (
             <View key={i} style={{ borderLeftWidth: 3, borderLeftColor: t.line, paddingLeft: 10 }}>
-              <MdInner t={t} blocks={block.tokens} fallback={block.text || block.raw} muted depth={depth} />
+              <MdInner t={t} blocks={block.tokens} fallback={block.text || block.raw} muted depth={depth} words={words} />
             </View>
           );
         return (
           <Label key={i} selectable muted={muted} size={block.type === 'heading' ? 16.5 : size} strong={block.type === 'heading'} style={{ lineHeight }}>
-            {inlineMd(t, block.tokens, block.text || block.raw)}
+            {block.tokens?.length ? inlineMd(t, block.tokens, block.text || block.raw, words, muted ? t.muted : t.text) : wordsOf(block.text || block.raw, block._w, words, muted ? t.muted : t.text)}
           </Label>
         );
       })}
@@ -779,11 +739,12 @@ function MdTable({ t, part, live }) {
   );
 }
 
-function MdList({ t, list, depth = 0, muted }) {
+function MdList({ t, list, depth = 0, muted, words }) {
   const start = Number(list.start) || 1;
   return (
     <View style={{ gap: 3 }}>
       {list.items.map((item, k) => {
+        if (waits(item, words)) return null;
         const marker = item.task ? (item.checked ? '☑' : '☐') : list.ordered ? start + k + '.' : depth % 2 ? '◦' : '•';
         return (
           <View key={k} style={{ flexDirection: 'row' }}>
@@ -791,7 +752,7 @@ function MdList({ t, list, depth = 0, muted }) {
               {marker}
             </Label>
             <View style={{ flex: 1 }}>
-              <MdInner t={t} blocks={item.tokens} fallback={item.text} muted={muted} depth={depth} />
+              <MdInner t={t} blocks={item.tokens} fallback={item.text} muted={muted} depth={depth} words={words} />
             </View>
           </View>
         );
@@ -801,7 +762,7 @@ function MdList({ t, list, depth = 0, muted }) {
 }
 
 const MdBlock = memo(
-  function MdBlock({ part, live }) {
+  function MdBlock({ part, live, words }) {
     const t = useTheme();
 
     if (part.type === 'space') return null;
@@ -815,7 +776,7 @@ const MdBlock = memo(
       return (
         <BlockFade live={live}>
           <View style={{ borderLeftWidth: 3, borderLeftColor: t.line, paddingLeft: 12, paddingVertical: 2 }}>
-            <MdInner t={t} blocks={part.tokens} fallback={part.text || part.raw} muted />
+            <MdInner t={t} blocks={part.tokens} fallback={part.text || part.raw} muted words={words} />
           </View>
         </BlockFade>
       );
@@ -823,7 +784,7 @@ const MdBlock = memo(
     if (part.type === 'list')
       return (
         <BlockFade live={live}>
-          <MdList t={t} list={part} />
+          <MdList t={t} list={part} words={words} />
         </BlockFade>
       );
     return (
@@ -834,30 +795,41 @@ const MdBlock = memo(
           strong={part.type === 'heading'}
           style={{ lineHeight: part.type === 'heading' ? 23 : 20.5 }}
         >
-          {inlineMd(t, part.tokens, part.text || part.raw)}
+          {part.tokens?.length ? inlineMd(t, part.tokens, part.text || part.raw, words) : wordsOf(part.text || part.raw, part._w, words, t.text)}
         </Label>
       </BlockFade>
     );
   },
-  (a, b) => a.part.raw === b.part.raw && a.live === b.live,
+  (a, b) => a.part.raw === b.part.raw && a.live === b.live && !a.words && !b.words,
 );
 
-const Answer = memo(function Answer({ text, live, open }) {
+const Answer = memo(function Answer({ text, live, writing, open }) {
+  const t = useTheme();
   const math = mathMarkup(text);
+  const { blocks, total, links } = React.useMemo(() => {
+    let blocks;
+    try {
+      blocks = marked.lexer(text);
+    } catch {
+      blocks = [{ type: 'paragraph', raw: text, text }];
+    }
+    const parts = [];
+    marked.walkTokens(blocks, (token) => { if (token.type === 'link') parts.push(token); });
+    return { blocks, total: numberWords(blocks), links: parts.length ? { labels: fileLabels(parts), open } : null };
+  }, [text, open]);
+  const words = useWords(text, math ? 0 : total, { fromStart: Boolean(live && writing), motion: t.motion });
   if (math) return <MathAnswer html={math} />;
-  let blocks;
-  try {
-    blocks = marked.lexer(text);
-  } catch {
-    blocks = [{ type: 'paragraph', raw: text, text }];
-  }
-  const shown = blocks.map((part, i) => (part.type === 'space' ? null : <MdBlock key={i} part={part} live={live} />)).filter(Boolean);
+  const shown = blocks.map((part, i) => {
+    if (part.type === 'space' || waits(part, words)) return null;
+    // Blocks that are all there are not drawn again while the last one grows. Only code and tables come in as a whole.
+    const end = blocks[i + 1]?._w ?? total;
+    return <MdBlock key={i} part={part} live={live && /^(?:code|table)$/.test(part.type)} words={words && end > words.settled ? words : undefined} />;
+  }).filter(Boolean);
   if (!shown.length) return null;
-  const links = [];
-  marked.walkTokens(blocks, (token) => { if (token.type === 'link') links.push(token); });
   const view = <View style={{ gap: 5 }}>{shown}</View>;
-  return links.length ? <LinkContext.Provider value={{ labels: fileLabels(links), open }}>{view}</LinkContext.Provider> : view;
+  return <LinkContext.Provider value={links ?? noLinks}>{view}</LinkContext.Provider>;
 });
+const noLinks = { labels: new Map(), open: () => null };
 
 const TURNS = 10;
 function EarlierTurns({ onPress }) {
@@ -1005,7 +977,7 @@ const Message = memo(function Message({ item, act, quote, fetchPart, localImages
           {item.text}
         </Label>
       ) : (
-        !!item.text && <Answer text={item.text} live={live} open={openLink} />
+        !!item.text && <Answer text={item.text} live={live} writing={activeWork} open={openLink} />
       )}
       {imgs.length > 0 && <ImageGallery cards={imgs} fetchPart={fetchPart} />}
       {videos.map((card) => (
@@ -1365,6 +1337,17 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
     setTurnsOpen({ key: threadKey, count });
     if (chat.earlier && turnsHere < count + TURNS) act({ type: 'earlier' });
   };
+  // A finished reply gets a key of its own. It keeps the one it was written under, so the message on the screen stays the same
+  // and does not come in a second time.
+  const written = useRef({ turn: null, names: new Map() }).current;
+  const writingNow = rows[rows.length - 1]?.work?.start && chat.turn ? chat.turn : null;
+  if (written.turn && written.turn !== writingNow) {
+    const finished = newestFirst.find((item) => item.role === 'assistant' && !item.work?.start);
+    if (finished?.key && !written.names.has(finished.key)) written.names.set(finished.key, 'turn-' + written.turn);
+  }
+  written.turn = writingNow;
+  const rowKey = (item, index) =>
+    item.work?.start && !item.key && chat.turn ? 'turn-' + chat.turn : written.names.get(item.key) ?? String(item.key ?? (rows.length - 1 - index) + '-' + item.role);
   const renderMessage = useCallback(({ item, index }) => (
     <Message
       item={item}
@@ -1458,7 +1441,7 @@ export function Thread({ relay, multi, back, models, usage, notify }) {
             data={newestFirst}
             renderItem={renderMessage}
             ListFooterComponent={hasEarlier ? <EarlierTurns onPress={loadEarlier} /> : null}
-            keyExtractor={(item, index) => String(item.key ?? (rows.length - 1 - index) + '-' + item.role)}
+            keyExtractor={rowKey}
             initialNumToRender={8}
             maxToRenderPerBatch={6}
             windowSize={7}

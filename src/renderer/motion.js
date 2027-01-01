@@ -22,14 +22,19 @@
     ], { duration: between(380, 560), easing: spring });
   }
 
-  // Text of an answer that is being written fades in a few words at a time: one or two words when it comes slowly, more
-  // together when a lot arrives at once (about eight steps for however much is new), so a fast answer stays calm and light on
-  // the page. The block is rebuilt on every update, so the words that are still fading are wrapped again and carry on from
-  // where they were.
-  const STEP = 45, TIME = 380, SPREAD = 180, MAX_STEPS = 4, FADE = SPREAD + TIME; // short and even: no word is left blank while its neighbours are shown
+  // Text of an answer that is being written fades in word by word, in reading order. The pace follows the length: the words of
+  // a short answer come one at a time, a long one goes faster. Every new piece sets the pace anew for all words still waiting, so
+  // the text flows evenly and keeps up with a fast model. The block is rebuilt on every update, so the words that are still fading are wrapped again
+  // and carry on from where they were.
+  const TIME = 380; // one word's fade
+  const SLOWEST = 45, FASTEST = 6; // ms between words: a short answer, a very long one
+  const LAG = 700, WHOLE = 1600; // the waiting words are spread over this long at most: while streaming, and when all came at once
+  const FRAME = 20; // words closer together than this appear as one group
+  const paceOf = (words) => Math.max(FASTEST, Math.min(SLOWEST, SLOWEST * Math.sqrt(40 / Math.max(1, words))));
+  const wordsIn = (text) => text.match(/\S+/g)?.length ?? 0;
   const textual = new Set(['P', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE']);
   const lengthsOf = (kids) => kids.map((kid) => kid.textContent.length);
-  function wrapRange(block, from, to, elapsed) {
+  function wrapRange(block, { from, to, times }, now, marks) {
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
     const pieces = [];
     let position = 0;
@@ -44,45 +49,72 @@
     const cut = pieces.map(([node, first, last]) => {
       const middle = first > 0 ? node.splitText(first) : node;
       if (last - first < middle.nodeValue.length) middle.splitText(last - first);
-      return { middle, parts: middle.nodeValue.match(/\S+\s*|\s+/g) ?? [] };
+      return { middle, opens: first === 0, parts: middle.nodeValue.match(/\S+\s*|\s+/g) ?? [] };
     });
-    const total = cut.reduce((sum, { parts }) => sum + parts.filter((part) => part.trim()).length, 0);
-    const size = Math.max(1, Math.ceil(total / MAX_STEPS)); // words that appear together
+    const fade = (node, at) => { node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: TIME, easing: 'ease-out', fill: 'backwards' }).currentTime = now - at; };
+    // A bullet, a link's icon and the frame of inline code arrive with their first word, not before it.
+    const openers = (node) => {
+      const found = [];
+      for (let child = node; child.parentElement && child !== block; child = child.parentElement) {
+        for (let before = child.previousSibling; before; before = before.previousSibling) if (before.textContent.trim()) return found;
+        if (child.parentElement !== block && child.parentElement.matches('li, a, code')) found.push(child.parentElement);
+      }
+      return found;
+    };
     let seen = 0;
-    for (const { middle, parts } of cut) {
+    for (const { middle, opens, parts } of cut) {
+      const framed = opens && parts.some((part) => part.trim()) ? openers(middle) : [];
       const fragment = document.createDocumentFragment();
-      let group = null, inGroup = 0;
+      let group = null, shared;
       for (const part of parts) {
-        if (!part.trim()) { (group ?? fragment).append(document.createTextNode(part)); continue; }
-        if (!group || inGroup >= size) {
+        if (!part.trim()) { if (group) group.firstChild.data += part; else fragment.append(part); continue; }
+        const at = times[Math.min(seen++, times.length - 1)];
+        if (!group || at !== shared) { // words with the same moment appear as one group
           group = document.createElement('span');
+          group.append(document.createTextNode(''));
           fragment.append(group);
-          const step = Math.floor(seen / size);
-          group.animate([{ opacity: 0 }, { opacity: 1 }], { duration: TIME, delay: Math.min(step * STEP, SPREAD), easing: 'ease-out', fill: 'backwards' }).currentTime = elapsed;
-          inGroup = 0;
+          fade(group, at);
+          marks.push({ at, node: group });
+          for (const node of framed.splice(0)) fade(node, at);
+          shared = at;
         }
-        group.append(document.createTextNode(part));
-        inGroup++;
-        seen++;
+        group.firstChild.data += part;
       }
       middle.replaceWith(fragment);
     }
   }
+  // When each waiting word (and block) may appear: in order, after the ones already on their way.
+  function setPace(chunks, length, now) {
+    let waiting = 0, latest = -Infinity;
+    for (const { times = [] } of chunks) for (const at of times) if (at > now) waiting++; else latest = Math.max(latest, at);
+    const step = Math.min(paceOf(length), (latest === -Infinity ? WHOLE : LAG) / Math.max(1, waiting));
+    const size = Math.ceil(FRAME / step);
+    const first = Math.max(now, latest + step);
+    let place = 0;
+    for (const { run, times } of chunks) {
+      if (run) { if (run.start > now) run.start = first + place * step; continue; }
+      times.forEach((at, index) => { if (at > now) times[index] = first + Math.floor(place++ / size) * size * step; });
+    }
+  }
   function textFade(state, kids, now) {
     const was = state.lengths ?? [];
+    const waiting = state.chunks.length;
     kids.forEach((kid, index) => {
-      const length = kid.textContent.length;
-      if (index >= state.count) {
-        // A new block of text: its words come in one by one (other blocks come in whole, see below).
-        if (textual.has(kid.tagName) && length > 0 && length <= 700) (state.chunks ??= []).push({ index, from: 0, to: length, start: now });
-        return;
+      const text = kid.textContent;
+      const from = index >= state.count ? 0 : was[index] ?? text.length;
+      if (index >= state.count && !textual.has(kid.tagName)) { // code, a table: the block comes in as a whole
+        const run = { start: Infinity, delay: between(0, 90), duration: between(320, 520), dx: between(-4, 4), dy: between(6, 12), turn: between(-.3, .3) };
+        state.running.set(index, run);
+        state.chunks.push({ index, run });
+      } else if (text.length > from) {
+        const words = wordsIn(text.slice(from));
+        if (words) state.chunks.push({ index, from, to: text.length, times: Array(words).fill(Infinity) });
       }
-      const before = was[index] ?? length;
-      if (length > before && length - before <= 500) (state.chunks ??= []).push({ index, from: before, to: length, start: now });
     });
     state.lengths = lengthsOf(kids);
-    state.chunks = (state.chunks ?? []).filter((chunk) => now - chunk.start < FADE && chunk.index < kids.length);
-    for (const chunk of state.chunks) wrapRange(kids[chunk.index], chunk.from, chunk.to, now - chunk.start);
+    if (state.chunks.length > waiting) setPace(state.chunks, kids.reduce((sum, kid) => sum + wordsIn(kid.textContent), 0), now);
+    state.chunks = state.chunks.filter(({ index, run, times }) => index < kids.length && now < (run ? run.start : times.at(-1) + TIME));
+    for (const chunk of state.chunks) if (!chunk.run) wrapRange(kids[chunk.index], chunk, now, state.marks);
   }
 
   // The strip under a finished answer (copy, retry, branch, tokens and cost, time): the strip rises into place and its parts
@@ -121,6 +153,50 @@
     } else if (now - before < 420) node.animate(rise, { duration: 420, easing: settle }).currentTime = now - before;
   }
 
+  // The answer starts over (a progress note gives way to the next text): what comes now is new from its first word.
+  window.relayFadeAnew = (body) => {
+    const state = streams.get(body);
+    if (state) Object.assign(state, { count: 0, lengths: [], chunks: [], running: new Map(), target: 0 });
+  };
+
+  // An answer grows line by line with its words. Given its full new height at once, it would push what stands under it (the
+  // task list, the Thinking line) down in jumps, far ahead of the text that is still fading in.
+  const LEAD = 120, GLIDE = 80; // ms: a line opens just before its first word; how softly the height follows
+  window.relayHoldHeight = (body) => {
+    if (reduced.matches || document.hidden || body.hasAttribute('data-growing') || !log.contains(body)) return;
+    body.style.height = body.offsetHeight + 'px';
+    body.setAttribute('data-growing', '');
+  };
+  function releaseHeight(body) {
+    body.style.height = '';
+    body.removeAttribute('data-growing');
+  }
+  function growWith(body, state) {
+    if (!body.hasAttribute('data-growing')) return;
+    const top = body.getBoundingClientRect().top;
+    const bottomOf = (node) => node.getBoundingClientRect().bottom - top;
+    state.full = body.lastElementChild ? bottomOf(body.lastElementChild) : 0;
+    state.marks = state.marks.map(({ at, node }) => ({ at, bottom: Math.min(state.full, bottomOf(node)) })).sort((a, b) => a.at - b.at);
+    if (state.growing) return;
+    state.growing = true;
+    let shown = body.offsetHeight, last = performance.now();
+    const step = () => {
+      const now = performance.now();
+      if (!body.isConnected || reduced.matches) { state.growing = false; releaseHeight(body); return; }
+      while (state.marks.length && state.marks[0].at <= now + LEAD) state.target = Math.max(state.target ?? 0, state.marks.shift().bottom);
+      if (!state.marks.length) state.target = state.full;
+      // One slow frame is not made up for with a jump; when frames hardly come at all, there is no glide to keep.
+      const passed = now - last > 250 ? Infinity : Math.min(34, now - last);
+      shown += ((state.target || shown) - shown) * (1 - Math.exp(-passed / GLIDE));
+      last = now;
+      const done = !state.marks.length && Math.abs(state.full - shown) < .5;
+      if (done) { state.growing = false; releaseHeight(body); } else body.style.height = shown + 'px';
+      if (typeof syncChatScrollPosition === 'function') syncChatScrollPosition();
+      if (!done) requestAnimationFrame(step);
+    };
+    step();
+  }
+
   function blocksIn(body) {
     const kids = [...body.children];
     let state = streams.get(body);
@@ -129,17 +205,13 @@
       const live = Boolean(row?._live) && row.classList.contains('assistant'); // an answer that is arriving now: not one loaded from history, and not the user's own message
       state = { count: live ? 0 : kids.length, running: new Map(), lengths: live ? kids.map(() => 0) : lengthsOf(kids), chunks: [] };
       streams.set(body, state);
-      if (!live) return;
+      if (!live) { releaseHeight(body); return; }
     }
     const now = performance.now();
-    if (kids.length - state.count > 6) { state.count = kids.length; state.running.clear(); state.lengths = lengthsOf(kids); state.chunks = []; return; } // a whole answer at once: no wave
+    state.marks = [];
     textFade(state, kids, now);
     kids.forEach((kid, index) => {
-      let run = state.running.get(index);
-      if (!run && index >= state.count && !textual.has(kid.tagName)) {
-        run = { start: now, delay: between(0, 90), duration: between(320, 520), dx: between(-4, 4), dy: between(6, 12), turn: between(-.3, .3) };
-        state.running.set(index, run);
-      }
+      const run = state.running.get(index);
       if (!run) return;
       const elapsed = now - run.start;
       if (elapsed >= run.delay + run.duration) { state.running.delete(index); return; }
@@ -149,9 +221,11 @@
         { opacity: 1, transform: 'none' },
       ], { duration: run.duration, delay: run.delay, easing: settle, fill: 'backwards' });
       motion.currentTime = elapsed;
+      state.marks.push({ at: run.start, node: kid });
     });
     state.count = kids.length < state.count ? kids.length : Math.max(state.count, kids.length);
     if (kids.length < state.running.size) for (const index of [...state.running.keys()]) if (index >= kids.length) state.running.delete(index);
+    growWith(body, state);
   }
 
   // Soft mouse-wheel scrolling: a notch pushes the view along on a spring, so it glides and settles with a little
