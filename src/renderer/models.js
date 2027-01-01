@@ -67,6 +67,7 @@ const providerInfo = {
   siliconflow: { name: 'SiliconFlow', monogram: 'SF' },
   chutes: { name: 'Chutes AI', short: 'Chutes', monogram: 'Ch' },
   baseten: { name: 'Baseten', monogram: 'Bt' },
+  venice: { name: 'Venice AI', short: 'Venice', logo: '../../logos/venice.svg', mono: true },
   openrouter: { name: 'OpenRouter', logo: '../../logos/openrouter.svg' },
   custom: { name: 'Custom OpenAI-Compatible', short: 'Custom', icon: 'ph-plugs-connected' },
 };
@@ -223,6 +224,7 @@ const familyPatterns = [
   [/sonar/, 'perplexity'], [/\bphi-?\d/, 'microsoft'], [/\bnova\b/, 'amazon'], [/ernie/, 'baidu'], [/hunyuan/, 'tencent'], [/\bseed/, 'bytedance'],
   [/\bstep-?\d/, 'stepfun'], [/hermes/, 'nousresearch'], [/jamba/, 'ai21'],
   [/\bmimo\b|mimo-/, 'xiaomi'], [/\bflux\b|flux-/, 'black-forest-labs'], [/granite/, 'ibm'], [/\b(?:ling|ring)-\d/, 'inclusionai'], [/recraft/, 'recraft'],
+  [/\baion\b/, 'aion-labs'], [/\bamazon\b/, 'amazon'], [/\bmeta\b/, 'meta'], [/\bgoogle\b/, 'google'], [/\bmicrosoft\b/, 'microsoft'], [/\bcohere\b/, 'cohere'], [/\bperplexity\b/, 'perplexity'], [/\bdeepseek\b/, 'deepseek'], [/\bnvidia\b/, 'nvidia'], [/\bmistral\b/, 'mistralai'], [/\bmoonshot\b/, 'moonshotai'], [/\bzai\b|\bz-ai\b/, 'z-ai'], [/\balibaba\b/, 'alibaba'], [/\bnous\b/, 'nousresearch'], [/\bai21\b/, 'ai21'], [/\bupstage\b/, 'upstage'], [/\binflection\b/, 'inflection'], [/\bliquid\b/, 'liquid'], [/\bstepfun\b/, 'stepfun'], [/\bbytedance\b/, 'bytedance'], [/\btencent\b/, 'tencent'], [/\bbaidu\b/, 'baidu'],
 ];
 function logoFor(vendor, name) {
   const clean = String(vendor ?? '').replace(/^~/, '').toLowerCase();
@@ -244,6 +246,7 @@ function monogramMark(label, size) {
 }
 
 let openrouterInfo = {};
+let veniceInfo = {};
 let openrouterBalance = null;
 const openrouterView = { kind: 'text', price: 'all', sort: 'popular' };
 const kindLabels = { text: 'Text', image: 'Image', video: 'Video', audio: 'Audio' };
@@ -322,6 +325,13 @@ function modelDisplayFull(name, provider = 'local') {
     const known = logoFor(vendor, name);
     const detail = openrouterInfo[name];
     return { label: detail?.name || prettyRemote(name, vendor === 'deepseek'), logo: known?.logo ?? null, mono: known?.mono, vendor, monogram: !known && vendor ? vendor : null };
+  }
+  if (provider === 'venice') {
+    const vendor = name.includes('/') ? name.split('/')[0].replace(/^~/, '') : '';
+    const detail = veniceInfo[name];
+    const label = detail?.name || releaseName(provider, name) || prettyRemote(name);
+    const known = logoFor(vendor, name) ?? logoFor('', label);
+    return { label, logo: known?.logo ?? null, mono: known?.mono, vendor, monogram: !known ? (vendor || label) : null };
   }
   return { label: releaseName(provider, name) ?? prettyRemote(name), logo: info.logo, mono: info.mono, vendor: '' };
 }
@@ -544,7 +554,7 @@ let labelSlide = null;
 let activeModelAnim = null;
 let activeModelCleanup = null;
 let pendingLabelRedraw = false;
-let drawnLabel = { model: null, provider: null, tags: [], effortText: '', effortClass: '', effortIndex: -1, effortWidth: 0, html: '', totalWidth: 0 };
+let drawnLabel = { model: null, provider: null, tags: [], effortText: '', effortClass: '', effortIndex: -1, effortWidth: 0, html: '' };
 function clearActiveModelAnim() {
   const cleanup = activeModelCleanup;
   activeModelCleanup = null;
@@ -578,9 +588,9 @@ function drawPickerLabel() {
     pendingLabelRedraw = true;
     return;
   }
+  const oldTotalWidth = activeModel.getBoundingClientRect().width;
   clearActiveModelAnim();
   pendingLabelRedraw = false;
-  const before = activeModel.lastElementChild?.getBoundingClientRect().width ?? 0;
   const level = typeof currentReasoningLabel === 'function' ? currentReasoningLabel() : '';
   if (selectedModel && typeof currentReasoningLabel === 'function') {
     writeStore('relay.model.v1', { provider: selectedProvider, model: selectedModel, qualifier: level });
@@ -598,10 +608,10 @@ function drawPickerLabel() {
   const effortClass = effortNode?.className ?? '';
   const effortValue = typeof thinkingLevel !== 'undefined' && thinkingLevel && !thinkingLevel.disabled ? thinkingLevel.value : '';
   const effortIndex = typeof reasoningLevels !== 'undefined' && Array.isArray(reasoningLevels) ? reasoningLevels.indexOf(effortValue) : -1;
-  const newWidth = effortNode ? Math.ceil(effortNode.getBoundingClientRect().width) + 4 : 0;
+  const newWidth = effortNode ? effortNode.getBoundingClientRect().width : 0;
   const newHtml = activeModel.innerHTML;
-  const newTotalWidth = Math.ceil(activeModel.scrollWidth || activeModel.getBoundingClientRect().width) + 2;
-  drawnLabel = { model: selectedModel, provider: selectedProvider, tags: tags.map(tag => tag.dataset.tag), effortText, effortClass, effortIndex, effortWidth: newWidth, html: newHtml, totalWidth: newTotalWidth };
+  const newTotalWidth = activeModel.getBoundingClientRect().width;
+  drawnLabel = { model: selectedModel, provider: selectedProvider, tags: tags.map(tag => tag.dataset.tag), effortText, effortClass, effortIndex, effortWidth: newWidth, html: newHtml };
   const gridSwitching = Boolean(document.querySelector('.workspace[data-grid-switching]'));
   if (!prevLabel.model && selectedModel && !reducedMotion() && !gridSwitching) {
     // First model load on startup: reveal icon, model name, effort, and tags smoothly from the left.
@@ -612,7 +622,7 @@ function drawPickerLabel() {
   } else if (!sameModel && prevLabel.model && prevLabel.html && prevLabel.html !== newHtml && !reducedMotion() && !gridSwitching) {
     // Whole model label (icon + name + effort + tags) slides smoothly up/down together according to list order.
     const dir = modelListDirection(prevLabel.provider, prevLabel.model, selectedProvider, selectedModel);
-    const oldWidth = prevLabel.totalWidth || newTotalWidth;
+    const oldWidth = oldTotalWidth || newTotalWidth;
     const slot = document.createElement('span');
     slot.className = 'model-switch-slot';
     const oldWrap = document.createElement('span');
@@ -802,6 +812,13 @@ async function loadCatalog(provider, force = false) {
           if (modelMenu.matches(':popover-open')) void renderModelList();
         });
         void refreshOpenrouterBalance();
+      } else if (provider === 'venice') {
+        void providersApi.modelInfo('venice').catch(() => ({})).then((info) => {
+          veniceInfo = info;
+          if (selectedProvider === 'venice') updatePickerLabel();
+          if (typeof refreshDisplayedCosts === 'function') refreshDisplayedCosts();
+          if (modelMenu.matches(':popover-open')) void renderModelList();
+        });
       }
       return models;
     })
@@ -877,7 +894,7 @@ function modelRow(entry, index, shortcut, showSource, reorderable = false) {
   name.title = label === shortModelName(label) ? entry.model : label;
   const meta = document.createElement('span');
   meta.className = 'model-meta';
-  const detail = entry.provider === 'openrouter' ? openrouterInfo[entry.model] : null;
+  const detail = entry.provider === 'openrouter' ? openrouterInfo[entry.model] : entry.provider === 'venice' ? veniceInfo[entry.model] : null;
   if (detail && priceText(detail)) {
     item.title = priceTitle(detail) + (detail.kind === 'image' ? '\nClick to write images with this model; the chat model you select writes the prompt.' : '');
   }

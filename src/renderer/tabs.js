@@ -442,7 +442,7 @@
     if (kind === 'chat' || kind === 'code') {
       kind = 'code'; // one kind of session: it can work with files and commands
       const tab = model.add(kind, { conv: freshConversation(kind) });
-      if (!activate(tab.id)) model.remove(tab.id);
+      if (!activate(tab.id)) removeTab(tab);
       render();
       return;
     }
@@ -499,7 +499,7 @@
     if (!entry) return;
     setHome(false);
     const tab = addTab(entry.kind, Object.fromEntries(Object.entries(entry).filter(([key, value]) => key !== 'kind' && key !== 'n' && value !== undefined)));
-    if (!activate(tab.id)) model.remove(tab.id);
+    if (!activate(tab.id)) removeTab(tab);
     render();
   }
   const incognitoHasMessages = (tab) => Boolean(tab?.conv?.incognito && (tab.conv === currentConversation ? chatMessages.length || messages.length : tab.conv.chatMessages?.length || tab.conv.messages?.length));
@@ -509,6 +509,15 @@
     return window.relayConfirm(count === 1 ? 'Its messages will be discarded.' : 'Their messages will be discarded.',
       { title: count === 1 ? 'Close this incognito chat?' : `Close ${count} incognito chats?`, ok: 'Close', danger: true });
   }
+  function removeTab(tab) {
+    if (tab.kind === 'browser') {
+      keepChatBrowser(tab);
+      // A panel opened outside the tab bar can own an existing browser session.
+      void window.relayBrowserSession?.destroySession?.(tab.sessionId ?? tab.adoptSessionId ?? tab.id);
+    }
+    model.remove(tab.id);
+  }
+
   async function closeSide(id, side) {
     const tab = model.get(id);
     if (!tab) return;
@@ -518,7 +527,7 @@
     if (targets.some(incognitoHasMessages) && !await confirmCloseIncognito(targets)) return;
     for (const other of targets) {
       rememberClosed(other);
-      model.remove(other.id);
+      removeTab(other);
     }
     setHome(false);
     apply();
@@ -658,12 +667,8 @@
   function parkChatPanel(main, panel) {
     if (!panel || model.isMain(panel)) return;
     if (main?.conv && isPanelTabUsed(panel)) recordChatTool(main.conv, toolEntryFromTab(panel));
-    if (panel.kind === 'browser') {
-      keepChatBrowser(panel);
-      void window.relayBrowserSession?.destroySession?.(panel.id);
-    }
     if (collapsedPane === panel.id) collapsedPane = null;
-    model.remove(panel.id);
+    removeTab(panel);
   }
   async function openChatTool(entry) {
     if (!entry) return;
@@ -773,11 +778,9 @@
     setHome(false);
     rememberClosed(model.get(id));
     if (hostMain?.conv && isPanelTabUsed(closing)) recordChatTool(hostMain.conv, toolEntryFromTab(closing));
-    if (closing.kind === 'browser') keepChatBrowser(closing);
-    model.remove(id);
+    removeTab(closing);
     // Keep saved state for chat-owned documents so their icon in #chat-tools-bar reopens them with saved state.
     if (!hostMain && closing.kind === 'office' && !window.relayOffice?.doc(closing.docId)?.dirty) window.relayOffice?.forget(closing.docId);
-    if (closing.kind === 'browser') void window.relayBrowserSession?.destroySession?.(closing.id);
     if (!model.tabs.length) {
       const fresh = model.add('code', { conv: freshConversation('code') });
       model.setActive(fresh.id);
@@ -790,7 +793,7 @@
   async function closeOthers(id) {
     const targets = model.tabs.filter((tab) => tab.id !== id);
     if (targets.some(incognitoHasMessages) && !await confirmCloseIncognito(targets)) return;
-    for (const tab of targets) model.remove(tab.id);
+    for (const tab of targets) removeTab(tab);
     if (model.get(id)) model.setActive(id);
     apply();
     render();
@@ -847,7 +850,7 @@
       return;
     }
     // The side view on screen was closed: its tab goes with it.
-    model.remove(closedPanel.id);
+    removeTab(closedPanel);
     apply();
     render();
   }
@@ -877,7 +880,7 @@
       // A whiteboard beside the tab belongs to the chat that was in it: the board of the chat that is in it now takes its place.
       const board = model.membersOf(main).find((entry) => entry.kind === 'whiteboard');
       if (board?.ownerConvId && board.ownerConvId === previous?.id) {
-        model.remove(board.id);
+        removeTab(board);
         pairBoard(main, chatBoardTab(main));
         model.setActive(main.id);
         apply();
@@ -1868,7 +1871,7 @@
       return;
     }
     const tab = model.add(mode, { conv: conversation });
-    if (!activate(tab.id)) { model.remove(tab.id); render(); }
+    if (!activate(tab.id)) { removeTab(tab); render(); }
   }
 
   function setPinned(tab, pinned) {

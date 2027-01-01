@@ -2,7 +2,7 @@
   "expo": {
     "name": "Relay",
     "slug": "relay-mobile",
-    "version": "0.1.53",
+    "version": "0.1.54",
     "icon": "./icon.png",
     "backgroundColor": "#000000",
     "userInterfaceStyle": "dark",
@@ -12,7 +12,7 @@
       "backgroundColor": "#000000"
     },
     "android": {
-      "versionCode": 43,
+      "versionCode": 44,
       "backgroundColor": "#000000",
       "adaptiveIcon": {
         "foregroundImage": "./icon.png",

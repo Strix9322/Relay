@@ -310,7 +310,7 @@ window.relayRevealLimitBanner = () => {
 const balanceCache = new Map();
 async function showCreditsRing(provider, version) {
   const name = providerInfo[provider]?.name ?? provider;
-  const supported = ['deepseek', 'openrouter'].includes(provider);
+  const supported = ['deepseek', 'openrouter', 'venice'].includes(provider);
   let balance = null;
   if (supported) {
     const cached = balanceCache.get(provider);

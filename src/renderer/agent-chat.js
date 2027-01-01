@@ -52,6 +52,14 @@
     if (!panel || !current) { close(); return; }
     parts.title.textContent = current.title;
     parts.title.title = current.title;
+    const { model, provider } = current;
+    parts.mark.hidden = !model || !provider;
+    if (!parts.mark.hidden && parts.mark.dataset.model !== provider + ':' + model) {
+      parts.mark.dataset.model = provider + ':' + model;
+      parts.mark.replaceChildren(modelMark(model, provider, 17));
+      parts.mark.title = modelDisplay(model, provider).label;
+      parts.mark.setAttribute('aria-label', parts.mark.title);
+    }
     const stuck = parts.log.scrollHeight - parts.log.scrollTop - parts.log.clientHeight < 40;
     const opened = [...parts.log.querySelectorAll('.side-ask-question')].map((node) => node.hasAttribute('data-open'));
     const turns = [...(current.history ?? []), current];
@@ -72,8 +80,7 @@
     const current = agent();
     if (!panel || !current) return;
     const busy = running(current), stoppable = busy && !current.native;
-    parts.input.disabled = busy;
-    parts.input.placeholder = busy ? 'Working… you can write when it is done.' : 'Message this subagent';
+    parts.input.placeholder = busy ? 'Draft a reply…' : 'Message subagent…';
     parts.send.disabled = busy ? !stoppable : sending || !parts.input.value.trim();
     parts.send.title = stoppable ? 'Stop this subagent' : 'Send';
     parts.send.setAttribute('aria-label', parts.send.title);
@@ -114,13 +121,15 @@
     const log = el('div', { class: 'side-ask-log', 'aria-live': 'polite' });
     const error = el('div', { class: 'agent-chat-error', role: 'alert' });
     const input = el('textarea', { rows: '1', maxlength: '5000', 'aria-label': 'Message this subagent' });
+    const mark = el('span', { class: 'side-ask-model agent-model', role: 'img' });
+    const mic = window.relaySideWindows.microphone(input);
     const button = el('button', { type: 'button', class: 'icon-button send side-ask-send' });
     button.addEventListener('click', () => { if (running(agent())) void window.relayAI.stopSubagent(openId).catch(() => {}); else void send(); });
     input.addEventListener('input', sync);
     input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } });
-    panel = el('section', { class: 'side-ask agent-chat', 'aria-label': 'Subagent chat' }, el('header', {}, icon('ph-robot'), title, folder, shut), log, error, el('div', { class: 'side-ask-row' }, input, button));
-    panel.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); close(); } });
-    parts = { title, log, error, input, send: button };
+    panel = el('section', { class: 'side-ask agent-chat', 'aria-label': 'Subagent chat' }, el('header', {}, icon('ph-arrow-bend-up-left'), title, folder, shut), log, error, el('div', { class: 'side-ask-row' }, input, mark, mic, button));
+    panel.addEventListener('keydown', (event) => { if (event.key === 'Escape' && (!window.relayDictation || window.relayDictation.state() === 'idle')) { event.stopPropagation(); close(); } });
+    parts = { title, log, error, input, mark, send: button };
     window.relaySideWindows.add(panel, { order: 1, name: 'subagent chat', button: folder });
   }
 
@@ -132,7 +141,7 @@
     build();
     render();
     parts.log.scrollTop = parts.log.scrollHeight;
-    if (!parts.input.disabled) parts.input.focus();
+    if (!running(agent())) parts.input.focus();
   };
   window.refreshAgentChat = (id) => { if (panel && (!id || id === openId)) render(); };
   document.addEventListener('relay:conversation', close);

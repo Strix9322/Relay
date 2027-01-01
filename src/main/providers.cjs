@@ -240,6 +240,12 @@ const catalog = {
     include: /./, exclude: defaultExclude,
     reasoning: () => [],
   },
+  venice: {
+    name: 'Venice AI', base: 'https://api.venice.ai/api/v1/', console: 'https://venice.ai/settings/api',
+    include: /./, exclude: /embedding|tts|whisper|upscal|inpaint/i,
+    fallbackModels: ['zai-org-glm-5', 'llama-3.3-70b', 'qwen3-235b-a22b'],
+    reasoning: () => ['off', 'low', 'medium', 'high'],
+  },
   openrouter: {
     name: 'OpenRouter', base: 'https://openrouter.ai/api/v1/', console: 'https://openrouter.ai/keys',
     include: /./, exclude: /embedding/i, reasoning: () => ['off', 'low', 'medium', 'high'],
@@ -480,7 +486,7 @@ function createProviders(accounts) {
   function useCachedModels(id, cached, extra = []) {
     const models = new Map();
     for (const [model, capabilities] of cached.models) models.set(model, capabilities ?? undefined);
-    if (id === 'openrouter') modelInfoStore.set(id, new Map(cached.info ?? []));
+    if (id === 'openrouter' || id === 'venice') modelInfoStore.set(id, new Map(cached.info ?? []));
     modelWindows.set(id, new Map(cached.windows ?? []));
     for (const model of extra) if (!models.has(model)) models.set(model, undefined);
     modelCapabilities.set(id, models);
@@ -545,12 +551,18 @@ function createProviders(accounts) {
           if (listedWindow(entry)) {
             if (!modelWindows.has(id)) modelWindows.set(id, new Map());
             modelWindows.get(id).set(model, listedWindow(entry));
+          } else if (id === 'venice' && Number.isFinite(Number(entry.model_spec?.availableContextTokens)) && Number(entry.model_spec.availableContextTokens) > 0) {
+            if (!modelWindows.has(id)) modelWindows.set(id, new Map());
+            modelWindows.get(id).set(model, Number(entry.model_spec.availableContextTokens));
           }
           models.set(model, id === 'mistral' ? {
             images: entry.capabilities?.vision === true, tools: entry.capabilities?.function_calling === true,
           } : id === 'openrouter' ? {
             images: entry.architecture?.input_modalities?.includes('image') === true,
             tools: entry.supported_parameters?.includes('tools') === true,
+          } : id === 'venice' ? {
+            images: entry.model_spec?.capabilities?.supportsVision === true,
+            tools: entry.model_spec?.capabilities?.supportsFunctionCalling === true,
           } : undefined);
           if (id === 'openrouter') {
             const output = Array.isArray(entry.architecture?.output_modalities) ? entry.architecture.output_modalities : ['text'];
@@ -570,11 +582,41 @@ function createProviders(accounts) {
               // OpenRouter's own routers can answer with a picture but are chat models.
               kind: output.includes('video') ? 'video' : output.includes('image') && !model.startsWith('openrouter/') ? 'image' : output.includes('audio') && !output.includes('text') ? 'audio' : 'text',
             });
+          } else if (id === 'venice') {
+            const spec = entry.model_spec ?? {};
+            const caps = spec.capabilities ?? {};
+            const pricePerTok = (node) => {
+              const usd = typeof node === 'number' ? node : node?.usd;
+              return Number.isFinite(Number(usd)) && Number(usd) >= 0 ? Number(usd) / 1e6 : null;
+            };
+            const kind = entry.type === 'image' ? 'image' : entry.type === 'video' ? 'video' : entry.type === 'audio' ? 'audio' : 'text';
+            info.set(model, {
+              name: spec.name ? String(spec.name) : null,
+              prompt: pricePerTok(spec.pricing?.input),
+              completion: pricePerTok(spec.pricing?.output),
+              image: null,
+              imageOutput: null,
+              cacheRead: pricePerTok(spec.pricing?.cache_input ?? spec.pricing?.cache_read ?? spec.pricing?.cacheRead),
+              cacheWrite: pricePerTok(spec.pricing?.cache_write ?? spec.pricing?.cacheWrite),
+              context: nonnegative(spec.availableContextTokens),
+              output: [kind],
+              input: [
+                'text',
+                ...(caps.supportsVision ? ['image'] : []),
+                ...(caps.supportsAudioInput ? ['audio'] : []),
+                ...(caps.supportsVideoInput ? ['video'] : []),
+              ],
+              variable: false,
+              ...(Number.isFinite(Number(entry.created)) && { created: Number(entry.created) }),
+              kind,
+            });
           }
         }
         if (id === 'openrouter') {
           modelInfoStore.set(id, info);
           rememberPrices(data);
+        } else if (id === 'venice') {
+          modelInfoStore.set(id, info);
         }
         if (!overrideBase && models.size) writeModelCache(id, { at: Date.now(), models: [...models.entries()], info: [...info.entries()], windows: [...(modelWindows.get(id) ?? [])] });
       }
@@ -1005,8 +1047,8 @@ function createProviders(accounts) {
   }
 
   async function modelInfo(id) {
-    if (id !== 'openrouter') return {};
-    if (!modelInfoStore.has(id)) await list(id).catch(() => []);
+    if (id !== 'openrouter' && id !== 'venice') return {};
+    if (!modelInfoStore.has(id) || !modelInfoStore.get(id)?.size) await list(id).catch(() => []);
     return Object.fromEntries(modelInfoStore.get(id) ?? []);
   }
 
@@ -1132,6 +1174,21 @@ function createProviders(accounts) {
         const info = data.balance_infos?.[0];
         const amount = info ? Number(info.total_balance) : NaN;
         return { id, configured: true, balance: info ? `${info.total_balance} ${info.currency}` : null, amount: Number.isFinite(amount) ? amount : null, currency: info?.currency ?? null, available: data.is_available !== false };
+      }
+      if (id === 'venice') {
+        const response = await request(id, 'api_keys/rate_limits', key, AbortSignal.timeout(10000));
+        const data = (await response.json())?.data ?? {};
+        const balances = data.balances ?? {};
+        const usd = Number(balances.USD);
+        const diem = Number(balances.DIEM);
+        const hasUsd = Number.isFinite(usd);
+        const hasDiem = Number.isFinite(diem) && diem > 0;
+        const label = hasUsd ? `${usd.toFixed(2)} USD left` : hasDiem ? `${diem.toFixed(2)} DIEM` : null;
+        return {
+          id, configured: true, balance: label,
+          amount: hasUsd ? usd : null, currency: hasUsd ? 'USD' : null,
+          available: data.accessPermitted !== false,
+        };
       }
       if (id === 'openrouter') {
         // The money on the account: what was bought less what was used. A key may be refused this; then only the

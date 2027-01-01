@@ -84,8 +84,10 @@ window.relayBusyTime = (agents) => {
   const elapsed = (agent) => agent.startedAt ? (agent.finishedAt ?? Date.now()) - agent.startedAt : 0;
 
   // An event from the main process: the whole state of one helper (it replaces the earlier one with the same id).
+  const knownOwners = new Map();
   window.updateSubagent = (event, owner = currentConversation) => {
     if (!event?.id) return;
+    knownOwners.set(event.id, owner);
     const map = agentsOf(owner);
     const stats = statsOf(owner);
     const before = map.get(event.id);
@@ -107,7 +109,10 @@ window.relayBusyTime = (agents) => {
   // Messages sent from a helper's small chat: their events belong to the chat that helper is listed in.
   const expected = new Map();
   window.expectSubagent = (id, owner, text) => { if (owner) expected.set(id, { owner, text }); else expected.delete(id); };
-  window.relayAI?.onSubagent?.((event) => { const known = expected.get(event?.id); if (known) window.updateSubagent(event, known.owner); });
+  window.relayAI?.onSubagent?.((event) => {
+    const owner = expected.get(event?.id)?.owner ?? knownOwners.get(event?.id);
+    if (owner) window.updateSubagent(event, owner);
+  });
   window.showAgentsFor = (conversation) => { expanded.clear(); fullReport.clear(); rows.clear(); list.replaceChildren(); list.scrollTop = 0; render(); };
   // Helpers that are done stay in the list (also after the next message) until the user clears them.
   window.clearFinishedAgents = () => {};
@@ -300,6 +305,7 @@ window.relayBusyTime = (agents) => {
     const hasExpanded = !collapsed && agents.some((agent) => expanded.has(agent.id));
     dock.toggleAttribute('data-expanded', hasExpanded);
     syncExpandedWidth();
+    window.relaySideWindows?.place?.();
     // Done: a check at the right (a cross when none of them succeeded, a warning when some failed).
     const finished = agents.filter((agent) => agent.status === 'completed').length;
     const result = active.length ? null : el('i', { class: 'agents-result ' + (finished === agents.length ? 'ph-fill ph-check-circle' : finished ? 'ph-fill ph-warning-circle' : 'ph-fill ph-x-circle'), 'data-state': finished === agents.length ? 'ok' : finished ? 'part' : 'fail', title: finished === agents.length ? 'All subagents finished' : `${finished} of ${agents.length} finished`, 'aria-hidden': 'true' });

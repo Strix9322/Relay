@@ -26,7 +26,7 @@
 :root[data-light] .hljs-addition { color: hsl(124 77.8% 31%); background-color: color-mix(in srgb, hsl(141 70% 93.4%) 75%, var(--tone-paper)); }
 :root[data-light] .hljs-deletion { color: hsl(8 85% 43%); background-color: color-mix(in srgb, hsl(356 70% 88.2%) 75%, var(--tone-paper)); }
 /* styles.css */
-:root[data-light] { color-scheme: light; --titlebar: 44px; --frame-gap: 7px; --workspace-bg: color-mix(in srgb, var(--tone-ink) 2%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)); }
+:root[data-light] { color-scheme: light; --titlebar: 44px; --workspace-bg: color-mix(in srgb, var(--tone-ink) 2%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)); }
 :root[data-light] button { color: inherit; }
 :root[data-light] button:focus-visible, :root[data-light] input:focus-visible, :root[data-light] select:focus-visible { outline: 2px solid color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-light] .titlebar { border-bottom: 1px solid transparent; }
@@ -177,7 +177,7 @@
 :root[data-light] .favorite-toggle[aria-pressed='true'] { color: hsl(44 85% 31%); }
 :root[data-light] .favorite-toggle:hover { background: color-mix(in srgb, var(--tone-ink) 11%, var(--tone-paper)); color: hsl(44 85% 31%); }
 :root[data-light] .model-reasoning { border-top: 1px solid var(--line); }
-:root[data-light] .reasoning-list button { border: 1px solid var(--line-strong); background: transparent; }
+:root[data-light] .reasoning-list button { border: 1px solid var(--line-strong); background: var(--surface-2); }
 :root[data-light] .reasoning-list button:hover { background: var(--surface-hover); }
 :root[data-light] .reasoning-list button i { color: var(--text-muted); }
 :root[data-light] .reasoning-note { color: var(--text-muted); }
@@ -1163,6 +1163,13 @@
 :root[data-light] .secret-note.secret-error { color: hsl(7 70.3% 43%); }
 :root[data-light] .question-head > .ph-lock-key { color: var(--text-muted); }
 :root[data-light] #settings-github { border: 0; }
+:root[data-light] .safeguard-card .question-head > .ph-shield-warning { color: var(--text-muted); }
+:root[data-light] .safeguard-card .secret-note a { color: inherit; }
+:root[data-light] .safeguard-card .secret-note a:hover { color: var(--text); }
+:root[data-light] .safeguard-category { color: var(--text-muted); }
+:root[data-light] .safeguard-details { color: var(--text-muted); }
+:root[data-light] .safeguard-details > summary:hover { color: var(--text); }
+:root[data-light] .safeguard-meta { color: var(--text-muted); }
 :root[data-light] .settings-dialog .settings-nav h2 { color: var(--text-muted); }
 :root[data-light] .settings-dialog .settings-content { background: transparent; }
 :root[data-light] .settings-dialog .settings-content > .settings-top { border: 0; background: none; }
@@ -1837,7 +1844,7 @@
 :root[data-palette] .hljs-addition { color: rgb(175 245 180); background-color: color-mix(in srgb, rgb(3 58 22) 55%, var(--tone-paper)); }
 :root[data-palette] .hljs-deletion { color: rgb(255 220 215); background-color: color-mix(in srgb, rgb(103 6 12) 55%, var(--tone-paper)); }
 /* styles.css, dark palettes */
-:root[data-palette] { color-scheme: dark; --titlebar: 44px; --frame-gap: 7px; --workspace-bg: color-mix(in srgb, var(--tone-ink) 2%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)); }
+:root[data-palette] { color-scheme: dark; --titlebar: 44px; --workspace-bg: color-mix(in srgb, var(--tone-ink) 2%, var(--tone-paper)); color: color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); background: color-mix(in srgb, var(--tone-ink) 0%, var(--tone-paper)); }
 :root[data-palette] button { color: inherit; }
 :root[data-palette] button:focus-visible, :root[data-palette] input:focus-visible, :root[data-palette] select:focus-visible { outline: 2px solid color-mix(in srgb, var(--tone-ink) 100%, var(--tone-paper)); }
 :root[data-palette] .titlebar { border-bottom: 1px solid transparent; }
@@ -1988,7 +1995,7 @@
 :root[data-palette] .favorite-toggle[aria-pressed='true'] { color: rgb(255 211 92); }
 :root[data-palette] .favorite-toggle:hover { background: color-mix(in srgb, var(--tone-ink) 11%, var(--tone-paper)); color: rgb(255 211 92); }
 :root[data-palette] .model-reasoning { border-top: 1px solid var(--line); }
-:root[data-palette] .reasoning-list button { border: 1px solid var(--line-strong); background: transparent; }
+:root[data-palette] .reasoning-list button { border: 1px solid var(--line-strong); background: var(--surface-2); }
 :root[data-palette] .reasoning-list button:hover { background: var(--surface-hover); }
 :root[data-palette] .reasoning-list button i { color: var(--text-muted); }
 :root[data-palette] .reasoning-note { color: var(--text-muted); }
@@ -2974,6 +2981,13 @@
 :root[data-palette] .secret-note.secret-error { color: rgb(229 120 106); }
 :root[data-palette] .question-head > .ph-lock-key { color: var(--text-muted); }
 :root[data-palette] #settings-github { border: 0; }
+:root[data-palette] .safeguard-card .question-head > .ph-shield-warning { color: var(--text-muted); }
+:root[data-palette] .safeguard-card .secret-note a { color: inherit; }
+:root[data-palette] .safeguard-card .secret-note a:hover { color: var(--text); }
+:root[data-palette] .safeguard-category { color: var(--text-muted); }
+:root[data-palette] .safeguard-details { color: var(--text-muted); }
+:root[data-palette] .safeguard-details > summary:hover { color: var(--text); }
+:root[data-palette] .safeguard-meta { color: var(--text-muted); }
 :root[data-palette] .settings-dialog .settings-nav h2 { color: var(--text-muted); }
 :root[data-palette] .settings-dialog .settings-content { background: transparent; }
 :root[data-palette] .settings-dialog .settings-content > .settings-top { border: 0; background: none; }

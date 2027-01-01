@@ -213,14 +213,15 @@
     glide.frame = requestAnimationFrame(step);
   }, { passive: false });
 
+  let bodyFrame = 0;
+  const pendingBodies = new Set();
   new MutationObserver((records) => {
     if (reduced.matches || document.hidden) return;
     const added = [];
-    const bodies = new Set();
     for (const record of records) {
       if (record.target === log) {
         for (const node of record.addedNodes) if (node.nodeType === 1 && node.classList.contains('chat-message')) added.push(node);
-      } else if (record.target.classList?.contains('message-body')) bodies.add(record.target);
+      } else if (record.target.classList?.contains('message-body')) pendingBodies.add(record.target);
       else if (record.addedNodes.length) {
         const row = record.target.closest?.('.chat-message');
         if (!row?._live || !row.classList.contains('assistant')) continue; // only under an answer that arrived just now
@@ -233,7 +234,14 @@
       }
     }
     if (added.length && added.length <= 2) added.forEach(messageIn);
-    bodies.forEach(blocksIn);
+    if (pendingBodies.size && !bodyFrame) {
+      bodyFrame = requestAnimationFrame(() => {
+        bodyFrame = 0;
+        const batch = [...pendingBodies];
+        pendingBodies.clear();
+        batch.forEach(blocksIn);
+      });
+    }
   }).observe(log, { childList: true, subtree: true });
 })();
 
@@ -463,7 +471,7 @@
   const on = (el) => el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-pressed') === 'true';
   function discover() {
     for (const host of document.querySelectorAll('[role="tablist"], [role="radiogroup"]')) {
-      if (handled.has(host) || host.classList.contains('glide-on') || host.id === 'tab-strip' || !host.offsetWidth) continue;
+      if (handled.has(host) || host.classList.contains('glide-on') || host.id === 'tab-strip' || host.id === 'reasoning-list' || !host.offsetWidth) continue;
       const items = [...host.querySelectorAll('[role="tab"], [role="radio"], :scope > button')];
       const active = items.find(on);
       if (!active) continue;
@@ -477,9 +485,17 @@
     }
   }
   let queued = 0;
-  const schedule = () => { if (!queued) queued = setTimeout(() => { queued = 0; discover(); }, 120); };
+  const schedule = () => { if (!queued) queued = setTimeout(() => { queued = 0; discover(); }, 250); };
   const chat = document.getElementById('chat-log');
-  new MutationObserver((records) => { if (records.some((r) => !(chat && chat.contains(r.target)))) schedule(); }).observe(document.body, { childList: true, subtree: true });
+  new MutationObserver((records) => {
+    if (queued) return;
+    for (let i = 0; i < records.length; i++) {
+      const target = records[i].target;
+      if (chat && (target === chat || chat.contains(target))) continue;
+      schedule();
+      break;
+    }
+  }).observe(document.body, { childList: true, subtree: true });
   schedule();
 })();
 

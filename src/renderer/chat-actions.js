@@ -80,6 +80,12 @@ function messageCost(usage) {
   const { provider, model } = usage;
   if (!provider || !model || provider === 'local' || (usage.partial && !usage.input && !usage.output)) return null;
   const [input, cached, cacheWrite, output] = usageTokenCounts(usage);
+  if (provider === 'venice' && typeof veniceInfo !== 'undefined') {
+    const info = veniceInfo[model];
+    if (info && Number.isFinite(info.prompt) && Number.isFinite(info.completion)) {
+      return input * info.prompt + cached * (info.cacheRead ?? info.prompt) + cacheWrite * (info.cacheWrite ?? info.prompt) + output * info.completion;
+    }
+  }
   return usageCosts({ provider, model, input, cached, cacheWrite, output }, usageRates, referencePrices)?.reduce((total, cost) => total + cost, 0) ?? null;
 }
 
@@ -357,7 +363,8 @@ setInterval(readModelManifest, 60 * 60 * 1000);
 // The size of a model's context window when a reply did not come with it, in T3 Code's order: what the provider or the
 // model list says, else what an earlier reply of this model reported (any chat). Nothing is guessed from a name.
 function knownContextWindow(provider, model) {
-  const listed = provider === 'openrouter' && typeof openrouterInfo !== 'undefined' ? openrouterInfo[model]?.context : null;
+  const listed = provider === 'openrouter' && typeof openrouterInfo !== 'undefined' ? openrouterInfo[model]?.context
+    : provider === 'venice' && typeof veniceInfo !== 'undefined' ? veniceInfo[model]?.context : null;
   if (listed) return listed;
   const id = String(model ?? '').replace(/\[[^\]]*\]$/, '').replace(/-\d{8}$/, '');
   const entry = modelManifest?.providers?.[provider]?.find((item) => item.id === id || item.aliases?.includes(id));

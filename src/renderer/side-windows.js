@@ -32,7 +32,9 @@
       base = area.bottom - bar.getBoundingClientRect().top + dock + 8;
     }
     for (const panel of list) { panel.style.width = width + 'px'; panel.style.right = right + 'px'; }
-    // Only cards in the windows' own strip give way to them.
+    // Only cards in the windows' own strip give way to them. Always clear stale minHeight first so a
+    // collapsed subagents dock never stays stretched to its previous open height.
+    for (const card of cards?.children ?? []) card.style.minHeight = '';
     const under = Boolean(cards) && cards.getBoundingClientRect().left < area.right - right - 1;
     const shown = under ? [...cards.children].filter((card) => card.offsetHeight) : [];
     // A window stops where the cards above would no longer be usable: a folded dock keeps its line, the others a few rows.
@@ -69,7 +71,7 @@
   const resized = new ResizeObserver(later);
   resized.observe(host);
   resized.observe(bar);
-  if (cards) new MutationObserver(later).observe(cards, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  if (cards) new MutationObserver(later).observe(cards, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'data-collapsed', 'data-expanded'] });
 
   function mark(panel, folded) {
     const entry = open.get(panel);
@@ -110,7 +112,33 @@
     follow();
   }
 
+  let activeMic;
+  document.addEventListener('relay:dictation', ({ detail }) => {
+    activeMic?.classList.toggle('recording', detail === 'recording');
+    activeMic?.classList.toggle('working', detail === 'working');
+    if (detail === 'idle') activeMic = null;
+  });
+
   window.relaySideWindows = {
+    microphone(input) {
+      const mic = document.createElement('button');
+      mic.type = 'button';
+      mic.className = 'icon-button side-ask-mic';
+      mic.title = 'Dictate';
+      mic.setAttribute('aria-label', mic.title);
+      mic.innerHTML = '<i class="ph ph-microphone" aria-hidden="true"></i>';
+      mic.hidden = !window.relayDictation;
+      mic.addEventListener('click', () => {
+        if (window.relayDictation.state() === 'idle') activeMic = mic;
+        window.relayDictation.toggle((heard) => {
+          if (!input.isConnected) return;
+          input.value = [input.value.trimEnd(), heard].filter(Boolean).join(' ').slice(0, input.maxLength);
+          input.dispatchEvent(new Event('input'));
+          input.focus();
+        });
+      });
+      return mic;
+    },
     add(panel, { order, name, button, folded = false }) {
       open.set(panel, { order, name, fold: button, folding: null, stop: null });
       mark(panel, folded);

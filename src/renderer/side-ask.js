@@ -264,13 +264,7 @@
     const pick = button('icon-button side-ask-model', '', 'Choose model', openModels);
     pick.setAttribute('aria-haspopup', 'dialog');
     pick.setAttribute('aria-controls', 'model-menu');
-    const mic = button('icon-button side-ask-mic', 'ph ph-microphone', 'Dictate', () => window.relayDictation?.toggle((heard) => {
-      if (!input.isConnected) return;
-      input.value = [input.value.trimEnd(), heard].filter(Boolean).join(' ');
-      sync();
-      input.focus();
-    }));
-    mic.hidden = !window.relayDictation;
+    const mic = window.relaySideWindows.microphone(input);
     const send = button('icon-button send side-ask-send', 'ph ph-arrow-up', 'Ask', () => { if (running) stop(); else void ask(); });
     const folder = button('icon-button side-ask-fold', 'ph ph-caret-down', 'Fold down', () => fold());
     quote.addEventListener('click', () => fold());
@@ -278,7 +272,7 @@
       el('header', '', icon('ph ph-arrow-bend-up-left'), quote, folder, button('icon-button', 'ph ph-x', 'Close', close)),
       log, el('ul', 'side-ask-files'), el('div', 'side-ask-row', picker, add, input, pick, mic, send));
     panel.setAttribute('aria-label', 'Quick question');
-    parts = { log, input, model: pick, fold: folder, files: panel.querySelector(':scope > .side-ask-files'), send, mic, progress: null };
+    parts = { log, input, model: pick, fold: folder, files: panel.querySelector(':scope > .side-ask-files'), send, progress: null };
     input.addEventListener('input', () => { sync(); state.draft = input.value; save(); });
     input.value = state.draft ?? '';
     input.addEventListener('keydown', (event) => {
@@ -311,10 +305,6 @@
   }
 
   window.relayAI.onSideAskProgress((id, event) => parts?.progress?.(id, event));
-  document.addEventListener('relay:dictation', (event) => {
-    parts?.mic.classList.toggle('recording', event.detail === 'recording');
-    parts?.mic.classList.toggle('working', event.detail === 'working');
-  });
   modelPicker.addEventListener('change', showModel);
   document.addEventListener('relay:conversation', restore);
   setTimeout(restore, 0); // the chat that is already on screen

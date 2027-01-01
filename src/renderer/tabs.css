@@ -39,7 +39,7 @@
 .tab[data-dragging] { opacity: .35; }
 
 /* While a tab is dragged this lies over the page; the drop zone shows once the tab is pulled into it: let go to open the tab beside. */
-#tab-drop { position: fixed; inset: var(--titlebar, 44px) var(--frame-gap, 7px) var(--frame-gap, 7px); z-index: 140; display: none; }
+#tab-drop { position: fixed; inset: var(--titlebar, 44px) 0 0; z-index: 140; display: none; }
 body[data-tab-drag] #tab-drop { display: block; }
 #tab-drop .tab-drop-hint { position: absolute; top: 10px; right: 10px; bottom: 10px; width: calc(50% - 15px); display: grid; place-items: center; padding: 20px; border: 2px dashed var(--success); border-radius: 14px; background: color-mix(in srgb, var(--success) 9%, transparent); color: #fff; font-size: 14px; text-align: center; pointer-events: none; }
 #tab-drop:not([data-over='true']) .tab-drop-hint { visibility: hidden; }
@@ -117,7 +117,7 @@ body .workspace:has(> #split-panel-toggle:not([hidden])) > main:not([data-split-
 .titlebar-content > .titlebar-spacer ~ .icon-button { width: 33px; height: 31px; }
 
 /* Home: the squares button. Search on top, projects on the left, recent sessions on the right. */
-#home-view { position: fixed; inset: var(--titlebar, 44px) var(--frame-gap, 7px) var(--frame-gap, 7px); z-index: 120; overflow: auto; border-radius: 12px; background: var(--workspace-bg, #0d0d0d); color: #e4e4e7; }
+#home-view { position: fixed; inset: var(--titlebar, 44px) 0 0; z-index: 120; overflow: auto; background: var(--workspace-bg, #0d0d0d); color: #e4e4e7; }
 #home-view[hidden] { display: none; }
 body[data-home] .of-menu { display: none !important; }
 body[data-home] .office-panel { pointer-events: none; }

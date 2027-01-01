@@ -27,7 +27,7 @@ const { apps: connectorApps, createAppConnectors } = require('./app-connectors.c
 const { createConnectorIcons, createSiteIcons, iconKey } = require('./connector-icons.cjs');
 const { codexApps, codexHome } = require('./connectors.cjs');
 const { readClaudeMemory, readAppMemory, memoryPointer, isMemoryFile } = require('./claude-memory.cjs');
-const { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, runToolWorker, createDelegator, messageTool, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
+const { activityForTool, createSubagentScheduler, createSubagentTurn, delegationGuidance, delegationTool, runToolWorker, createDelegator, messageTool, progressTool, waitTool, workerBuild, workerFiles, workerInstructions, workerWeb } = require('./subagents.cjs');
 // Claude Code, Codex, Antigravity and Grok work with files and the web through their own tools (as in T3 Code). Relay's
 // versions are only for models without a harness; theirs are shown in Relay through their events and permission requests.
 const harnessTools = (names) => names.filter((name) => ![...workerFiles, ...workerWeb, ...workerBuild].includes(name));
@@ -700,6 +700,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
   const scheduleSubagent = createSubagentScheduler();
   const helperMemory = new Map();  // helpers that reported, so a later reply can write to them again
   const delegations = new Set();   // the helpers of running replies, so the page can stop one of them
+  const liveHelperControllers = new Set();   // subagents outlive a superseded/finished parent turn until stopped or window closed
   const busyHelpers = new Set();   // helpers being written to, by a reply or from their own small chat
   // The user writes to a helper from its small chat. No reply is running for this, so there is nothing to approve
   // actions in: the helper reads and searches only.
@@ -795,6 +796,17 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
     if (!agentContext) return { error: 'No Relay turn is active.' };
     if (name === delegationTool.function.name) return agentContext.delegation?.delegate(args) ?? { error: 'Delegation is unavailable.' };
     if (name === waitTool.function.name) return agentContext.delegation?.next(args?.all === true) ?? { error: 'Delegation is unavailable.' };
+    if (name === progressTool.function.name) {
+      const own = agentContext.delegation?.read(args) ?? { subagents: [] };
+      if (own.subagents?.length) return own;
+      // Fallback: inspect subagents still running from earlier turns in this window.
+      const found = [];
+      for (const turn of delegations) {
+        const snap = turn.read?.(args);
+        if (snap?.subagents?.length) found.push(...snap.subagents);
+      }
+      return found.length ? { subagents: found } : own;
+    }
     if (name === messageTool.function.name) return agentContext.delegation?.message(args) ?? { error: 'Delegation is unavailable.' };
     if (mcpToolDefinitions.some(tool => tool.name === name)) {
       if (!agentContext.mcpTurnId || mcpTurnId !== agentContext.mcpTurnId) return { error: 'MCP tools are unavailable for this turn.' };
@@ -1652,8 +1664,14 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       const canBuild = Boolean(workspace) && ['auto', 'review'].includes(live.commandMode);
       const buildNames = canBuild ? [...readNames, ...workerBuild.filter((name) => name !== 'run_command' || commandsEnabled)] : readNames;
       const toolsOf = (names) => toolsFor(names === buildNames && canBuild ? 'auto' : workerMode, { commandMode: names === buildNames && canBuild ? 'auto' : workerMode }).filter(tool => names.includes(tool.function.name));
+      const helperController = new AbortController();
+      liveHelperControllers.add(helperController);
       const turnHelpers = createSubagentTurn({
-        schedule: scheduleSubagent, memory: helperMemory, busy: busyHelpers, signal, emit: subagent => report({ subagent }),
+        schedule: scheduleSubagent, memory: helperMemory, busy: busyHelpers, signal: helperController.signal,
+        emit: (subagent) => {
+          if (!signal.aborted) report({ subagent });
+          else if (!contents.isDestroyed()) contents.send('ai:subagent:update', subagent);
+        },
         // What a helper cost, in dollars: the user's own rates first, else the OpenRouter price list (when OpenRouter is set up).
         async price({ provider: from, model: name, input, output, cached, cacheWrite }) {
           if (!from || !name) return null;
@@ -1666,7 +1684,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
           const costs = usageCosts({ provider: from, model: name, input: fresh, cached: read, cacheWrite: write, output: out }, manual, list);
           return costs ? costs.reduce((all, value) => all + value, 0) : null;
         },
-        async run(task, workerSignal, update, meta) {
+        async run(task, workerSignal, update, meta, onText) {
           const isBuild = task.role === 'build';
           const textOnly = task.role === 'answer';
           const subagentAuto = isBuild && (live.mode === 'auto' || live.commandMode === 'auto');
@@ -1678,7 +1696,10 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
             const rel = path.isAbsolute(filePath) ? path.relative(workspace.root, filePath) : filePath;
             if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return;
             const norm = rel.replace(/\\/g, '/');
-            changed.set(norm, created ? 'created' : changed.get(norm) ?? 'updated');
+            const prev = changed.get(norm);
+            const next = created ? 'created' : prev ?? 'updated';
+            changed.set(norm, next);
+            if (prev !== next) meta({ files: [...changed.entries()].slice(0, 60).map(([file, status]) => ({ path: file, status })) });
           };
           const allowWorkerCliTool = async (rawName, input) => {
             if (textOnly) return false;
@@ -1707,7 +1728,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
               if (subagentAuto) return true;
               if (isBuild && live.commandMode === 'review') {
                 return approve(id, { title: 'Approve command', subject: workspace?.root ?? 'workspace',
-                  description: 'Allow subagent to run this command?', preview: command }, signal);
+                  description: 'Allow subagent to run this command?', preview: command }, workerSignal);
               }
               return Boolean(workspace) && isSafeCommand(command);
             }
@@ -1715,7 +1736,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
             return false;
           };
           const context = isBuild
-            ? { mode: 'auto', commandMode: subagentAuto ? 'auto' : live.commandMode, workspace, getWorkspace, search, signal: workerSignal, webPolicy, approve: (action) => (subagentAuto ? Promise.resolve(true) : approve(id, action, signal)), report() {} }
+            ? { mode: 'auto', commandMode: subagentAuto ? 'auto' : live.commandMode, workspace, getWorkspace, search, signal: workerSignal, webPolicy, approve: (action) => (subagentAuto ? Promise.resolve(true) : approve(id, action, workerSignal)), report() {} }
             : { mode: workerMode, workspace, getWorkspace, search, signal: workerSignal, webPolicy, report() {} };
           const invoke = async (name, args) => {
             workerSignal.throwIfAborted();
@@ -1747,7 +1768,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
             }
             return { ...result, files };
           };
-          if (target.stream) return withFiles(await runToolWorker({ model: target.model, think: target.think, task, signal: workerSignal, stream: target.stream, tools: toolsOf(names), invoke, cleanAnswer: finalAnswer, local: target.provider === 'local' }));
+          if (target.stream) return withFiles(await runToolWorker({ model: target.model, think: target.think, task, signal: workerSignal, stream: target.stream, tools: toolsOf(names), invoke, cleanAnswer: finalAnswer, onPart: ({ text }) => { if (text) onText?.(text); }, local: target.provider === 'local' }));
           const workerId = randomUUID();
           workerContexts.set(workerId, invoke);
           try {
@@ -1762,7 +1783,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
               decide: (toolName, input) => allowWorkerCliTool(toolName, input),
               messages: [...(task.thread ?? []).filter((entry) => ['user', 'assistant'].includes(entry.role) && !entry.tool_calls), { role: 'user', content: task.brief }],
               relayInstructions: workerInstructions(task.role),
-              progress: () => update('Writing findings'),
+              progress: (chunk) => { update('Writing findings'); if (typeof chunk === 'string' && chunk) onText?.(chunk); },
               report(action) {
                 if (action?.actualModel) meta({ model: String(action.actualModel).split('[')[0], usageModel: String(action.actualModel).split('[')[0], provider: target.provider });
                 if (action?.label) update(action.label);
@@ -2132,7 +2153,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
         return true;
       });
       if (mcp.enabled) offered.push(...mcpToolDefinitions.map(tool => ({ type: 'function', function: tool })));
-      if (delegation) offered.push(delegationTool, waitTool, messageTool);
+      if (delegation) offered.push(delegationTool, waitTool, progressTool, messageTool);
       if (connectorList.length) offered.push(connectorKit.connectorTool(connectorList));
       const { tools: shown } = applyGroups(offered, loadedGroups, lazyEarly);
       if (activeConnectorSpecs.length) {
@@ -2406,7 +2427,7 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
       const parallelReads = new Set(['read_file', 'list_files', 'find_files', 'search_files', 'view_image', 'search_web', 'fetch_url']);
       const isLiveTool = (name) => name === computerTool[0]
         || /^(?:browser_|vm_|office_|doc_|sheet_|slide_|design3d_|whiteboard_)/.test(name)
-        || ['update_tasks', waitTool.function.name, messageTool.function.name, 'run_command', 'start_process', 'stop_process', 'process_output', 'list_processes', 'ask_user', 'request_github_token', 'relay_panel', 'mcp_call_tool', 'use_connector'].includes(name);
+        || ['update_tasks', waitTool.function.name, progressTool.function.name, messageTool.function.name, 'run_command', 'start_process', 'stop_process', 'process_output', 'list_processes', 'ask_user', 'request_github_token', 'relay_panel', 'mcp_call_tool', 'use_connector'].includes(name);
       const roundCallSig = (list) => list.map((call) => {
         const n = call?.function?.name ?? '';
         const a = call?.function?.arguments && typeof call.function.arguments === 'object' ? { ...call.function.arguments } : {};
@@ -2661,6 +2682,16 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
             const toolStarted = Date.now();
             const outcome = delegation && name === delegationTool.function.name ? await delegation.delegate(call.function.arguments)
               : delegation && name === waitTool.function.name ? await delegation.next(call.function.arguments?.all === true)
+              : delegation && name === progressTool.function.name ? (() => {
+                const own = delegation.read(call.function.arguments);
+                if (own?.subagents?.length) return own;
+                const found = [];
+                for (const turn of delegations) {
+                  const snap = turn.read?.(call.function.arguments);
+                  if (snap?.subagents?.length) found.push(...snap.subagents);
+                }
+                return found.length ? { subagents: found } : own;
+              })()
               : delegation && name === messageTool.function.name ? await delegation.message(call.function.arguments)
               : connectors && projectConnectors.bySanitizedName.has(name)
               ? await connectors.executeToolCall(projectConnectors.bySanitizedName.get(name), call.function.arguments, { provider, model, cwd: projectRootForConnectors, approve: context.approve, report, signal })
@@ -2810,6 +2841,8 @@ function attachAI(contents, pagePath, { getWorkspace, search, browser, changes, 
 
   function cancelAll() {
     for (const { controller } of active.values()) controller.abort();
+    for (const controller of liveHelperControllers) controller.abort();
+    liveHelperControllers.clear();
     for (const token of [...windowWakeTokens]) {
       windowWakeTokens.delete(token);
       releaseWakeLock(token);

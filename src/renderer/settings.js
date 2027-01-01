@@ -693,6 +693,7 @@ const providerBlurbs = {
   siliconflow: 'SiliconFlow (Global & China) open models.',
   chutes: 'Chutes AI serverless open models.',
   baseten: 'Baseten model APIs.',
+  venice: 'Private zero-data-retention models via Venice AI.',
   openrouter: 'Hundreds of models from every vendor with one key.',
   custom: 'Any OpenAI-compatible API, proxy, Azure, LM Studio, or vLLM.',
 };

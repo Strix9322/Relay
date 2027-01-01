@@ -20,6 +20,7 @@ let scrollFrame;
 let followChatBottom = true;
 let previousChatScrollTop = 0;
 const chatGlide = { position: 0, last: 0 };
+const reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)');
 let latestScroll = 0; // the frame of the arrow's glide to the newest message, while it runs
 
 function syncChatScrollPosition() {
@@ -32,7 +33,7 @@ function syncChatScrollPosition() {
       // just opened) or reduced motion still goes there at once. The pace is by time, so screens of any refresh rate
       // glide alike, and the position is kept as a fraction because the browser rounds what it is given.
       const gap = chatLog.scrollHeight - chatLog.clientHeight - chatLog.scrollTop;
-      if (gap > 700 || gap < 2 || document.documentElement.hasAttribute('data-panel-sliding') || matchMedia('(prefers-reduced-motion: reduce)').matches) { chatLog.scrollTop = chatLog.scrollHeight; chatGlide.last = 0; }
+      if (gap > 700 || gap < 2 || document.documentElement.hasAttribute('data-panel-sliding') || reducedMotionQuery.matches) { chatLog.scrollTop = chatLog.scrollHeight; chatGlide.last = 0; }
       else {
         if (!chatGlide.last || Math.abs(chatLog.scrollTop - chatGlide.position) > 3) chatGlide.position = chatLog.scrollTop;
         const frames = chatGlide.last ? Math.min(4, (time - chatGlide.last) / (1000 / 60)) : 1;
@@ -240,11 +241,10 @@ new ResizeObserver(() => {
 let rememberTimer = 0;
 new MutationObserver(() => {
   syncChatScrollPosition();
-  if (keepView.guard) return;
-  clearTimeout(rememberTimer);
-  rememberTimer = setTimeout(() => { if (!keepView.guard) rememberView(); }, 200);
+  if (keepView.guard || rememberTimer) return;
+  rememberTimer = setTimeout(() => { rememberTimer = 0; if (!keepView.guard) rememberView(); }, 350);
 }).observe(chatLog, {
-  childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open'],
+  childList: true, subtree: true, characterData: false, attributes: true, attributeFilter: ['hidden', 'open'],
 });
 const chatStatus = document.getElementById('chat-status');
 const sendMessage = document.getElementById('send-message');
@@ -673,11 +673,20 @@ async function hydrateImages(history) {
   if (!missing.length) return;
   const db = await openImageDatabase();
   await Promise.all(missing.map(async message => {
-    message.images = await Promise.all(message.imageIds.map(async id => {
+    const keptIds = [];
+    const found = [];
+    for (const id of message.imageIds) {
       const data = await readHistoryImage(db, id);
-      if (!data) throw new Error('The saved attachment is missing from local storage.');
-      return data;
-    }));
+      if (!data) continue;
+      keptIds.push(id);
+      found.push(data);
+    }
+    if (keptIds.length !== message.imageIds.length) {
+      if (keptIds.length) message.imageIds = keptIds;
+      else delete message.imageIds;
+    }
+    if (found.length) message.images = found;
+    else delete message.images;
   }));
 }
 
@@ -1793,14 +1802,29 @@ function thinkingBlock(turn, title) {
     const text = document.createElement('div');
     text.className = 'thinking-text';
     text.dataset.follow = '1';
-    text.addEventListener('scroll', () => {
-      text.dataset.follow = (text.scrollHeight - text.scrollTop - text.clientHeight <= 24) ? '1' : '0';
-    }, { passive: true });
+    let lastThinkingTop = 0;
+    const stopFollow = () => { text.dataset.follow = '0'; };
     text.addEventListener('wheel', (event) => {
-      if (event.deltaY < 0) text.dataset.follow = '0';
+      if (event.deltaY < 0) stopFollow();
+      else if (event.deltaY > 0 && text.scrollHeight - text.scrollTop - text.clientHeight <= 16) text.dataset.follow = '1';
+    }, { passive: true });
+    text.addEventListener('pointerdown', stopFollow, { passive: true });
+    text.addEventListener('touchstart', stopFollow, { passive: true });
+    text.addEventListener('keydown', (event) => {
+      if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) stopFollow();
+    });
+    text.addEventListener('scroll', () => {
+      const top = text.scrollTop;
+      const nearBottom = text.scrollHeight - top - text.clientHeight <= 8;
+      if (top < lastThinkingTop) stopFollow();
+      else if (nearBottom && top > lastThinkingTop) text.dataset.follow = '1';
+      lastThinkingTop = top;
     }, { passive: true });
     block.addEventListener('toggle', () => {
-      if (block.open && text.dataset.follow !== '0') text.scrollTop = text.scrollHeight;
+      if (block.open && text.dataset.follow !== '0') {
+        text.scrollTop = text.scrollHeight;
+        lastThinkingTop = text.scrollTop;
+      }
     });
     block.append(summary, text);
     activity.prepend(block);
@@ -2557,23 +2581,35 @@ aiService.onTool((id, action) => {
       const text = block.querySelector('.thinking-text');
       const prevTop = text.scrollTop;
       const shouldFollow = text.dataset.follow !== '0' && (text.scrollHeight - prevTop - text.clientHeight <= 24);
-      const isPlaceholder = text.dataset.placeholder === 'true' || text.textContent.trim() === 'This model did not share its reasoning.';
+      const isPlaceholder = text.dataset.placeholder === 'true' || (text._raw === undefined && text.textContent.trim() === 'This model did not share its reasoning.');
       if (isPlaceholder) {
         text.textContent = '';
+        text._raw = '';
         delete text.dataset.placeholder;
       }
-      const current = text.textContent;
-      const next = (current + action.thinkingText).replace(/^\s*\[Activity\][ \t]*/i, '').slice(-60000);
-      if (next.startsWith(current)) {
-        const delta = next.slice(current.length);
+      const current = text._raw ?? (text._raw = text.textContent);
+      const THINKING_CAP = 40000;
+      let delta = action.thinkingText;
+      let replaced = false;
+      if (!current) {
+        const cleaned = delta.replace(/^\s*\[Activity\][ \t]*/i, '');
+        text._raw = cleaned.length > THINKING_CAP ? cleaned.slice(-THINKING_CAP) : cleaned;
+        text.textContent = text._raw;
+        replaced = true;
+      } else if (current.length + delta.length <= THINKING_CAP) {
+        text._raw = current + delta;
         if (delta) text.append(document.createTextNode(delta));
       } else {
-        text.textContent = next;
+        const combined = current + delta;
+        text._raw = combined.slice(-THINKING_CAP);
+        text.textContent = text._raw;
+        replaced = true;
       }
-      block.dataset.hasText = next.trim() ? 'true' : 'false';
-      if (visible && block.open) {
-        if (shouldFollow) text.scrollTop = text.scrollHeight;
-        else text.scrollTop = prevTop;
+      block.dataset.hasText = text._raw.trim() ? 'true' : 'false';
+      if (visible && block.open && shouldFollow) {
+        text.scrollTop = text.scrollHeight;
+      } else if (visible && block.open && replaced) {
+        text.scrollTop = prevTop;
       }
     }
     return;
@@ -2766,6 +2802,28 @@ aiService.onTool((id, action) => {
       if (action.generatedImageId) row.dataset.generatedImageId = action.generatedImageId;
       activity.append(row);
       addStepDelta(row, action.delta);
+      const MAX_LIVE_STEPS = 120;
+      if (activity.children.length > MAX_LIVE_STEPS + 10) {
+        let note = activity.querySelector(':scope > .steps-pruned-note');
+        let pruned = Number(note?.dataset.count || 0);
+        for (const child of [...activity.children]) {
+          if (activity.children.length <= MAX_LIVE_STEPS) break;
+          if (child === note || child.classList.contains('thinking-block') || child.dataset?.generatedImageId) continue;
+          child.remove();
+          pruned++;
+        }
+        if (pruned > 0) {
+          if (!note) {
+            note = document.createElement('div');
+            note.className = 'steps-pruned-note';
+            const thinking = activity.querySelector(':scope > .thinking-block');
+            if (thinking) thinking.after(note);
+            else activity.prepend(note);
+          }
+          note.dataset.count = String(pruned);
+          note.textContent = `… ${pruned} earlier steps hidden`;
+        }
+      }
       tuckStep(row);
     }
     setActivityLine(turn, action.label);

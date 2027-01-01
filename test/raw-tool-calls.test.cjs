@@ -40,7 +40,7 @@ describe('Provider catalog coverage & subagent policy', () => {
       'amazon', 'microsoft', 'cohere', 'perplexity', 'nvidia', 'upstage', 'ai21', 'inception',
       'inflection', 'liquid', 'nous', 'aionlabs', 'cerebras', 'sambanova', 'together',
       'fireworks', 'deepinfra', 'huggingface', 'hyperbolic', 'novita', 'siliconflow', 'chutes',
-      'baseten', 'openrouter', 'custom',
+      'baseten', 'venice', 'openrouter', 'custom',
     ]) {
       assert.ok(Object.hasOwn(providerCatalog, id), `Missing provider: ${id}`);
     }
