@@ -274,6 +274,16 @@
   const same = (a, b) => a && b && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
   const frame = (r) => ({ transform: `translate(${r.x}px, ${r.y}px)`, width: r.w + 'px', height: r.h + 'px' });
 
+  // Colors are sampled from the selected item. Changing themes need not change its bounds.
+  const refreshMarker = new WeakMap();
+  window.addEventListener('relay:theme', () => {
+    // Change text and surfaces together, before sampling the new selection colors.
+    for (const animation of document.getAnimations()) {
+      if (animation instanceof CSSTransition && animation.transitionProperty.endsWith('color')) animation.finish();
+    }
+    document.querySelectorAll('.glide-mark').forEach(mark => refreshMarker.get(mark)?.(false));
+  });
+
   function slidingSelector({ host, item, isActive, kind, hostClass = '', color = null, watch = host, ready = () => true, events = [], attrs = [] }) {
     if (!host) return;
     const mark = document.createElement('i');
@@ -345,6 +355,7 @@
       update(true);
     }).observe(watch, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-current', 'aria-selected', 'aria-checked', 'data-active', 'hidden', ...attrs] });
     for (const type of events) host.addEventListener(type, () => update(true), { passive: true });
+    refreshMarker.set(mark, update);
     new ResizeObserver(() => update(false)).observe(host);
     host.addEventListener('scroll', () => update(false), { capture: true, passive: true });
     update(false);

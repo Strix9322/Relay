@@ -1078,7 +1078,7 @@ main:has(.chat-log:not([hidden])):has(.turn-stats:not([hidden])) { grid-template
 [data-theme='graphite'] .workspace-modes button[aria-pressed='true'] { background: #3a3a41; }
 [data-theme='graphite'] :is(.composer, .side-ask) { border-color: #3a3a40; background: #2a2a2e; }
 [data-theme='graphite'] :is(.composer, .side-ask):focus-within { border-color: #55555e; }
-[data-theme='graphite'] textarea::placeholder { color: #8d8d96; }
+[data-theme='graphite'] textarea::placeholder { color: #9c9ca6; }
 [data-theme='graphite'] .chat-message.user { border-color: transparent; background: #2e2e33; }
 [data-theme='graphite'] .work-status { border-bottom-color: #3a3a40; }
 [data-theme='graphite'] :is(#send-message, .side-ask-send):enabled { background: #6f93e8; color: #fff; }

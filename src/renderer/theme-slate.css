@@ -40,7 +40,7 @@
 [data-theme='slate'] .composer { border-color: #262626; background: #212121; }
 [data-theme='slate'] .composer:focus-within { border-color: #343434; }
 [data-theme='slate'] .composer.dropping { border-color: #8d8d8d; }
-[data-theme='slate'] textarea::placeholder { color: #767676; }
+[data-theme='slate'] textarea::placeholder { color: var(--text-muted); }
 [data-theme='slate'] .composer .icon-button, [data-theme='slate'] .model-picker { color: #cfcfcf; }
 [data-theme='slate'] .model-picker:hover:enabled, [data-theme='slate'] .icon-button:hover:enabled { background: #2b2b2b; }
 [data-theme='slate'] .send:disabled { background: #5a5a5a; color: #e4e4e4; }

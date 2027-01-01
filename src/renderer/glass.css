@@ -9,13 +9,33 @@
   --glass-light: inset 0 1px 0 rgb(255 255 255 / 22%), inset 0 -1px 0 rgb(0 0 0 / 25%);
   --glass-drop: 0 18px 50px rgb(0 0 0 / 45%);
 }
+:root[data-palette] { --text-muted: color-mix(in srgb, var(--tone-ink) 80%, var(--tone-paper)); }
+:root[data-theme='latte'][data-light] { --text-muted: color-mix(in srgb, var(--tone-ink) 90%, var(--tone-paper)); }
 :root[data-light] {
-  --glass-edge: rgb(255 255 255 / 80%);
+  --menu-opacity: 96%;
+  --glass-edge: color-mix(in srgb, var(--tone-ink) 15%, transparent);
   --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 55%), rgb(255 255 255 / 0%) 45%, rgb(255 255 255 / 18%));
   --glass-sheen-soft: linear-gradient(180deg, rgb(255 255 255 / 40%), rgb(255 255 255 / 0%) 55%);
-  --glass-light: inset 0 1px 0 rgb(255 255 255 / 90%), inset 0 -1px 0 rgb(0 0 0 / 6%);
-  --glass-drop: 0 18px 50px rgb(40 28 12 / 20%);
+  --glass-drop: 0 2px 4px rgb(0 0 0 / 4%), 0 8px 24px rgb(0 0 0 / 8%);
+  --glass-light: inset 0 1px 0 rgb(255 255 255 / 65%);
+  --text-muted: color-mix(in srgb, var(--tone-ink) 72%, var(--tone-paper));
+  --line: color-mix(in srgb, var(--tone-ink) 14%, var(--tone-paper));
+  --line-strong: color-mix(in srgb, var(--tone-ink) 23%, var(--tone-paper));
 }
+
+:root[data-light] :is(.composer, .side-ask) {
+  --raised: 0 2px 6px rgb(0 0 0 / 6%);
+  --raised-focus: var(--raised), 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
+  background-color: var(--tone-paper);
+  border-color: var(--line-strong);
+}
+:root[data-light] :is(.composer, .side-ask):focus-within { border-color: var(--accent); }
+:root[data-light] textarea::placeholder { color: var(--text-muted); }
+:root[data-light] .chat-message.assistant:last-child .message-actions { opacity: 1; }
+:root[data-light] .effort-high { color: #a44208; }
+:root[data-light] .effort-medium { color: #185bb0; }
+:root[data-light] .effort-low { color: #147040; }
+:root[data-light] .effort-xhigh { color: #b82030; }
 
 /* Menus, dialogs and notifications */
 :root:root :is(
@@ -24,7 +44,7 @@
   .limit-popover, .thinking-menu, .workspace-menu, .chat-view-menu, .board-shape-menu,
   #context-menu, .d3-export-menu, .agents-dock, .results-panel
 ) {
-  background: var(--glass-sheen), color-mix(in srgb, var(--surface-2) 62%, transparent);
+  background: var(--glass-sheen), color-mix(in srgb, var(--surface-2) var(--menu-opacity, 62%), transparent);
   border-color: var(--glass-edge);
   box-shadow: var(--glass-light), var(--glass-drop);
   backdrop-filter: var(--glass-blur);
